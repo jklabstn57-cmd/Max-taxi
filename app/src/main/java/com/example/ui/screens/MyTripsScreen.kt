@@ -1026,7 +1026,7 @@ fun PrintableInvoiceDialog(
                             InvoiceRow(
                                 label = tollLabel,
                                 value = if (tollAnalysis.autoIncluded && tollPortion > 0L) {
-                                    "₹$tollPortion (+${tollAnalysis.bufferPercent}%)"
+                                    "₹$tollPortion"
                                 } else {
                                     "₹0"
                                 }

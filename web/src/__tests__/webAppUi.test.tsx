@@ -1,6 +1,6 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { FakeMaxTrackDataSource } from './fakeDataSource';
 
@@ -20,9 +20,13 @@ async function completeWizardBooking(
   expect(screen.getByTestId('wizard-step-3')).toBeInTheDocument();
 
   if (options.name) {
-    await user.type(screen.getByTestId('wizard-name-input'), options.name);
+    const nameInput = screen.getByTestId('wizard-name-input');
+    await user.clear(nameInput);
+    await user.type(nameInput, options.name);
   }
-  await user.type(screen.getByTestId('wizard-mobile-input'), options.mobile ?? '9842188999');
+  const mobileInput = screen.getByTestId('wizard-mobile-input');
+  await user.clear(mobileInput);
+  await user.type(mobileInput, options.mobile ?? '9842188999');
 
   // Confirm button stays disabled until OTP is verified
   expect(screen.getByTestId('confirm-booking-btn')).toBeDisabled();
@@ -42,6 +46,10 @@ async function completeWizardBooking(
 }
 
 describe('MAX TRACK Web App End-to-End UI Tests', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
   it('opens directly from Splash to Home with zero login screen, zero yellow Firebase banner, and navigates all 4 tabs', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
@@ -88,15 +96,18 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(screen.getByTestId('use-my-location-btn')).toHaveTextContent('தற்போதைய இடம்');
     expect(screen.getByTestId('header-emergency-call')).toHaveAttribute('href', 'tel:04512888777');
 
-    // Cluttered header badges & floating chips must NOT be rendered
+    // Clean header: Hamburger menu, [தமிழ் | EN], Phone icon ONLY (no 24x7 SOS label), Profile button
     expect(screen.queryByTestId('header-location')).not.toBeInTheDocument();
     expect(screen.queryByTestId('header-install-button')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('header-profile-button')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('header-menu-button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('header-menu-button')).toBeInTheDocument();
+    expect(screen.getByTestId('header-profile-button')).toBeInTheDocument();
+    expect(screen.getByTestId('header-emergency-call')).not.toHaveTextContent(/24x7\s*SOS/i);
     expect(screen.queryByText(/PWA Active/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/CONSULTANT •/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('ai-sample-tamil-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('ai-sample-sabarimala-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ai-minimal-bar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('clean-location-card')).toContainElement(screen.getByTestId('ai-voice-btn'));
 
     // Switch to English via segmented pill
     await user.click(screen.getByTestId('lang-opt-en'));
@@ -275,5 +286,57 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('Base & Distance');
     expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('TOTAL PAYABLE');
     await user.click(screen.getByTestId('invoice-close-button'));
+  });
+
+  it('opens Side Menu Drawer with 5 items + JK RD Partner card and auto-creates editable Customer Profile on first booking', async () => {
+    const user = userEvent.setup();
+    const fake = new FakeMaxTrackDataSource();
+    render(<App dataSource={fake} startOnSplash={false} />);
+
+    // 1. Open Left Side Menu Drawer and verify 5 core items + JK RD INNOVATIONS partner card
+    await user.click(screen.getByTestId('header-menu-button'));
+    expect(screen.getByTestId('side-menu-drawer')).toBeInTheDocument();
+    expect(screen.getByTestId('drawer-about-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('drawer-bookings-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('drawer-tariffs-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('drawer-terms-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('drawer-privacy-btn')).toBeInTheDocument();
+
+    const partnerCard = screen.getByTestId('drawer-partner-card');
+    expect(partnerCard).toHaveTextContent('Digital Partner: JK RD INNOVATIONS');
+    expect(partnerCard).toHaveTextContent('www.jkrdinnovations.com');
+
+    await user.click(partnerCard);
+    const partnerModal = screen.getByTestId('jkrd-partner-modal');
+    expect(partnerModal).toBeInTheDocument();
+    await user.click(within(partnerModal).getByText('மூடு'));
+
+    // 2. Complete a first booking -> automatically creates & saves Customer Profile linked to phone number
+    await completeWizardBooking(user, {
+      drop: 'Madurai Airport (IXM)',
+      name: 'Aravindh Raj',
+      mobile: '9842100112'
+    });
+
+    // 3. Tap header Profile icon (👤) -> opens editable Customer Profile with auto-created details & Past Bookings
+    await user.click(screen.getByTestId('header-profile-button'));
+    expect(screen.getByTestId('user-profiles-dialog')).toBeInTheDocument();
+    expect((screen.getByTestId('profile-name-input') as HTMLInputElement).value).toBe('Aravindh Raj');
+    expect((screen.getByTestId('profile-phone-input') as HTMLInputElement).value).toBe('9842100112');
+    expect(screen.getByTestId('profile-past-bookings')).toHaveTextContent('Madurai Airport (IXM)');
+
+    // 4. Edit Email, Saved Pickup Address, and Emergency Contact without any login gate
+    await user.type(screen.getByTestId('profile-email-input'), 'aravindh@jkrd.in');
+    await user.clear(screen.getByTestId('profile-address-input'));
+    await user.type(screen.getByTestId('profile-address-input'), 'RM Colony, Dindigul');
+    await user.type(screen.getByTestId('profile-emergency-input'), '9443322110');
+    await user.click(screen.getByTestId('profile-save-button'));
+
+    await waitFor(() => {
+      const saved = fake.profiles.find((p) => p.role === 'CUSTOMER' && p.phone === '9842100112');
+      expect(saved?.email).toBe('aravindh@jkrd.in');
+      expect(saved?.addressOrBranch).toBe('RM Colony, Dindigul');
+      expect(saved?.badgeOrLicense).toBe('9443322110');
+    });
   });
 });

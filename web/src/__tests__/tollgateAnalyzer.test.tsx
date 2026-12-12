@@ -35,8 +35,10 @@ describe('MAX TRACK Route Tollgate Analyzer (+10% Owner Buffer) & Owner Admin Re
     expect(maduraiSedanOw.bufferPercent).toBe(10);
     expect(maduraiSedanOw.bufferAmountInr).toBe(9); // Math.round(85 * 0.10) = 9
     expect(maduraiSedanOw.totalTollWithBufferInr).toBe(94);
-    expect(maduraiSedanOw.lineItemLabelTa).toContain('டோல்கேட் & நெடுஞ்சாலைக் கட்டணம்');
-    expect(maduraiSedanOw.lineItemLabelTa).toContain('1 Plazas');
+    expect(maduraiSedanOw.lineItemLabelTa).toContain('டோல்கேட் கட்டணம்');
+    expect(maduraiSedanOw.lineItemLabelTa).toContain('1 டோல் பிளாசா');
+    expect(maduraiSedanOw.lineItemLabelTa).not.toContain('%');
+    expect(maduraiSedanOw.lineItemLabelEn).not.toMatch(/buffer/i);
 
     // Madurai Airport Round-Trip -> 2 plazas & SUV 7S higher rate
     const maduraiSuvRt = analyzeRouteTollgates({
@@ -140,30 +142,32 @@ describe('MAX TRACK Route Tollgate Analyzer (+10% Owner Buffer) & Owner Admin Re
     await user.click(screen.getByTestId('tollgate-save-sync-btn'));
     expect(await screen.findByTestId('tollgate-sync-banner')).toBeInTheDocument();
 
-    // 3. Verify Tab 3 (Tour) immediately reflects ₹150 + 20% = ₹180
+    // 3. Verify Tab 3 (Tour) immediately reflects ₹150 + 20% = ₹180 silently (no +20% / buffer text shown to customer)
     await user.click(screen.getByTestId('nav-tab-tour'));
     expect(screen.getByTestId('tour-toll-tour_madurai_airport')).toHaveTextContent('₹180');
-    expect(screen.getByTestId('tour-toll-tour_madurai_airport')).toHaveTextContent('+20%');
+    expect(screen.getByTestId('tour-toll-tour_madurai_airport')).not.toHaveTextContent('+20%');
 
     // 4. Verify Tab 1 (My Trip) displays the updated toll on Step 1 & Step 3 after selecting Madurai Airport
     await user.click(screen.getByTestId('nav-tab-book'));
     await user.click(screen.getByTestId('quick-tile-quick_madurai_airport'));
     const step1Toll = screen.getByTestId('step1-toll-summary');
     expect(step1Toll).toHaveTextContent('₹180');
-    expect(step1Toll).toHaveTextContent('+20%');
+    expect(step1Toll).not.toHaveTextContent('+20%');
 
     await user.click(screen.getByTestId('wizard-step1-next'));
     await user.click(screen.getByTestId('wizard-step2-next'));
     const step3Toll = screen.getByTestId('wizard-toll-line-item');
-    expect(step3Toll).toHaveTextContent('டோல்கேட் & நெடுஞ்சாலைக் கட்டணம்');
+    expect(step3Toll).toHaveTextContent('டோல்கேட் கட்டணம்');
     expect(step3Toll).toHaveTextContent('₹180');
+    expect(step3Toll).not.toHaveTextContent('+20%');
 
-    // 5. Verify Invoice Modal inside Tab 2 (Live Track) displays the live-synced Toll & Highway Charges line item
+    // 5. Verify Invoice Modal inside Tab 2 (Live Track) displays the live-synced Tollgate Charge line item silently
     await user.click(screen.getByTestId('nav-tab-track'));
     await user.click(await screen.findByTestId('live-digital-invoice-btn'));
     const invoiceToll = await screen.findByTestId('invoice-toll-line');
     expect(invoiceToll).toBeInTheDocument();
-    expect(invoiceToll).toHaveTextContent('டோல்கேட் & நெடுஞ்சாலைக் கட்டணம்');
+    expect(invoiceToll).toHaveTextContent('டோல்கேட் கட்டணம்');
     expect(invoiceToll).toHaveTextContent('₹180');
+    expect(invoiceToll).not.toHaveTextContent('+20%');
   });
 });

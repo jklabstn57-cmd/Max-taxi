@@ -1,9 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, WifiOff, X } from 'lucide-react';
 import { MainNavTab, MobileBottomNav, TabletSideRail } from './components/BottomNav';
+import {
+  DrawerInfoModalKind,
+  MyBookingsModal,
+  PolicyInfoModal
+} from './components/DrawerContentModals';
 import { DriverDutyModal } from './components/DriverDutyModal';
 import { GlobalHeader } from './components/GlobalHeader';
 import { InstallGuideModal } from './components/InstallGuideModal';
+import { InvoiceModal } from './components/InvoiceModal';
 import { ProfilesModal } from './components/ProfilesModal';
 import { SideMenuDrawer } from './components/SideMenuDrawer';
 import { SplashScreen } from './components/SplashScreen';
@@ -66,6 +72,15 @@ import {
   TaxiMasterTelemetry,
   TourPackageDefinition
 } from './utils/tourAndTariffEngine';
+import {
+  customerProfileDocId,
+  loadActiveCustomerPhone,
+  loadLocalCustomerProfiles,
+  normalizePhone10,
+  resolveActiveCustomerProfile,
+  saveActiveCustomerPhone,
+  upsertLocalCustomerProfile
+} from './utils/customerProfileStore';
 
 export interface MaxTrackAppProps {
   dataSource?: MaxTrackDataSource;
@@ -143,7 +158,15 @@ export const App: React.FC<MaxTrackAppProps> = ({
   const [showTariffs, setShowTariffs] = useState(false);
   const [showDriverDuty, setShowDriverDuty] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
-  const [infoModal, setInfoModal] = useState<'about' | 'terms' | null>(null);
+  const [showMyBookingsModal, setShowMyBookingsModal] = useState(false);
+  const [drawerBookingInvoice, setDrawerBookingInvoice] = useState<Booking | null>(null);
+  const [infoModal, setInfoModal] = useState<DrawerInfoModalKind | null>(null);
+  const [activeCustomerPhone, setActiveCustomerPhone] = useState<string>(() =>
+    loadActiveCustomerPhone()
+  );
+  const [localCustomerProfiles, setLocalCustomerProfiles] = useState<UserProfileRecord[]>(() =>
+    loadLocalCustomerProfiles()
+  );
 
   const isOnline = useNetworkStatus();
   const pwa = usePwaInstall();
@@ -217,6 +240,65 @@ export const App: React.FC<MaxTrackAppProps> = ({
   const activeDriverVehicle = useMemo(
     () => vehicles.find((v) => v.id === selectedDriverVehicleId) ?? vehicles[0],
     [vehicles, selectedDriverVehicleId]
+  );
+
+  const mergedProfiles = useMemo(() => {
+    const nonCustomer = profiles.filter((p) => p.role !== 'CUSTOMER');
+    const byId = new Map<string, UserProfileRecord>();
+    [...localCustomerProfiles, ...profiles.filter((p) => p.role === 'CUSTOMER')].forEach((p) => {
+      const key = normalizePhone10(p.phone) || p.id;
+      byId.set(key, p);
+    });
+    return [...Array.from(byId.values()), ...nonCustomer];
+  }, [profiles, localCustomerProfiles]);
+
+  const activeCustomerProfile = useMemo(
+    () => resolveActiveCustomerProfile(mergedProfiles, activeCustomerPhone),
+    [mergedProfiles, activeCustomerPhone]
+  );
+
+  const ensureCustomerProfileFromBooking = useCallback(
+    async (customerName: string, customerMobile: string, pickupLocation: string) => {
+      const cleanPhone = normalizePhone10(customerMobile);
+      if (cleanPhone.length !== 10) return;
+      const docId = customerProfileDocId(cleanPhone);
+      const existing = mergedProfiles.find(
+        (p) => p.role === 'CUSTOMER' && (p.id === docId || normalizePhone10(p.phone) === cleanPhone)
+      );
+      const nextRecord: UserProfileRecord = {
+        id: docId,
+        workspaceId: existing?.workspaceId || 'dindigul_phase1_trial',
+        role: 'CUSTOMER',
+        fullName: customerName.trim() || existing?.fullName || 'MAX TRACK Passenger',
+        phone: cleanPhone,
+        email: existing?.email ?? '',
+        addressOrBranch: existing?.addressOrBranch || pickupLocation.trim(),
+        badgeOrLicense: existing?.badgeOrLicense ?? '',
+        assignedVehicleReg: '',
+        photoUri: existing?.photoUri ?? '',
+        notes: existing?.notes ?? ''
+      };
+      saveActiveCustomerPhone(cleanPhone);
+      setActiveCustomerPhone(cleanPhone);
+      setLocalCustomerProfiles(upsertLocalCustomerProfile(nextRecord));
+      try {
+        await repository.saveUserProfile({
+          docId,
+          role: 'CUSTOMER',
+          fullName: nextRecord.fullName,
+          phone: nextRecord.phone,
+          email: nextRecord.email,
+          addressOrBranch: nextRecord.addressOrBranch,
+          badgeOrLicense: nextRecord.badgeOrLicense,
+          assignedVehicleReg: '',
+          photoUri: nextRecord.photoUri,
+          notes: nextRecord.notes
+        });
+      } catch {
+        // Local profile persistence already saved; never fail a booking
+      }
+    },
+    [mergedProfiles, repository]
   );
 
   const toggleLanguage = () => setLanguage((prev) => (prev === 'en' ? 'ta' : 'en'));
@@ -443,6 +525,11 @@ export const App: React.FC<MaxTrackAppProps> = ({
           language={language}
           onSelectLanguage={setLanguage}
           onToggleLanguage={toggleLanguage}
+          onOpenMenu={() => setShowDrawer(true)}
+          onOpenProfile={() => {
+            setActiveRole('CUSTOMER');
+            setShowProfiles(true);
+          }}
         />
 
         <div className="mt-main-layout">
@@ -499,10 +586,34 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 paymentConfig={paymentMasterConfig}
                 paymentVerifications={paymentVerifications}
                 availableCabsCount={summary.availableVehicles}
+                defaultCustomerName={
+                  activeCustomerProfile &&
+                  (activeCustomerPhone.length === 10 || activeCustomerProfile.id.startsWith('cust_'))
+                    ? activeCustomerProfile.fullName
+                    : ''
+                }
+                defaultCustomerMobile={
+                  activeCustomerProfile &&
+                  (activeCustomerPhone.length === 10 || activeCustomerProfile.id.startsWith('cust_'))
+                    ? activeCustomerProfile.phone || activeCustomerPhone
+                    : ''
+                }
+                defaultCustomerPickup={
+                  activeCustomerProfile &&
+                  (activeCustomerPhone.length === 10 || activeCustomerProfile.id.startsWith('cust_')) &&
+                  activeCustomerProfile.addressOrBranch !== 'Dindigul, Tamil Nadu'
+                    ? activeCustomerProfile.addressOrBranch
+                    : ''
+                }
                 rebookPreset={rebookPreset}
                 onConsumeRebookPreset={() => setRebookPreset(null)}
                 onCreateBooking={async (payload) => {
                   const ref = await repository.createBooking(payload);
+                  await ensureCustomerProfileFromBooking(
+                    payload.customerName,
+                    payload.customerMobile,
+                    payload.pickupLocation
+                  );
                   showToast(`Booking ${ref} confirmed & dispatched.`);
                   return ref;
                 }}
@@ -762,13 +873,15 @@ export const App: React.FC<MaxTrackAppProps> = ({
             activeDriverVehicle={activeDriverVehicle}
             onToggleActiveDriverDuty={(veh) => handleToggleDriverDuty(veh)}
             onClose={() => setShowDrawer(false)}
+            onOpenAbout={() => setInfoModal('about')}
+            onOpenBookings={() => setShowMyBookingsModal(true)}
             onOpenTariffs={() => setShowTariffs(true)}
+            onOpenTerms={() => setInfoModal('terms')}
+            onOpenPrivacy={() => setInfoModal('privacy')}
             onOpenProfiles={() => setShowProfiles(true)}
             onOpenDriverDuty={() => setShowDriverDuty(true)}
             onToggleLanguage={toggleLanguage}
-            onOpenInstallGuide={() => setShowInstallGuide(true)}
-            onOpenAbout={() => setInfoModal('about')}
-            onOpenTerms={() => setInfoModal('terms')}
+            onOpenPartnerProfile={() => setInfoModal('partner')}
             onShareApp={() => void handleShareWebApp()}
           />
         )}
@@ -784,14 +897,53 @@ export const App: React.FC<MaxTrackAppProps> = ({
 
         {showProfiles && (
           <ProfilesModal
-            profiles={profiles}
+            profiles={mergedProfiles}
             initialRole={activeRole}
             strings={strings}
+            bookings={bookings}
+            activeCustomerPhone={activeCustomerPhone}
+            defaultCustomerPickup={activeCustomerProfile?.addressOrBranch ?? ''}
             onSelectRole={setActiveRole}
             onSave={async (payload) => {
               if (!repository) throw new Error('Firestore backend is not configured.');
-              await repository.saveUserProfile(payload);
+              if (payload.role === 'CUSTOMER') {
+                const clean = normalizePhone10(payload.phone);
+                const docId = payload.docId || customerProfileDocId(clean || payload.phone);
+                saveActiveCustomerPhone(clean || payload.phone);
+                if (clean) setActiveCustomerPhone(clean);
+                setLocalCustomerProfiles(
+                  upsertLocalCustomerProfile({
+                    id: docId,
+                    workspaceId: 'dindigul_phase1_trial',
+                    role: 'CUSTOMER',
+                    fullName: payload.fullName,
+                    phone: clean || payload.phone,
+                    email: payload.email,
+                    addressOrBranch: payload.addressOrBranch,
+                    badgeOrLicense: payload.badgeOrLicense,
+                    assignedVehicleReg: '',
+                    photoUri: payload.photoUri,
+                    notes: payload.notes
+                  })
+                );
+                await repository.saveUserProfile({ ...payload, docId });
+              } else {
+                await repository.saveUserProfile(payload);
+              }
               showToast(`${payload.role} profile saved.`);
+            }}
+            onOpenInvoice={(booking) => {
+              setShowProfiles(false);
+              setDrawerBookingInvoice(booking);
+            }}
+            onRebook={(booking) => {
+              setShowProfiles(false);
+              setRebookPreset({
+                pickup: booking.pickupLocation,
+                drop: booking.dropLocation,
+                passengers: booking.passengerCount
+              });
+              setActiveTab('book');
             }}
             onClose={() => setShowProfiles(false)}
           />
@@ -816,85 +968,42 @@ export const App: React.FC<MaxTrackAppProps> = ({
           />
         )}
 
+        {showMyBookingsModal && (
+          <MyBookingsModal
+            language={language}
+            bookings={bookings}
+            activeCustomerPhone={activeCustomerPhone}
+            onOpenInvoice={(b) => {
+              setShowMyBookingsModal(false);
+              setDrawerBookingInvoice(b);
+            }}
+            onTrackBooking={(b) => {
+              setShowMyBookingsModal(false);
+              setFocusedBookingId(b.id);
+              setActiveTab('track');
+            }}
+            onClose={() => setShowMyBookingsModal(false)}
+          />
+        )}
+
+        {drawerBookingInvoice && (
+          <InvoiceModal
+            booking={drawerBookingInvoice}
+            tariffs={tariffs}
+            tollgateConfig={tollgateConfig}
+            paymentConfig={paymentMasterConfig}
+            paymentVerifications={paymentVerifications}
+            strings={strings}
+            onClose={() => setDrawerBookingInvoice(null)}
+          />
+        )}
+
         {infoModal && (
-          <div
-            className="mt-overlay"
-            role="dialog"
-            aria-modal="true"
-            data-testid={infoModal === 'about' ? 'about-modal' : 'terms-modal'}
-          >
-            <div className="mt-modal">
-              <div className="mt-row" style={{ marginBottom: 10 }}>
-                <div>
-                  {infoModal === 'about' ? (
-                    <>
-                      <div style={{ fontFamily: "'Orbitron', sans-serif", fontWeight: 800, fontSize: 18 }}>
-                        <span className="mt-gold-text">MAX</span> TRACK
-                      </div>
-                      <div className="mt-cyan-text" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1 }}>
-                        NEXT GENERATION MOBILITY • DINDIGUL
-                      </div>
-                    </>
-                  ) : (
-                    <h2 className="mt-heading" style={{ margin: 0, fontSize: 18 }}>
-                      Terms &amp; Conditions
-                    </h2>
-                  )}
-                </div>
-                <button type="button" className="mt-icon-btn" onClick={() => setInfoModal(null)}>
-                  <X size={18} />
-                </button>
-              </div>
-              {infoModal === 'about' ? (
-                <div className="mt-muted" style={{ display: 'grid', gap: 10, fontSize: 13 }}>
-                  <p style={{ margin: 0 }}>
-                    MAX TRACK CALL TAXI &amp; CAB SERVICE is Dindigul&apos;s flagship 24x7 call taxi, outstation, airport transfer, and managed TN57 fleet operator.
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    Built for rapid local dispatch across Dindigul Bus Stand, Railway Junction, Palani, Kodaikanal, Oddanchatram, Batlagundu, Madurai Airport (IXM), and Trichy Airport (TRZ).
-                  </p>
-                  <div
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: 12,
-                      background: 'rgba(3, 11, 38, 0.72)',
-                      border: '1px solid rgba(0, 229, 255, 0.25)',
-                      fontSize: 12
-                    }}
-                  >
-                    <div><strong className="mt-gold-text">DIGITAL PARTNER:</strong> JK LABS TN57</div>
-                    <div>Contact: <a href="tel:9600664552" style={{ color: 'var(--mt-cyan)', textDecoration: 'none' }}>9600664552</a></div>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-muted" style={{ display: 'grid', gap: 9, fontSize: 12.5 }}>
-                  <p style={{ margin: 0 }}>
-                    <strong style={{ color: '#ffffff' }}>1. Fare Calculation:</strong> Local trips follow base fare + per-km slabs. Outstation trips include minimum billing km and daily driver batta.
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    <strong style={{ color: '#ffffff' }}>2. Toll, Parking &amp; Permit:</strong> Highway tolls, airport parking, and hill-station entry permits (e.g., Kodaikanal) are billed at actuals.
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    <strong style={{ color: '#ffffff' }}>3. Waiting Charges:</strong> Complimentary 15-minute pickup window; additional waiting is billed per active category tariff.
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    <strong style={{ color: '#ffffff' }}>4. Cancellations:</strong> Free cancellation before driver dispatch; once en route, call 0451-2 888 777 to reschedule or cancel.
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    <strong style={{ color: '#ffffff' }}>5. Safety &amp; GPS:</strong> All TN57 cabs are monitored from the Dindigul 24x7 Command Desk.
-                  </p>
-                </div>
-              )}
-              <button
-                type="button"
-                className="mt-btn-gold"
-                style={{ marginTop: 14, minHeight: 44 }}
-                onClick={() => setInfoModal(null)}
-              >
-                {infoModal === 'about' ? 'CLOSE' : 'UNDERSTOOD'}
-              </button>
-            </div>
-          </div>
+          <PolicyInfoModal
+            kind={infoModal}
+            language={language}
+            onClose={() => setInfoModal(null)}
+          />
         )}
       </div>
     </div>

@@ -115,7 +115,8 @@ interface MaxTrackDataSource {
         badgeOrLicense: String,
         assignedVehicleReg: String,
         photoUri: String,
-        notes: String
+        notes: String,
+        docId: String? = null
     ): Result<Unit>
 
     suspend fun updateFleetExpansionConfig(

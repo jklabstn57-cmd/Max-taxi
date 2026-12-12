@@ -44,8 +44,11 @@ class TollgateAnalyzerTest {
         assertEquals(10, owSedan.bufferPercent)
         assertEquals(9, owSedan.bufferAmountInr)
         assertEquals(94, owSedan.totalTollWithBufferInr)
-        assertTrue(owSedan.lineItemLabelTa.contains("டோல்கேட் & நெடுஞ்சாலைக் கட்டணம்"))
-        assertTrue(owSedan.lineItemLabelTa.contains("1 Plazas"))
+        assertTrue(owSedan.lineItemLabelTa.contains("டோல்கேட் கட்டணம்"))
+        assertTrue(owSedan.lineItemLabelTa.contains("1 டோல் பிளாசா"))
+        assertTrue(owSedan.lineItemLabelEn.contains("1 Plaza"))
+        assertFalse(owSedan.lineItemLabelTa.contains("%"))
+        assertFalse(owSedan.lineItemLabelEn.contains("buffer", ignoreCase = true))
 
         val rtSuv = TollgateAnalyzer.analyzeRoute(
             pickup = "Dindigul Bus Stand",

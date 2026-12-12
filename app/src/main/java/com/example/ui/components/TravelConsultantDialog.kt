@@ -650,7 +650,7 @@ fun TravelConsultantDialog(
                                                 val tollLabel = if (isReplyTa) tollInfo.lineItemLabelTa else tollInfo.lineItemLabelEn
                                                 val tollPlazas = if (isReplyTa) tollInfo.plazaNamesTa else tollInfo.plazaNamesEn
                                                 val tollAmt = if (tollInfo.autoIncluded) {
-                                                    "₹${tollInfo.totalTollWithBufferInr} (+${tollInfo.bufferPercent}%)"
+                                                    "₹${tollInfo.totalTollWithBufferInr}"
                                                 } else {
                                                     "₹0"
                                                 }

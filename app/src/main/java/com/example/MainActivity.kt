@@ -38,12 +38,14 @@ import com.example.ai.configureAppCheck
 import com.example.data.MaxTrackDataSource
 import com.example.data.MaxTrackRepository
 import com.example.data.model.CorporateAccountRecord
+import com.example.data.model.CustomerProfileStore
 import com.example.data.model.FleetExpenseEntry
 import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.RebookRoutePreset
 import com.example.data.model.TaxiMasterTelemetry
 import com.example.data.model.TaxiServiceEntry
 import com.example.data.model.TourAndTariffEngine
+import com.example.data.model.UserRole
 import com.example.location.NetworkStatusMonitor
 import com.example.ui.components.MainNavTab
 import com.example.ui.components.MaxTrackBottomBar
@@ -61,9 +63,12 @@ import com.example.ui.screens.DrawerModalType
 import com.example.ui.screens.DriverDutyManagerDialog
 import com.example.ui.screens.EditableTariffDialog
 import com.example.ui.screens.FleetCommandCenterScreen
+import com.example.ui.screens.JkRdPartnerDialog
 import com.example.ui.screens.LiveTrackScreen
 import com.example.ui.screens.MaxTrackDrawerContent
 import com.example.ui.screens.MaxTrackSplashScreen
+import com.example.ui.screens.MyBookingsInvoicesDialog
+import com.example.ui.screens.PrivacyPolicyDialog
 import com.example.ui.screens.TermsAndConditionsDialog
 import com.example.ui.screens.TourPackagesScreen
 import com.example.ui.screens.UserProfilesDialog
@@ -107,9 +112,10 @@ fun MaxTrackAppRoot(
     val appStrings = remember(language) { stringsFor(language) }
     var showSplash by remember { mutableStateOf(startOnSplash) }
 
-    // Load persisted Owner Payment & QR config plus monitor real Android network connectivity
+    // Load persisted Owner Payment & QR config + Customer Profile store plus monitor Android connectivity
     LaunchedEffect(context) {
         runCatching { OwnerPaymentMasterStore.init(context) }
+        runCatching { viewModel.initCustomerProfileStore(context) }
         runCatching {
             NetworkStatusMonitor(context).observeOnline().collect { online ->
                 viewModel.updateNetworkStatus(online)
@@ -153,12 +159,26 @@ fun MaxTrackMainShell(
     val isSubmitting by viewModel.isSubmittingBooking.collectAsStateWithLifecycle()
     val selectedDriverVehicleId by viewModel.selectedDriverVehicleId.collectAsStateWithLifecycle()
     val focusedTrackBookingId by viewModel.focusedTrackBookingId.collectAsStateWithLifecycle()
+    val activeCustomerPhone by viewModel.activeCustomerPhone.collectAsStateWithLifecycle()
+    val localCustomerProfiles by viewModel.localCustomerProfiles.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
 
     val bookings = (bookingsState as? DataUiState.Success)?.data.orEmpty()
     val vehicles = (vehiclesState as? DataUiState.Success)?.data.orEmpty()
     val tariffs = (tariffsState as? DataUiState.Success)?.data.orEmpty()
-    val profiles = (profilesState as? DataUiState.Success)?.data.orEmpty()
+    val remoteProfiles = (profilesState as? DataUiState.Success)?.data.orEmpty()
+    val profiles = remember(remoteProfiles, localCustomerProfiles) {
+        val nonCust = remoteProfiles.filter { it.resolvedRole() != UserRole.CUSTOMER }
+        val custMap = linkedMapOf<String, com.example.data.model.UserProfileRecord>()
+        (localCustomerProfiles + remoteProfiles.filter { it.resolvedRole() == UserRole.CUSTOMER }).forEach { p ->
+            val key = CustomerProfileStore.normalizePhone10(p.phone).ifBlank { p.id }
+            custMap[key] = p
+        }
+        custMap.values.toList() + nonCust
+    }
+    val activeCustomerProfile = remember(profiles, activeCustomerPhone) {
+        CustomerProfileStore.resolveActiveCustomer(profiles, activeCustomerPhone)
+    }
 
     val activeDriverVehicle = remember(vehicles, selectedDriverVehicleId) {
         vehicles.firstOrNull { it.id == selectedDriverVehicleId } ?: vehicles.firstOrNull()
@@ -216,16 +236,32 @@ fun MaxTrackMainShell(
             MaxTrackDrawerContent(
                 activeRole = activeRole,
                 activeDriverVehicle = activeDriverVehicle,
+                onOpenAbout = {
+                    scope.launch { drawerState.close() }
+                    activeModal = DrawerModalType.ABOUT
+                },
+                onOpenBookings = {
+                    scope.launch { drawerState.close() }
+                    activeModal = DrawerModalType.MY_BOOKINGS
+                },
+                onOpenTariff = {
+                    scope.launch { drawerState.close() }
+                    activeModal = DrawerModalType.TARIFF
+                },
+                onOpenTerms = {
+                    scope.launch { drawerState.close() }
+                    activeModal = DrawerModalType.TERMS
+                },
+                onOpenPrivacy = {
+                    scope.launch { drawerState.close() }
+                    activeModal = DrawerModalType.PRIVACY
+                },
                 onOpenProfiles = {
                     scope.launch { drawerState.close() }
                     activeModal = DrawerModalType.PROFILES
                 },
                 onToggleLanguage = {
                     viewModel.toggleLanguage()
-                },
-                onOpenTariff = {
-                    scope.launch { drawerState.close() }
-                    activeModal = DrawerModalType.TARIFF
                 },
                 onToggleDriverDuty = { v, onDuty ->
                     viewModel.toggleVehicleDuty(v, onDuty)
@@ -234,13 +270,9 @@ fun MaxTrackMainShell(
                     scope.launch { drawerState.close() }
                     activeModal = DrawerModalType.DRIVER_DUTY
                 },
-                onOpenAbout = {
+                onOpenPartnerProfile = {
                     scope.launch { drawerState.close() }
-                    activeModal = DrawerModalType.ABOUT
-                },
-                onOpenTerms = {
-                    scope.launch { drawerState.close() }
-                    activeModal = DrawerModalType.TERMS
+                    activeModal = DrawerModalType.PARTNER
                 },
                 onShareApp = {
                     scope.launch { drawerState.close() }
@@ -268,9 +300,14 @@ fun MaxTrackMainShell(
                     topBar = {
                         Column {
                             MaxTrackTopHeader(
+                                onMenuClick = { scope.launch { drawerState.open() } },
                                 onSelectLanguage = { viewModel.setLanguage(it) },
                                 onToggleLanguage = { viewModel.toggleLanguage() },
-                                onEmergencyCallClick = { dialPhoneNumber(context, "04512888777") }
+                                onEmergencyCallClick = { dialPhoneNumber(context, "04512888777") },
+                                onProfileClick = {
+                                    viewModel.setActiveProfileRole(UserRole.CUSTOMER)
+                                    activeModal = DrawerModalType.PROFILES
+                                }
                             )
                             NetworkStatusBanner(isOnline = isOnline)
                         }
@@ -305,7 +342,19 @@ fun MaxTrackMainShell(
                                     existingBookings = bookings,
                                     availableCabsCount = summary.availableVehicles,
                                     isSubmitting = isSubmitting,
-                                    defaultCustomerName = "",
+                                    defaultCustomerName = if (
+                                        activeCustomerProfile != null &&
+                                        (activeCustomerPhone.length == 10 || activeCustomerProfile.id.startsWith("cust_"))
+                                    ) activeCustomerProfile.fullName else "",
+                                    defaultCustomerMobile = if (
+                                        activeCustomerProfile != null &&
+                                        (activeCustomerPhone.length == 10 || activeCustomerProfile.id.startsWith("cust_"))
+                                    ) activeCustomerProfile.phone.ifBlank { activeCustomerPhone } else "",
+                                    defaultSavedPickup = if (
+                                        activeCustomerProfile != null &&
+                                        (activeCustomerPhone.length == 10 || activeCustomerProfile.id.startsWith("cust_")) &&
+                                        activeCustomerProfile.addressOrBranch != "Dindigul, Tamil Nadu"
+                                    ) activeCustomerProfile.addressOrBranch else "",
                                     onCreateBooking = { name, mobile, pickup, drop, type, date, epochDay, time, pax, cat, notes, distKm, fareInr, selectedVehicle, onCreated ->
                                         viewModel.createBooking(
                                             customerName = name,
@@ -506,7 +555,31 @@ fun MaxTrackMainShell(
             initialRole = activeRole,
             onSelectRole = { viewModel.setActiveProfileRole(it) },
             onSaveProfile = { role, name, phone, email, addr, badge, vehReg, photo, notes ->
-                viewModel.saveProfile(role, name, phone, email, addr, badge, vehReg, photo, notes)
+                val docId = if (role == UserRole.CUSTOMER) CustomerProfileStore.profileDocId(phone) else null
+                viewModel.saveProfile(role, name, phone, email, addr, badge, vehReg, photo, notes, docId)
+            },
+            onDismiss = { activeModal = null },
+            activeCustomerPhone = activeCustomerPhone,
+            bookings = bookings,
+            onOpenLiveTrack = { bookingId ->
+                activeModal = null
+                viewModel.focusBookingOnLiveTrack(bookingId)
+                viewModel.selectTab(MainNavTab.LIVE_TRACK)
+            },
+            onRebook = { bk ->
+                activeModal = null
+                rebookPreset = RebookRoutePreset(bk.pickupLocation, bk.dropLocation, bk.passengerCount.toInt())
+                viewModel.selectTab(MainNavTab.BOOK)
+            }
+        )
+
+        DrawerModalType.MY_BOOKINGS -> MyBookingsInvoicesDialog(
+            bookings = bookings,
+            activeCustomerPhone = activeCustomerPhone,
+            onOpenLiveTrack = { bookingId ->
+                activeModal = null
+                viewModel.focusBookingOnLiveTrack(bookingId)
+                viewModel.selectTab(MainNavTab.LIVE_TRACK)
             },
             onDismiss = { activeModal = null }
         )
@@ -529,6 +602,8 @@ fun MaxTrackMainShell(
 
         DrawerModalType.ABOUT -> AboutMaxTrackDialog(onDismiss = { activeModal = null })
         DrawerModalType.TERMS -> TermsAndConditionsDialog(onDismiss = { activeModal = null })
+        DrawerModalType.PRIVACY -> PrivacyPolicyDialog(onDismiss = { activeModal = null })
+        DrawerModalType.PARTNER -> JkRdPartnerDialog(onDismiss = { activeModal = null })
         null -> {}
     }
 }

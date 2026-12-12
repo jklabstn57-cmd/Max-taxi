@@ -658,7 +658,7 @@ object MaxTrackAiService {
             - Distance Fare: ₹${bd.distanceFareInr} (${bd.billedKm} km × ₹${bd.appliedPerKmRateInr}/km)
             - Driver Batta: ₹${bd.driverBattaTotalInr} (${bd.tripDays} day × ₹${bd.driverBattaPerDayInr}/day)
             - Owner Hill Charge: ₹${bd.ownerHillChargeInr}
-            - Automated Highway Toll (${bd.tollAnalysis?.plazaCount ?: 0} Plazas, +${bd.tollAnalysis?.bufferPercent ?: 10}% Buffer): ₹${bd.tollAnalysis?.totalTollWithBufferInr ?: 0}
+            - Automated Highway Toll (${bd.tollAnalysis?.plazaCount ?: 0} Plazas): ₹${bd.tollAnalysis?.totalTollWithBufferInr ?: 0}
             - Est. State Permit / Tolls / Parking: ₹${bd.permitAndTollEstimateInr}
             - Transparent Total Estimate: ₹${bd.totalEstimatedFareInr}
 
@@ -779,9 +779,9 @@ object MaxTrackAiService {
         val totalFare = ((distanceFare + battaTotal + ownerHillCharge + permitToll) / 10.0).roundToLong() * 10L
 
         val tariffRuleLabel = if (lang == AppLanguage.TA) {
-            "$billedKm கி.மீ × ₹$appliedPerKm/கி.மீ${if (battaTotal > 0L) " + ஓட்டுநர் பேட்டா ₹$battaTotal" else ""}${if (ownerHillCharge > 0L) " + மலைக் கட்டணம் ₹$ownerHillCharge" else ""}${if (automatedTollInr > 0L) " + டோல்கேட் (${tollAnalysis.plazaCount} சாவடிகள், +${tollAnalysis.bufferPercent}%) ₹$automatedTollInr" else ""}"
+            "$billedKm கி.மீ × ₹$appliedPerKm/கி.மீ${if (battaTotal > 0L) " + ஓட்டுநர் பேட்டா ₹$battaTotal" else ""}${if (ownerHillCharge > 0L) " + மலைக் கட்டணம் ₹$ownerHillCharge" else ""}${if (automatedTollInr > 0L) " + ${tollAnalysis.lineItemLabelTa} ₹$automatedTollInr" else ""}"
         } else {
-            "$billedKm km × ₹$appliedPerKm/km${if (battaTotal > 0L) " + Driver Batta ₹$battaTotal" else ""}${if (ownerHillCharge > 0L) " + Hill ₹$ownerHillCharge" else ""}${if (automatedTollInr > 0L) " + Toll (${tollAnalysis.plazaCount} Plazas, +${tollAnalysis.bufferPercent}%) ₹$automatedTollInr" else ""}"
+            "$billedKm km × ₹$appliedPerKm/km${if (battaTotal > 0L) " + Driver Batta ₹$battaTotal" else ""}${if (ownerHillCharge > 0L) " + Hill ₹$ownerHillCharge" else ""}${if (automatedTollInr > 0L) " + ${tollAnalysis.lineItemLabelEn} ₹$automatedTollInr" else ""}"
         }
 
         val breakdown = ConsultantFareBreakdown(

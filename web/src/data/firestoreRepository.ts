@@ -623,7 +623,8 @@ export class FirestoreMaxTrackRepository implements MaxTrackDataSource {
     if (cleanName.length < 2) {
       throw new Error('Profile name must be at least 2 characters.');
     }
-    const ref = doc(this.profilesCol(), USER_ROLE_DOC_ID[payload.role]);
+    const targetDocId = payload.docId?.trim() || USER_ROLE_DOC_ID[payload.role];
+    const ref = doc(this.profilesCol(), targetDocId);
     const snap = await getDoc(ref);
     if (snap.exists()) {
       await updateDoc(ref, {

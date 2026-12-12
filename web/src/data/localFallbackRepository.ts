@@ -364,12 +364,13 @@ export class LocalFallbackMaxTrackRepository implements MaxTrackDataSource {
   }
 
   async saveUserProfile(payload: SaveProfilePayload): Promise<void> {
-    const id = USER_ROLE_DOC_ID[payload.role];
+    const id = payload.docId?.trim() || USER_ROLE_DOC_ID[payload.role];
+    const { docId: _ignored, ...rest } = payload;
     const exists = this.profiles.some((p) => p.id === id);
     if (exists) {
-      this.profiles = this.profiles.map((p) => (p.id === id ? { ...p, ...payload } : p));
+      this.profiles = this.profiles.map((p) => (p.id === id ? { ...p, ...rest } : p));
     } else {
-      this.profiles = [...this.profiles, { id, workspaceId: PHASE1_TRIAL_WORKSPACE_ID, ...payload }];
+      this.profiles = [...this.profiles, { id, workspaceId: PHASE1_TRIAL_WORKSPACE_ID, ...rest }];
     }
     this.notifyProfiles();
   }

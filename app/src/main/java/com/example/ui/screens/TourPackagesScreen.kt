@@ -219,9 +219,9 @@ fun TourPackagesScreen(
                     ) {
                         Text(
                             text = if (isTa) {
-                                "நேரடி கட்டணம்: ₹${activeTariff?.outstationPerKmInr ?: 14}/கி.மீ • பட்டா ₹${activeTariff?.driverBattaInr ?: 400} • மலை ₹$hillCharge • டோல் பஃபர்: ${if (tollgateConfig.autoIncludeToll) "+${tollgateConfig.tollBufferPercent}%" else "OFF"} • முன்பணம் ${paymentConfig.advancePercent}%"
+                                "நேரடி கட்டணம்: ₹${activeTariff?.outstationPerKmInr ?: 14}/கி.மீ • பட்டா ₹${activeTariff?.driverBattaInr ?: 400} • மலை ₹$hillCharge • முன்பணம் ${paymentConfig.advancePercent}%"
                             } else {
-                                "Live Owner Rate: ₹${activeTariff?.outstationPerKmInr ?: 14}/km • Batta ₹${activeTariff?.driverBattaInr ?: 400} • Hill ₹$hillCharge • Toll Buffer: ${if (tollgateConfig.autoIncludeToll) "+${tollgateConfig.tollBufferPercent}%" else "OFF"} • Advance ${paymentConfig.advancePercent}%"
+                                "Live Owner Rate: ₹${activeTariff?.outstationPerKmInr ?: 14}/km • Batta ₹${activeTariff?.driverBattaInr ?: 400} • Hill ₹$hillCharge • Advance ${paymentConfig.advancePercent}%"
                             },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = ElectricCyan,
@@ -588,11 +588,7 @@ private fun DestinationDirectoryTileCard(
 
             if (tollAnalysis.plazaCount > 0 && tollAnalysis.autoIncluded) {
                 Text(
-                    text = if (isTa) {
-                        "🛣️ டோல் (${tollAnalysis.plazaCount}): ₹${tollAnalysis.totalTollWithBufferInr} (+${tollAnalysis.bufferPercent}%)"
-                    } else {
-                        "🛣️ Toll (${tollAnalysis.plazaCount}): ₹${tollAnalysis.totalTollWithBufferInr} (+${tollAnalysis.bufferPercent}%)"
-                    },
+                    text = "🛣️ ${if (isTa) tollAnalysis.lineItemLabelTa else tollAnalysis.lineItemLabelEn}: ₹${tollAnalysis.totalTollWithBufferInr}",
                     color = MaxGold.copy(alpha = 0.9f),
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,

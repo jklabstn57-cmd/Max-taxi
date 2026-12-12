@@ -9,6 +9,7 @@ import com.example.data.model.Booking
 import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.BookingStatus
 import com.example.data.model.BookingValidator
+import com.example.data.model.CustomerProfileStore
 import com.example.data.model.DindigulLocations
 import com.example.data.model.DispatchValidator
 import com.example.data.model.FleetCategory
@@ -106,6 +107,15 @@ class MaxTrackViewModel(
         OwnerPaymentMasterStore.verificationsFlow
 
     val vehicleTelemetryMap: StateFlow<Map<String, VehicleShiftTelemetry>> = GpsTelemetryStore.telemetryMap
+
+    val activeCustomerPhone: StateFlow<String> = CustomerProfileStore.activePhoneFlow
+    val localCustomerProfiles: StateFlow<List<UserProfileRecord>> = CustomerProfileStore.localProfilesFlow
+    private var appContext: Context? = null
+
+    fun initCustomerProfileStore(context: Context?) {
+        appContext = context?.applicationContext ?: context
+        CustomerProfileStore.init(appContext)
+    }
 
     val fleetSummary: StateFlow<FleetSummaryMetrics> = combine(
         _vehiclesState,
@@ -321,6 +331,11 @@ class MaxTrackViewModel(
                     )
                     repository.assignBookingToVehicle(created, autoAssignVehicle)
                 }
+                ensureCustomerProfileOnBooking(
+                    customerName = customerName,
+                    normalizedMobile = normalizedMobile,
+                    pickupLocation = pickupLocation
+                )
                 _isSubmittingBooking.value = false
                 _lastConfirmedBookingRef.value = refCode
                 _statusBanner.value = if (autoAssignVehicle != null) {
@@ -334,6 +349,49 @@ class MaxTrackViewModel(
                 _statusBanner.value = err.localizedMessage ?: "Failed to save booking. Please retry."
             }
         }
+    }
+
+    private suspend fun ensureCustomerProfileOnBooking(
+        customerName: String,
+        normalizedMobile: String,
+        pickupLocation: String
+    ) {
+        val cleanPhone = CustomerProfileStore.normalizePhone10(normalizedMobile)
+        if (cleanPhone.length != 10) return
+        val docId = CustomerProfileStore.profileDocId(cleanPhone)
+        val remoteProfiles = (_profilesState.value as? DataUiState.Success)?.data.orEmpty()
+        val combined = CustomerProfileStore.localProfilesFlow.value + remoteProfiles
+        val existing = combined.firstOrNull {
+            it.resolvedRole() == UserRole.CUSTOMER &&
+                (it.id == docId || CustomerProfileStore.normalizePhone10(it.phone) == cleanPhone)
+        }
+        val nextRecord = UserProfileRecord(
+            id = docId,
+            workspaceId = existing?.workspaceId.orEmpty().ifBlank { "dindigul_phase1_trial" },
+            role = UserRole.CUSTOMER.name,
+            fullName = customerName.trim().ifBlank { existing?.fullName.orEmpty().ifBlank { "MAX TRACK Passenger" } },
+            phone = cleanPhone,
+            email = existing?.email.orEmpty(),
+            addressOrBranch = existing?.addressOrBranch.orEmpty().ifBlank { pickupLocation.trim() },
+            badgeOrLicense = existing?.badgeOrLicense.orEmpty(),
+            assignedVehicleReg = "",
+            photoUri = existing?.photoUri.orEmpty(),
+            notes = existing?.notes.orEmpty()
+        )
+        CustomerProfileStore.saveActivePhone(appContext, cleanPhone)
+        CustomerProfileStore.upsertLocalProfile(appContext, nextRecord)
+        repository.saveUserProfile(
+            role = UserRole.CUSTOMER,
+            fullName = nextRecord.fullName,
+            phone = nextRecord.phone,
+            email = nextRecord.email,
+            addressOrBranch = nextRecord.addressOrBranch,
+            badgeOrLicense = nextRecord.badgeOrLicense,
+            assignedVehicleReg = "",
+            photoUri = nextRecord.photoUri,
+            notes = nextRecord.notes,
+            docId = docId
+        )
     }
 
     fun assignCab(booking: Booking, vehicle: FleetVehicle) {
@@ -667,19 +725,44 @@ class MaxTrackViewModel(
         badgeOrLicense: String,
         assignedVehicleReg: String,
         photoUri: String,
-        notes: String
+        notes: String,
+        docId: String? = null
     ) {
+        val cleanPhone = CustomerProfileStore.normalizePhone10(phone)
+        val resolvedDocId = if (role == UserRole.CUSTOMER) {
+            docId ?: CustomerProfileStore.profileDocId(cleanPhone.ifBlank { phone })
+        } else {
+            docId
+        }
+        if (role == UserRole.CUSTOMER) {
+            CustomerProfileStore.upsertLocalProfile(
+                appContext,
+                UserProfileRecord(
+                    id = resolvedDocId.orEmpty(),
+                    role = UserRole.CUSTOMER.name,
+                    fullName = fullName.trim(),
+                    phone = cleanPhone.ifBlank { phone.trim() },
+                    email = email.trim(),
+                    addressOrBranch = addressOrBranch.trim(),
+                    badgeOrLicense = badgeOrLicense.trim(),
+                    assignedVehicleReg = "",
+                    photoUri = photoUri.trim(),
+                    notes = notes.trim()
+                )
+            )
+        }
         viewModelScope.launch {
             repository.saveUserProfile(
                 role = role,
                 fullName = fullName,
-                phone = phone,
+                phone = if (role == UserRole.CUSTOMER) cleanPhone.ifBlank { phone } else phone,
                 email = email,
                 addressOrBranch = addressOrBranch,
                 badgeOrLicense = badgeOrLicense,
                 assignedVehicleReg = assignedVehicleReg,
                 photoUri = photoUri,
-                notes = notes
+                notes = notes,
+                docId = resolvedDocId
             ).onSuccess {
                 _activeProfileRole.value = role
                 _statusBanner.value = "${role.displayName} profile saved to Firestore"

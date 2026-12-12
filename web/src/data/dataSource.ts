@@ -66,6 +66,7 @@ export interface UpdateVehicleCompliancePayload {
 }
 
 export interface SaveProfilePayload {
+  docId?: string;
   role: UserRole;
   fullName: string;
   phone: string;

@@ -188,7 +188,9 @@ fun BookCabScreen(
     tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
     paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
     paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap(),
-    onVerifyBookingAdvance: (bookingRef: String, advanceAmountInr: Int, utrRef: String) -> Unit = { _, _, _ -> }
+    onVerifyBookingAdvance: (bookingRef: String, advanceAmountInr: Int, utrRef: String) -> Unit = { _, _, _ -> },
+    defaultCustomerMobile: String = "",
+    defaultSavedPickup: String = ""
 ) {
     val strings = LocalAppStrings.current
     val isTa = strings.language == AppLanguage.TA
@@ -198,7 +200,9 @@ fun BookCabScreen(
     var currentStep by remember { mutableIntStateOf(1) }
 
     // Page 1: Trip Blueprint state
-    var pickupLocation by remember { mutableStateOf("Dindigul Bus Stand") }
+    var pickupLocation by remember {
+        mutableStateOf(defaultSavedPickup.trim().ifBlank { "Dindigul Bus Stand" })
+    }
     var dropLocation by remember { mutableStateOf("Palani Murugan Temple") }
     var journeyDateEpochDay by remember { mutableLongStateOf(currentEpochDay()) }
     var journeyDateLabel by remember { mutableStateOf(formatEpochDayToDate(journeyDateEpochDay)) }
@@ -230,7 +234,7 @@ fun BookCabScreen(
 
     // Page 3: Inline OTP + Confirmation + 60s Auto-Fallback state
     var customerName by remember { mutableStateOf(defaultCustomerName) }
-    var customerMobile by remember { mutableStateOf("") }
+    var customerMobile by remember { mutableStateOf(defaultCustomerMobile) }
     var otpSent by remember { mutableStateOf(false) }
     var generatedOtp by remember { mutableStateOf("") }
     var enteredOtp by remember { mutableStateOf("") }
@@ -240,6 +244,18 @@ fun BookCabScreen(
     var utrRefInput by remember { mutableStateOf("") }
     var confirmedState by remember { mutableStateOf<ConfirmedDispatchUiState?>(null) }
     var showWhatsAppDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(defaultCustomerName, defaultCustomerMobile, defaultSavedPickup) {
+        if (defaultCustomerName.isNotBlank() && customerName.isBlank()) {
+            customerName = defaultCustomerName
+        }
+        if (defaultCustomerMobile.isNotBlank() && customerMobile.isBlank()) {
+            customerMobile = defaultCustomerMobile
+        }
+        if (defaultSavedPickup.isNotBlank() && pickupLocation == "Dindigul Bus Stand") {
+            pickupLocation = defaultSavedPickup.trim()
+        }
+    }
 
     LaunchedEffect(rebookPreset?.token) {
         if (rebookPreset != null) {
@@ -1169,196 +1185,7 @@ private fun Step1TripBlueprint(
             .testTag("wizard_step_1"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Ultra-Clean Glassmorphic AI Voice & Text Bar (Tamil-First, Zero Floating Chips)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("ai_minimal_bar"),
-            shape = RoundedCornerShape(14.dp),
-            color = GlassSurface,
-            border = BorderStroke(1.dp, MaxGoldBorder)
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Prominent Tamil Microphone (ta-IN)
-                    Surface(
-                        onClick = onLaunchVoice,
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaxGold.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, MaxGold),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("ai_voice_btn")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.Mic,
-                                contentDescription = if (isTa) "தமிழில் பேசவும்" else "Speak trip details",
-                                tint = MaxGold,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = aiPrompt,
-                        onValueChange = onAiPromptChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("ai_concierge_input"),
-                        singleLine = true,
-                        placeholder = {
-                            Text(
-                                if (isTa) {
-                                    "உங்கள் பயண விவரத்தை தமிழில் பேசவும் அல்லது டைப் செய்யவும்..."
-                                } else {
-                                    "Speak or type your trip details..."
-                                },
-                                fontSize = 12.sp,
-                                color = TextSilverBlue,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = wizardTextFieldColors(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    Button(
-                        onClick = {
-                            if (aiPrompt.isNotBlank()) onRunAi(null) else onOpenConsultant()
-                        },
-                        enabled = !aiParsing,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("ai_concierge_parse_btn")
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (aiParsing) "..." else if (isTa) "கேள்" else "AI",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-
-                // Inline AI Reply Strip (shown ONLY when a query has been processed)
-                if (aiParsedBanner != null) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = ElectricCyan.copy(alpha = 0.1f),
-                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
-                        modifier = Modifier.testTag("ai_parsed_banner")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(9.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = aiParsedBanner.summaryText,
-                                    color = MaxGold,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = if (isTa) "மூடு" else "Dismiss AI summary",
-                                    tint = TextSilverBlue,
-                                    modifier = Modifier
-                                        .size(15.dp)
-                                        .clickable { onDismissAiBanner() }
-                                )
-                            }
-
-                            if (aiConsultantReply != null) {
-                                Text(
-                                    text = "${aiConsultantReply.recommendedCabTitle} • ₹${aiConsultantReply.fareBreakdown.totalEstimatedFareInr} (${aiConsultantReply.fareBreakdown.roundTripDistanceKm} km)",
-                                    color = TextOffWhite,
-                                    fontSize = 10.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        onClick = onOpenConsultant,
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaxGold,
-                                        modifier = Modifier.testTag("open_travel_consultant_btn")
-                                    ) {
-                                        Text(
-                                            text = if (aiConsultantReply.detectedLanguage == AppLanguage.TA) {
-                                                "முழு திட்டம் & உறுதி"
-                                            } else {
-                                                "Full Plan & Confirm"
-                                            },
-                                            color = MidnightNavy,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                    Surface(
-                                        onClick = onSpeakConsultantReply,
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MidnightNavy.copy(alpha = 0.85f),
-                                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
-                                        modifier = Modifier.testTag("ai_banner_speak_btn")
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (ttsSpeaking) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                                contentDescription = "Speak consultant reply",
-                                                tint = ElectricCyan,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Text(
-                                                text = if (ttsSpeaking) {
-                                                    if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "நிறுத்து" else "Stop"
-                                                } else {
-                                                    if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "குரல் பதில்" else "Speak"
-                                                },
-                                                color = ElectricCyan,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Neat 3x2 Quick Destination Tile Grid (Directly ABOVE Pickup & Drop Card)
+        // 1. Neat 3x2 Quick Destination Tile Grid (Directly ABOVE Pickup & Drop Card)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1468,7 +1295,7 @@ private fun Step1TripBlueprint(
             }
         }
 
-        // 3. Ultra-Clean Location Card (Manual Typing + Inline Current Location GPS — Zero Preset Chips)
+        // 2. Route Card (Pickup + Drop with Integrated Tamil AI Voice Mic & Consultant Strip)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1548,17 +1375,17 @@ private fun Step1TripBlueprint(
                     }
                 }
 
-                // Drop Location for clean manual typing + subtle swap button
+                // Drop Location + Integrated AI Voice Microphone (ta-IN) + Swap Button
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
-                        text = if (isTa) "செல்லும் இடம்" else "Drop Location",
+                        text = if (isTa) "செல்லும் இடம் (அல்லது மைக் மூலம் பேசவும்)" else "Drop Location (or tap Mic to speak)",
                         color = TextSilverBlue,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
@@ -1579,6 +1406,24 @@ private fun Step1TripBlueprint(
                             shape = RoundedCornerShape(11.dp)
                         )
                         Surface(
+                            onClick = onLaunchVoice,
+                            shape = RoundedCornerShape(11.dp),
+                            color = MaxGold.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, MaxGold),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("ai_voice_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Mic,
+                                    contentDescription = if (isTa) "தமிழில் பேசவும்" else "Speak trip details",
+                                    tint = MaxGold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Surface(
                             onClick = onSwapLocations,
                             shape = RoundedCornerShape(11.dp),
                             color = GlassSurface,
@@ -1594,6 +1439,163 @@ private fun Step1TripBlueprint(
                                     tint = MaxGold,
                                     modifier = Modifier.size(19.dp)
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Compact AI Travel Assistant Input Strip directly inside Route Card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("route_ai_strip"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = aiPrompt,
+                        onValueChange = onAiPromptChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai_concierge_input"),
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                if (isTa) {
+                                    "AI-யிடம் தமிழில்/ஆங்கிலத்தில் பயணத்தைக் கேளுங்கள்..."
+                                } else {
+                                    "Ask AI in Tamil or English..."
+                                },
+                                fontSize = 11.5.sp,
+                                color = TextSilverBlue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        colors = wizardTextFieldColors(),
+                        shape = RoundedCornerShape(11.dp)
+                    )
+
+                    Button(
+                        onClick = {
+                            if (aiPrompt.isNotBlank()) onRunAi(null) else onOpenConsultant()
+                        },
+                        enabled = !aiParsing,
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy),
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("ai_concierge_parse_btn")
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (aiParsing) "..." else if (isTa) "கேள்" else "AI",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+
+                // Inline AI Reply Strip (shown ONLY when a query has been processed)
+                if (aiParsedBanner != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ElectricCyan.copy(alpha = 0.1f),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+                        modifier = Modifier.testTag("ai_parsed_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = aiParsedBanner.summaryText,
+                                    color = MaxGold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = if (isTa) "மூடு" else "Dismiss AI summary",
+                                    tint = TextSilverBlue,
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .clickable { onDismissAiBanner() }
+                                )
+                            }
+
+                            if (aiConsultantReply != null) {
+                                Text(
+                                    text = "${aiConsultantReply.recommendedCabTitle} • ₹${aiConsultantReply.fareBreakdown.totalEstimatedFareInr} (${aiConsultantReply.fareBreakdown.roundTripDistanceKm} km)",
+                                    color = TextOffWhite,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        onClick = onOpenConsultant,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaxGold,
+                                        modifier = Modifier.testTag("open_travel_consultant_btn")
+                                    ) {
+                                        Text(
+                                            text = if (aiConsultantReply.detectedLanguage == AppLanguage.TA) {
+                                                "முழு திட்டம் & உறுதி"
+                                            } else {
+                                                "Full Plan & Confirm"
+                                            },
+                                            color = MidnightNavy,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = onSpeakConsultantReply,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MidnightNavy.copy(alpha = 0.85f),
+                                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
+                                        modifier = Modifier.testTag("ai_banner_speak_btn")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (ttsSpeaking) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                contentDescription = "Speak consultant reply",
+                                                tint = ElectricCyan,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = if (ttsSpeaking) {
+                                                    if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "நிறுத்து" else "Stop"
+                                                } else {
+                                                    if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "குரல் பதில்" else "Speak"
+                                                },
+                                                color = ElectricCyan,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1824,7 +1826,7 @@ private fun Step1TripBlueprint(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (previewToll.autoIncluded) "₹${previewToll.totalTollWithBufferInr} (+${previewToll.bufferPercent}%)" else "₹0",
+                        text = if (previewToll.autoIncluded) "₹${previewToll.totalTollWithBufferInr}" else "₹0",
                         color = MaxGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -1832,6 +1834,8 @@ private fun Step1TripBlueprint(
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(112.dp))
     }
 }
 

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,8 +11,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.CustomerProfileStore
 import com.example.ui.theme.MaxTrackTheme
+import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +29,16 @@ class MaxTrackRobolectricUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Before
+    fun setUp() {
+        CustomerProfileStore.clearForTest(ApplicationProvider.getApplicationContext<Context>())
+    }
+
+    @After
+    fun tearDown() {
+        CustomerProfileStore.clearForTest(ApplicationProvider.getApplicationContext<Context>())
+    }
 
     @Test
     fun `positive - splash opens directly to Home with zero login screen and all 4 tabs plus 9-tile Fleet navigate`() {
@@ -86,12 +101,17 @@ class MaxTrackRobolectricUiTest {
         composeRule.onNodeWithTag("lang_opt_en").assertIsDisplayed()
         composeRule.onNodeWithTag("header_emergency_call_button").assertIsDisplayed()
         composeRule.onNodeWithText("பிக்-அப் இடம்").assertIsDisplayed()
-        composeRule.onNodeWithText("செல்லும் இடம்").assertIsDisplayed()
+        composeRule.onNodeWithText("செல்லும் இடம்", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("கார்களைப் பார்க்கவும்").assertIsDisplayed()
         composeRule.onNodeWithTag("use_my_location_btn").assertIsDisplayed()
 
-        // Zero header clutter or floating suggestion / preset location chips
-        assertTrue(composeRule.onAllNodesWithTag("header_profile_button").fetchSemanticsNodes().isEmpty())
+        // Clean header with Menu, Tamil/EN pill, Call icon only (no 24x7 SOS text), Profile icon; AI mic inside Route Card
+        composeRule.onNodeWithTag("header_menu_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("header_profile_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("clean_location_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai_voice_btn").assertExists()
+        assertTrue(composeRule.onAllNodesWithText("24x7 SOS", ignoreCase = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("ai_minimal_bar").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("ai_sample_tamil_btn").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithTag("ai_sample_sabarimala_btn").fetchSemanticsNodes().isEmpty())
 
@@ -99,7 +119,7 @@ class MaxTrackRobolectricUiTest {
         composeRule.onNodeWithTag("lang_opt_en").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Pickup Location").assertIsDisplayed()
-        composeRule.onNodeWithText("Drop Location").assertIsDisplayed()
+        composeRule.onNodeWithText("Drop Location", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("View Available Cabs").assertIsDisplayed()
 
         // Switch back English -> Tamil via segmented pill
@@ -202,5 +222,51 @@ class MaxTrackRobolectricUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("wizard_step_1").assertIsDisplayed()
         composeRule.onNodeWithText("Madurai Railway Junction (MDU)").assertExists()
+    }
+
+    @Test
+    fun `positive - Left Side Drawer exposes 5 core items plus JK RD Partner dialog and Profile icon opens editable Customer Profile`() {
+        val fake = FakeMaxTrackDataSource()
+        composeRule.setContent {
+            MaxTrackTheme {
+                MaxTrackAppRoot(dataSource = fake, startOnSplash = false)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Open Left Side Drawer from Hamburger icon
+        composeRule.onNodeWithTag("header_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("side_menu_drawer").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_item_about").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_item_bookings").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_item_tariff").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_item_terms").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_item_privacy").assertIsDisplayed()
+
+        // 2. Tap Partner Card at drawer bottom -> JK RD INNOVATIONS dialog
+        composeRule.onNodeWithTag("drawer_partner_card").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("jkrd_partner_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("JK RD INNOVATIONS").assertExists()
+        composeRule.onNodeWithText("மூடு").performClick()
+        composeRule.waitForIdle()
+
+        // 3. Tap top-right Profile icon -> editable Customer Profile without login/OTP gate
+        composeRule.onNodeWithTag("header_profile_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("user_profiles_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_name_input").performScrollTo().performTextInput("Karthik Raja")
+        composeRule.onNodeWithTag("profile_phone_input").performScrollTo().performTextInput("9842100998")
+        composeRule.onNodeWithTag("profile_address_input").performScrollTo().performTextInput("RM Colony, Dindigul")
+        composeRule.onNodeWithTag("profile_emergency_input").performScrollTo().performTextInput("9443311220")
+        composeRule.onNodeWithTag("save_profile_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(
+            fake.profilesFlow.value.any {
+                it.role == "CUSTOMER" && it.addressOrBranch.contains("RM Colony, Dindigul")
+            }
+        )
     }
 }

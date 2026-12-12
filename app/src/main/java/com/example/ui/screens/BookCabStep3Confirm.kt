@@ -275,7 +275,7 @@ fun BookCabStep3ConfirmContent(
                             }
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (toll.autoIncluded) "₹${toll.totalTollWithBufferInr} (+${toll.bufferPercent}%)" else "₹0",
+                                text = if (toll.autoIncluded) "₹${toll.totalTollWithBufferInr}" else "₹0",
                                 color = MaxGold,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.ExtraBold

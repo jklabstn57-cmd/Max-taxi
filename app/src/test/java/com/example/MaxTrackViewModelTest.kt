@@ -397,10 +397,30 @@ class FakeMaxTrackDataSource : MaxTrackDataSource {
         badgeOrLicense: String,
         assignedVehicleReg: String,
         photoUri: String,
-        notes: String
+        notes: String,
+        docId: String?
     ): Result<Unit> {
-        profilesFlow.value = profilesFlow.value.map {
-            if (it.resolvedRole() == role) it.copy(
+        val targetId = docId?.trim()?.ifBlank { null } ?: role.docId
+        val exists = profilesFlow.value.any { it.id == targetId || (docId == null && it.resolvedRole() == role) }
+        profilesFlow.value = if (exists) {
+            profilesFlow.value.map {
+                val matches = if (docId != null) it.id == targetId else it.resolvedRole() == role
+                if (matches) it.copy(
+                    fullName = fullName,
+                    phone = phone,
+                    email = email,
+                    addressOrBranch = addressOrBranch,
+                    badgeOrLicense = badgeOrLicense,
+                    assignedVehicleReg = assignedVehicleReg,
+                    photoUri = photoUri,
+                    notes = notes
+                ) else it
+            }
+        } else {
+            profilesFlow.value + UserProfileRecord(
+                id = targetId,
+                workspaceId = "trial",
+                role = role.name,
                 fullName = fullName,
                 phone = phone,
                 email = email,
@@ -409,7 +429,7 @@ class FakeMaxTrackDataSource : MaxTrackDataSource {
                 assignedVehicleReg = assignedVehicleReg,
                 photoUri = photoUri,
                 notes = notes
-            ) else it
+            )
         }
         return Result.success(Unit)
     }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { PhoneCall } from 'lucide-react';
+import { Menu, PhoneCall, User } from 'lucide-react';
 import { AppLanguage, AppStrings } from '../i18n/strings';
 
 interface GlobalHeaderProps {
@@ -7,21 +7,34 @@ interface GlobalHeaderProps {
   language: AppLanguage;
   onSelectLanguage: (lang: AppLanguage) => void;
   onToggleLanguage: () => void;
+  onOpenMenu: () => void;
+  onOpenProfile: () => void;
 }
 
 export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
-  strings,
   language,
   onSelectLanguage,
-  onToggleLanguage
+  onToggleLanguage,
+  onOpenMenu,
+  onOpenProfile
 }) => {
   const isTa = language === 'ta';
 
   return (
     <header className="mt-header mt-no-print" data-testid="global-header">
       <div className="mt-header-inner">
-        {/* Brand Logo & Clean Wordmark */}
+        {/* Left: Hamburger Menu + Brand Logo + Clean Wordmark */}
         <div className="mt-brand-group">
+          <button
+            type="button"
+            className="mt-header-circle-btn"
+            style={{ borderRadius: 11 }}
+            onClick={onOpenMenu}
+            data-testid="header-menu-button"
+            aria-label={isTa ? 'பட்டி திற' : 'Open menu'}
+          >
+            <Menu size={18} />
+          </button>
           <img
             src="/assets/max-track-logo.png"
             alt="MAX TRACK"
@@ -32,7 +45,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
           </div>
         </div>
 
-        {/* Minimalist Actions: Sleek [ தமிழ் | EN ] Toggle + Emergency Call */}
+        {/* Right (Exact Order): [ தமிழ் | EN ] -> Phone Icon ONLY -> Customer Profile Icon */}
         <div className="mt-header-actions">
           <div
             className="mt-lang-segmented"
@@ -70,13 +83,23 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             aria-label={
               isTa
                 ? 'அவசர அழைப்பு 0451-2 888 777'
-                : 'Emergency call 0451-2 888 777'
+                : 'Helpline call 0451-2 888 777'
             }
             title="0451-2 888 777"
           >
             <PhoneCall size={16} />
-            <span className="mt-sos-label">{strings.sosBadge}</span>
           </a>
+
+          <button
+            type="button"
+            className="mt-header-circle-btn"
+            onClick={onOpenProfile}
+            data-testid="header-profile-button"
+            aria-label={isTa ? 'வாடிக்கையாளர் சுயவிவரம்' : 'Customer Profile'}
+            title={isTa ? 'சுயவிவரம்' : 'Profile'}
+          >
+            <User size={16} />
+          </button>
         </div>
       </div>
     </header>

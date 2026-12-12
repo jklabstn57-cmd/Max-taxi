@@ -535,12 +535,12 @@ export function analyzeRouteTollgates(params: {
 
     const lineItemLabelTa =
       plazaCount > 0
-        ? `டோல்கேட் & நெடுஞ்சாலைக் கட்டணம் (Toll & Highway Charges — ${plazaCount} Plazas)`
-        : 'டோல்கேட் & நெடுஞ்சாலைக் கட்டணம் (No Highway Toll)';
+        ? `டோல்கேட் கட்டணம் (${plazaCount} டோல் பிளாசா)`
+        : 'டோல்கேட் கட்டணம் (இல்லை)';
     const lineItemLabelEn =
       plazaCount > 0
-        ? `Toll & Highway Charges (${plazaCount} Plazas, +${bufferPercent}% buffer)`
-        : 'Toll & Highway Charges (No Highway Toll)';
+        ? `Tollgate Charge (${plazaCount} ${plazaCount === 1 ? 'Plaza' : 'Plazas'})`
+        : 'Tollgate Charge (No Highway Toll)';
 
     return {
       corridorId,

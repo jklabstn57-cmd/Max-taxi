@@ -183,8 +183,8 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
         >
           <span style={{ color: '#a7bce2' }} data-testid="tour-live-tariff-strip">
             {isTa
-              ? `நேரடி கட்டணம்: ₹${liveRate}/கி.மீ • பட்டா ₹${liveBatta} • மலை ₹${liveHill} • டோல் ${effectiveTollConfig.autoIncludeToll ? `+${effectiveTollConfig.tollBufferPercent}%` : 'OFF'} • முன்பணம் ${effectivePaymentConfig.advancePercent}%`
-              : `Owner Live Tariff: ₹${liveRate}/km • Batta ₹${liveBatta} • Hill ₹${liveHill} • Toll ${effectiveTollConfig.autoIncludeToll ? `+${effectiveTollConfig.tollBufferPercent}%` : 'OFF'} • Advance ${effectivePaymentConfig.advancePercent}%`}
+              ? `நேரடி கட்டணம்: ₹${liveRate}/கி.மீ • பட்டா ₹${liveBatta} • மலை ₹${liveHill} • முன்பணம் ${effectivePaymentConfig.advancePercent}%`
+              : `Owner Live Tariff: ₹${liveRate}/km • Batta ₹${liveBatta} • Hill ₹${liveHill} • Advance ${effectivePaymentConfig.advancePercent}%`}
           </span>
           <Sparkles size={13} color="#ffc107" />
         </div>
@@ -433,12 +433,10 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
                     >
                       🚧{' '}
                       {effectiveTollConfig.autoIncludeToll
-                        ? isTa
-                          ? `டோல் (${tollInfo.plazaCount} Plazas, +${tollInfo.bufferPercent}%): ${formatInr(tollInfo.totalTollWithBufferInr)}`
-                          : `Toll (${tollInfo.plazaCount} Plazas, +${tollInfo.bufferPercent}%): ${formatInr(tollInfo.totalTollWithBufferInr)}`
+                        ? `${isTa ? tollInfo.lineItemLabelTa : tollInfo.lineItemLabelEn}: ${formatInr(tollInfo.totalTollWithBufferInr)}`
                         : isTa
-                          ? `${tollInfo.plazaCount} டோல்கேட் (₹0 — நிறுத்தம்)`
-                          : `${tollInfo.plazaCount} Plazas (Excluded)`}
+                          ? 'டோல்கேட் கட்டணம் (இல்லை)'
+                          : 'Tollgate Charge (Excluded)'}
                     </div>
                   )}
 

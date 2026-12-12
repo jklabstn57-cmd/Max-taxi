@@ -1,15 +1,33 @@
-import React, { useEffect, useState } from 'react';
-import { Camera, CheckCircle2, User, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Camera, CheckCircle2, ReceiptText, RotateCcw, User, X } from 'lucide-react';
 import { SaveProfilePayload } from '../data/dataSource';
 import { AppStrings } from '../i18n/strings';
-import { USER_ROLE_DISPLAY, UserProfileRecord, UserRole } from '../types/maxtrack';
+import {
+  Booking,
+  BOOKING_STATUS_DISPLAY,
+  effectiveFareInr,
+  formatInr,
+  USER_ROLE_DISPLAY,
+  UserProfileRecord,
+  UserRole
+} from '../types/maxtrack';
+import {
+  customerProfileDocId,
+  normalizePhone10,
+  resolveActiveCustomerProfile
+} from '../utils/customerProfileStore';
 
 interface ProfilesModalProps {
   profiles: UserProfileRecord[];
   initialRole: UserRole;
   strings: AppStrings;
+  bookings?: Booking[];
+  activeCustomerPhone?: string;
+  defaultCustomerPickup?: string;
   onSelectRole: (role: UserRole) => void;
   onSave: (payload: SaveProfilePayload) => Promise<void>;
+  onOpenInvoice?: (booking: Booking) => void;
+  onRebook?: (booking: Booking) => void;
   onClose: () => void;
 }
 
@@ -19,12 +37,28 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
   profiles,
   initialRole,
   strings,
+  bookings = [],
+  activeCustomerPhone = '',
+  defaultCustomerPickup = '',
   onSelectRole,
   onSave,
+  onOpenInvoice,
+  onRebook,
   onClose
 }) => {
+  const isTa = strings.language === 'ta';
   const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
-  const current = profiles.find((p) => p.role === selectedRole);
+
+  useEffect(() => {
+    setSelectedRole(initialRole);
+  }, [initialRole]);
+
+  const current = useMemo(() => {
+    if (selectedRole === 'CUSTOMER') {
+      return resolveActiveCustomerProfile(profiles, activeCustomerPhone);
+    }
+    return profiles.find((p) => p.role === selectedRole);
+  }, [profiles, selectedRole, activeCustomerPhone]);
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -40,9 +74,15 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
 
   useEffect(() => {
     setFullName(current?.fullName ?? '');
-    setPhone(current?.phone ?? '');
+    setPhone(
+      current?.phone ||
+        (selectedRole === 'CUSTOMER' ? normalizePhone10(activeCustomerPhone) : '')
+    );
     setEmail(current?.email ?? '');
-    setAddressOrBranch(current?.addressOrBranch ?? '');
+    setAddressOrBranch(
+      current?.addressOrBranch ||
+        (selectedRole === 'CUSTOMER' ? defaultCustomerPickup : '')
+    );
     setBadgeOrLicense(current?.badgeOrLicense ?? '');
     setAssignedVehicleReg(current?.assignedVehicleReg ?? '');
     setPhotoUri(current?.photoUri ?? '');
@@ -55,6 +95,8 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
     setFeedback(null);
   }, [
     selectedRole,
+    activeCustomerPhone,
+    defaultCustomerPickup,
     current?.id,
     current?.fullName,
     current?.phone,
@@ -74,6 +116,15 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
     };
   }, [photoPreviewUrl]);
 
+  const matchedCustomerBookings = useMemo(() => {
+    if (selectedRole !== 'CUSTOMER') return [];
+    const targetPhone = normalizePhone10(phone || activeCustomerPhone);
+    if (targetPhone.length === 10) {
+      return bookings.filter((b) => normalizePhone10(b.customerMobile) === targetPhone);
+    }
+    return bookings.slice(0, 3);
+  }, [selectedRole, phone, activeCustomerPhone, bookings]);
+
   const roleLabel = (role: UserRole): string => {
     switch (role) {
       case 'CUSTOMER':
@@ -89,12 +140,18 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
 
   const phoneLabel =
     selectedRole === 'CUSTOMER'
-      ? 'Mobile (Optional here — collected during booking)'
-      : 'Contact Mobile';
+      ? isTa
+        ? 'தொலைபேசி எண் (Phone Number)'
+        : 'Phone Number (10-digit mobile)'
+      : isTa
+        ? 'தொடர்பு எண் (Contact Mobile)'
+        : 'Contact Mobile';
 
   const addressLabel =
     selectedRole === 'CUSTOMER'
-      ? 'Home / Pickup Area'
+      ? isTa
+        ? 'சேமிக்கப்பட்ட பிக்-அப் முகவரி (வீடு / அலுவலகம்)'
+        : 'Saved Pickup Address (Home / Work)'
       : selectedRole === 'DRIVER'
         ? 'Primary Stand / Bay'
         : selectedRole === 'MANAGER'
@@ -103,7 +160,9 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
 
   const badgeLabel =
     selectedRole === 'CUSTOMER'
-      ? 'Rider Preference / Tier'
+      ? isTa
+        ? 'அவசர தொடர்பு எண் (Emergency Contact)'
+        : 'Emergency Contact (Name / Mobile)'
       : selectedRole === 'DRIVER'
         ? 'TN57 Driving License / Badge No.'
         : selectedRole === 'MANAGER'
@@ -136,11 +195,13 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
     e.preventDefault();
     setSaving(true);
     setFeedback(null);
+    const cleanPhone = normalizePhone10(phone);
     try {
       await onSave({
+        docId: selectedRole === 'CUSTOMER' ? customerProfileDocId(cleanPhone || phone) : undefined,
         role: selectedRole,
         fullName,
-        phone,
+        phone: selectedRole === 'CUSTOMER' ? (cleanPhone || phone) : phone,
         email,
         addressOrBranch,
         badgeOrLicense,
@@ -148,7 +209,12 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
         photoUri,
         notes
       });
-      setFeedback({ type: 'ok', text: `${roleLabel(selectedRole)} profile saved to Firestore.` });
+      setFeedback({
+        type: 'ok',
+        text: isTa
+          ? `${roleLabel(selectedRole)} சுயவிவரம் சேமிக்கப்பட்டது!`
+          : `${roleLabel(selectedRole)} profile saved to Firestore.`
+      });
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -168,7 +234,9 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
               {strings.profilesTitle}
             </div>
             <div className="mt-muted" style={{ fontSize: 12 }}>
-              Customer • Driver • Manager • Owner
+              {isTa
+                ? 'வாடிக்கையாளர் • ஓட்டுநர் • மேலாளர் • உரிமையாளர்'
+                : 'Customer • Driver • Manager • Owner'}
             </div>
           </div>
           <button type="button" className="mt-icon-btn" aria-label="Close profiles" onClick={onClose}>
@@ -244,19 +312,21 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
             </div>
             {selectedRole === 'CUSTOMER' && (
               <div className="mt-muted" style={{ fontSize: 11 }}>
-                No login or OTP required in Phase 1. Mobile is collected during cab booking.
+                {isTa
+                  ? 'OTP / லாகின் இன்றி முதல் முன்பதிவில் உங்கள் எண் மூலம் தானாகவே சுயவிவரம் உருவாகும்.'
+                  : 'Auto-created from your first booking by phone number — no OTP or login required.'}
               </div>
             )}
           </div>
 
           <div className="mt-field">
-            <label className="mt-label">Full Name</label>
+            <label className="mt-label">{isTa ? 'பெயர் (Name)' : 'Name'}</label>
             <input
               className="mt-input"
               data-testid="profile-name-input"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="Enter full name"
+              placeholder={isTa ? 'முழு பெயர் உள்ளிடவும்' : 'Enter full name'}
               required
             />
           </div>
@@ -266,6 +336,7 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
             <input
               className="mt-input"
               type="tel"
+              data-testid="profile-phone-input"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="10-digit mobile"
@@ -273,10 +344,11 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
           </div>
 
           <div className="mt-field">
-            <label className="mt-label">Email Address</label>
+            <label className="mt-label">{isTa ? 'மின்னஞ்சல் (Email)' : 'Email'}</label>
             <input
               className="mt-input"
               type="email"
+              data-testid="profile-email-input"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@maxtrack.in"
@@ -287,9 +359,10 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
             <label className="mt-label">{addressLabel}</label>
             <input
               className="mt-input"
+              data-testid="profile-address-input"
               value={addressOrBranch}
               onChange={(e) => setAddressOrBranch(e.target.value)}
-              placeholder="Dindigul, Tamil Nadu"
+              placeholder={isTa ? 'எ.கா: வீடு - ஆர்.எம். காலனி, திண்டுக்கல்' : 'Home / Work pickup address'}
             />
           </div>
 
@@ -297,9 +370,16 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
             <label className="mt-label">{badgeLabel}</label>
             <input
               className="mt-input"
+              data-testid="profile-emergency-input"
               value={badgeOrLicense}
               onChange={(e) => setBadgeOrLicense(e.target.value)}
-              placeholder="TN57 Badge / Role ID"
+              placeholder={
+                selectedRole === 'CUSTOMER'
+                  ? isTa
+                    ? 'குடும்ப / அவசர தொடர்பு எண்'
+                    : 'Emergency contact number or name'
+                  : 'TN57 Badge / Role ID'
+              }
             />
           </div>
 
@@ -316,12 +396,14 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
           )}
 
           <div className="mt-field">
-            <label className="mt-label">Operational Notes</label>
+            <label className="mt-label">
+              {isTa ? 'கூடுதல் குறிப்புகள் (Notes)' : 'Preferences / Notes'}
+            </label>
             <input
               className="mt-input"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Role responsibilities or notes"
+              placeholder={isTa ? 'பயண விருப்பங்கள் அல்லது குறிப்புகள்' : 'Ride preferences or notes'}
             />
           </div>
 
@@ -343,7 +425,90 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
             {saving ? 'SAVING...' : strings.saveProfileCta}
           </button>
         </form>
+
+        {selectedRole === 'CUSTOMER' && (
+          <div
+            style={{
+              marginTop: 16,
+              paddingTop: 12,
+              borderTop: '1px solid rgba(0, 229, 255, 0.25)'
+            }}
+            data-testid="profile-past-bookings"
+          >
+            <div className="mt-row" style={{ marginBottom: 8 }}>
+              <span className="mt-section-label" style={{ marginBottom: 0, fontSize: 11 }}>
+                {isTa ? 'கடந்த பயணங்கள் (Past Bookings)' : 'PAST BOOKINGS'}
+              </span>
+              <span className="mt-badge mt-badge-cyan">{matchedCustomerBookings.length}</span>
+            </div>
+
+            {matchedCustomerBookings.length === 0 ? (
+              <div className="mt-muted" style={{ fontSize: 11.5 }}>
+                {isTa
+                  ? 'இந்த எண்ணில் இன்னும் முன்பதிவுகள் இல்லை.'
+                  : 'No past bookings linked to this phone number yet.'}
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: 7 }}>
+                {matchedCustomerBookings.slice(0, 6).map((b) => (
+                  <div
+                    key={b.id}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 10,
+                      background: 'rgba(3, 11, 38, 0.78)',
+                      border: '1px solid rgba(0, 229, 255, 0.25)',
+                      display: 'grid',
+                      gap: 4
+                    }}
+                    data-testid={`profile-booking-${b.bookingRef}`}
+                  >
+                    <div className="mt-row">
+                      <strong style={{ color: 'var(--mt-gold)', fontSize: 12 }}>{b.bookingRef}</strong>
+                      <span style={{ fontSize: 10, color: 'var(--mt-cyan)', fontWeight: 700 }}>
+                        {BOOKING_STATUS_DISPLAY[b.status]}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: '#ffffff', fontWeight: 600 }}>
+                      {b.pickupLocation} → {b.dropLocation}
+                    </div>
+                    <div className="mt-row" style={{ fontSize: 11, color: '#a7bce2' }}>
+                      <span>
+                        {b.journeyDate} • {formatInr(effectiveFareInr(b))}
+                      </span>
+                      <div className="mt-row-start" style={{ gap: 6 }}>
+                        {onOpenInvoice && (
+                          <button
+                            type="button"
+                            className="mt-pill-btn mt-pill-cyan"
+                            style={{ minHeight: 28, padding: '2px 8px', fontSize: 10 }}
+                            onClick={() => onOpenInvoice(b)}
+                          >
+                            <ReceiptText size={11} />
+                            <span>{isTa ? 'ரசீது' : 'Invoice'}</span>
+                          </button>
+                        )}
+                        {onRebook && (
+                          <button
+                            type="button"
+                            className="mt-pill-btn mt-pill-gold"
+                            style={{ minHeight: 28, padding: '2px 8px', fontSize: 10 }}
+                            onClick={() => onRebook(b)}
+                          >
+                            <RotateCcw size={11} />
+                            <span>{isTa ? 'மீண்டும் புக்' : 'Rebook'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 };
+

@@ -35,9 +35,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,15 +70,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.model.Booking
+import com.example.data.model.CustomerProfileStore
 import com.example.data.model.UserProfileRecord
 import com.example.data.model.UserRole
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldGradientButton
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GlassInputBackground
+import com.example.ui.theme.GlassSurfaceDark
 import com.example.ui.theme.MaxGold
 import com.example.ui.theme.MidnightNavy
 import com.example.ui.theme.StatusGreen
@@ -100,33 +107,60 @@ fun UserProfilesDialog(
         photoUri: String,
         notes: String
     ) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    activeCustomerPhone: String = "",
+    bookings: List<Booking> = emptyList(),
+    onOpenLiveTrack: (String) -> Unit = {},
+    onRebook: (Booking) -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
-    var selectedRole by remember { mutableStateOf(initialRole) }
+    val isTa = strings.language == AppLanguage.TA
+    var selectedRole by remember(initialRole) { mutableStateOf(initialRole) }
 
-    val currentRecord = remember(profiles, selectedRole) {
-        profiles.firstOrNull { it.resolvedRole() == selectedRole }
-            ?: UserProfileRecord(
-                role = selectedRole.name,
-                fullName = when (selectedRole) {
-                    UserRole.CUSTOMER -> "Dindigul Passenger"
-                    UserRole.DRIVER -> "Muruganandam R"
-                    UserRole.MANAGER -> "Operations Manager"
-                    UserRole.OWNER -> "Max Track Proprietor"
-                }
-            )
+    val currentRecord = remember(profiles, selectedRole, activeCustomerPhone) {
+        if (selectedRole == UserRole.CUSTOMER) {
+            CustomerProfileStore.resolveActiveCustomer(profiles, activeCustomerPhone)
+                ?: UserProfileRecord(
+                    role = UserRole.CUSTOMER.name,
+                    fullName = "",
+                    phone = CustomerProfileStore.normalizePhone10(activeCustomerPhone)
+                )
+        } else {
+            profiles.firstOrNull { it.resolvedRole() == selectedRole }
+                ?: UserProfileRecord(
+                    role = selectedRole.name,
+                    fullName = when (selectedRole) {
+                        UserRole.CUSTOMER -> "Dindigul Passenger"
+                        UserRole.DRIVER -> "Muruganandam R"
+                        UserRole.MANAGER -> "Operations Manager"
+                        UserRole.OWNER -> "Max Track Proprietor"
+                    }
+                )
+        }
     }
 
-    var fullName by remember(selectedRole, currentRecord.fullName) { mutableStateOf(currentRecord.fullName) }
-    var phone by remember(selectedRole, currentRecord.phone) { mutableStateOf(currentRecord.phone) }
-    var email by remember(selectedRole, currentRecord.email) { mutableStateOf(currentRecord.email) }
-    var addressOrBranch by remember(selectedRole, currentRecord.addressOrBranch) { mutableStateOf(currentRecord.addressOrBranch) }
-    var badgeOrLicense by remember(selectedRole, currentRecord.badgeOrLicense) { mutableStateOf(currentRecord.badgeOrLicense) }
-    var assignedVehicleReg by remember(selectedRole, currentRecord.assignedVehicleReg) { mutableStateOf(currentRecord.assignedVehicleReg) }
-    var photoUri by remember(selectedRole, currentRecord.photoUri) { mutableStateOf(currentRecord.photoUri) }
-    var notes by remember(selectedRole, currentRecord.notes) { mutableStateOf(currentRecord.notes) }
+    var fullName by remember(selectedRole, currentRecord.id, currentRecord.fullName) { mutableStateOf(currentRecord.fullName) }
+    var phone by remember(selectedRole, currentRecord.id, currentRecord.phone) { mutableStateOf(currentRecord.phone) }
+    var email by remember(selectedRole, currentRecord.id, currentRecord.email) { mutableStateOf(currentRecord.email) }
+    var addressOrBranch by remember(selectedRole, currentRecord.id, currentRecord.addressOrBranch) { mutableStateOf(currentRecord.addressOrBranch) }
+    var badgeOrLicense by remember(selectedRole, currentRecord.id, currentRecord.badgeOrLicense) { mutableStateOf(currentRecord.badgeOrLicense) }
+    var assignedVehicleReg by remember(selectedRole, currentRecord.id, currentRecord.assignedVehicleReg) { mutableStateOf(currentRecord.assignedVehicleReg) }
+    var photoUri by remember(selectedRole, currentRecord.id, currentRecord.photoUri) { mutableStateOf(currentRecord.photoUri) }
+    var notes by remember(selectedRole, currentRecord.id, currentRecord.notes) { mutableStateOf(currentRecord.notes) }
+
+    val matchedCustomerBookings = remember(selectedRole, bookings, phone, activeCustomerPhone) {
+        if (selectedRole != UserRole.CUSTOMER) {
+            emptyList()
+        } else {
+            val clean = CustomerProfileStore.normalizePhone10(phone.ifBlank { activeCustomerPhone })
+            if (clean.length == 10) {
+                bookings.filter { CustomerProfileStore.normalizePhone10(it.customerMobile) == clean }
+            } else {
+                bookings.take(3)
+            }
+        }
+    }
 
     // Zero-permission Android Photo Picker (Google Play policy compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -192,7 +226,7 @@ fun UserProfilesDialog(
                             style = MaterialTheme.typography.headlineMedium.copy(color = MaxGold)
                         )
                         Text(
-                            text = "Customer • Driver • Manager • Owner",
+                            text = if (isTa) "வாடிக்கையாளர் • ஓட்டுநர் • மேலாளர் • உரிமையாளர்" else "Customer • Driver • Manager • Owner",
                             style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan)
                         )
                     }
@@ -295,6 +329,12 @@ fun UserProfilesDialog(
                                     fontWeight = FontWeight.Bold
                                 )
                             )
+                            if (selectedRole == UserRole.CUSTOMER) {
+                                Text(
+                                    text = if (isTa) "OTP இன்றி முதல் முன்பதிவில் தானாக உருவாகும்" else "Auto-created on first booking • No OTP required",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = TextSilverBlue)
+                                )
+                            }
                             Spacer(Modifier.height(6.dp))
                             OutlinedButton(
                                 onClick = {
@@ -328,7 +368,7 @@ fun UserProfilesDialog(
                 OutlinedTextField(
                     value = fullName,
                     onValueChange = { if (it.length <= 80) fullName = it },
-                    label = { Text("Full Name") },
+                    label = { Text(if (isTa) "பெயர் (Name)" else "Name") },
                     leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = MaxGold) },
                     singleLine = true,
                     colors = fieldColors,
@@ -343,10 +383,11 @@ fun UserProfilesDialog(
                     onValueChange = { if (it.length <= 20) phone = it },
                     label = {
                         Text(
-                            if (selectedRole == UserRole.CUSTOMER)
-                                "Mobile (Optional here — collected during booking)"
-                            else
+                            if (selectedRole == UserRole.CUSTOMER) {
+                                if (isTa) "தொலைபேசி எண் (Phone Number)" else "Phone Number"
+                            } else {
                                 "Contact Mobile"
+                            }
                         )
                     },
                     leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, tint = ElectricCyan) },
@@ -362,12 +403,14 @@ fun UserProfilesDialog(
                 OutlinedTextField(
                     value = email,
                     onValueChange = { if (it.length <= 100) email = it },
-                    label = { Text("Email Address") },
+                    label = { Text(if (isTa) "மின்னஞ்சல் (Email)" else "Email") },
                     leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null, tint = ElectricCyan) },
                     singleLine = true,
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_email_input")
                 )
 
                 OutlinedTextField(
@@ -376,7 +419,7 @@ fun UserProfilesDialog(
                     label = {
                         Text(
                             when (selectedRole) {
-                                UserRole.CUSTOMER -> "Home / Pickup Area"
+                                UserRole.CUSTOMER -> if (isTa) "சேமிக்கப்பட்ட பிக்-அப் முகவரி (வீடு/அலுவலகம்)" else "Saved Pickup Address (Home/Work)"
                                 UserRole.DRIVER -> "Primary Stand / Bay"
                                 UserRole.MANAGER -> "Dispatch Branch"
                                 UserRole.OWNER -> "Head Office Address"
@@ -387,7 +430,9 @@ fun UserProfilesDialog(
                     singleLine = true,
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_address_input")
                 )
 
                 OutlinedTextField(
@@ -396,7 +441,7 @@ fun UserProfilesDialog(
                     label = {
                         Text(
                             when (selectedRole) {
-                                UserRole.CUSTOMER -> "Rider Preference / Tier"
+                                UserRole.CUSTOMER -> if (isTa) "அவசர தொடர்பு எண் (Emergency Contact)" else "Emergency Contact"
                                 UserRole.DRIVER -> "TN57 Driving License / Badge No."
                                 UserRole.MANAGER -> "Manager Employee ID"
                                 UserRole.OWNER -> "Proprietor / GST / Reg ID"
@@ -407,7 +452,9 @@ fun UserProfilesDialog(
                     singleLine = true,
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_emergency_input")
                 )
 
                 if (selectedRole != UserRole.CUSTOMER) {
@@ -431,7 +478,7 @@ fun UserProfilesDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { if (it.length <= 300) notes = it },
-                    label = { Text("Operational Notes") },
+                    label = { Text(if (isTa) "கூடுதல் குறிப்புகள்" else "Preferences / Notes") },
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -456,6 +503,94 @@ fun UserProfilesDialog(
                         )
                     }
                 )
+
+                if (selectedRole == UserRole.CUSTOMER) {
+                    HorizontalDivider(color = ElectricCyan.copy(alpha = 0.25f))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_past_bookings"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isTa) "கடந்த பயணங்கள் (Past Bookings)" else "PAST BOOKINGS",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    color = MaxGold,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            )
+                            Text(
+                                text = "${matchedCustomerBookings.size}",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = ElectricCyan,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+
+                        if (matchedCustomerBookings.isEmpty()) {
+                            Text(
+                                text = if (isTa) "இந்த எண்ணில் இன்னும் பயணங்கள் இல்லை." else "No past bookings linked to this phone number yet.",
+                                style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
+                            )
+                        } else {
+                            matchedCustomerBookings.take(5).forEach { bk ->
+                                Surface(
+                                    color = GlassSurfaceDark,
+                                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(bk.bookingRef, color = MaxGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            Text(bk.resolvedStatus().displayName, color = ElectricCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text("${bk.pickupLocation} → ${bk.dropLocation}", color = TextPureWhite, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("${bk.journeyDate} • ₹${bk.effectiveFareInr()}", color = TextSilverBlue, fontSize = 11.sp)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                OutlinedButton(
+                                                    onClick = { onOpenLiveTrack(bk.id) },
+                                                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.7f)),
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Navigation, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(13.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(if (isTa) "GPS" else "Track", color = ElectricCyan, fontSize = 10.sp)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { onRebook(bk) },
+                                                    border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.8f)),
+                                                    shape = RoundedCornerShape(8.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Refresh, contentDescription = null, tint = MaxGold, modifier = Modifier.size(13.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(if (isTa) "மீண்டும்" else "Rebook", color = MaxGold, fontSize = 10.sp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

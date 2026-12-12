@@ -446,9 +446,11 @@ fun NetworkStatusBanner(
 
 @Composable
 fun MaxTrackTopHeader(
+    onMenuClick: () -> Unit = {},
     onSelectLanguage: (com.example.ui.i18n.AppLanguage) -> Unit,
     onToggleLanguage: () -> Unit,
     onEmergencyCallClick: () -> Unit,
+    onProfileClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -467,31 +469,49 @@ fun MaxTrackTopHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Brand Logo + Clean MAX TRACK Wordmark
+                // Left: Hamburger Menu + Brand Logo + MAX TRACK Wordmark
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
+                    Surface(
+                        onClick = onMenuClick,
+                        shape = RoundedCornerShape(10.dp),
+                        color = GlassSurface,
+                        border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("header_menu_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Menu,
+                                contentDescription = if (isTa) "பட்டி திற" else "Open Menu",
+                                tint = MaxGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     Image(
                         painter = painterResource(id = R.drawable.max_track_logo),
                         contentDescription = stringResource(R.string.cd_brand_logo),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, MaxGold.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                            .size(33.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .border(1.dp, MaxGold.copy(alpha = 0.85f), RoundedCornerShape(9.dp))
                     )
-                    MaxTrackWordmark(fontSize = 15.5.sp)
+                    MaxTrackWordmark(fontSize = 14.sp)
                 }
 
-                // Minimalist Actions: Sleek [ தமிழ் | EN ] Segmented Pill + Emergency Call
+                // Right (Exact Order): [ தமிழ் | EN ] -> Phone Icon ONLY -> Customer Profile Icon
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
                         modifier = Modifier
@@ -503,7 +523,7 @@ fun MaxTrackTopHeader(
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(3.dp),
+                            modifier = Modifier.padding(2.5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
@@ -512,14 +532,14 @@ fun MaxTrackTopHeader(
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(if (isTa) MaxGold else Color.Transparent)
                                     .clickable { onSelectLanguage(com.example.ui.i18n.AppLanguage.TA) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
                                     .testTag("lang_opt_ta"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "தமிழ்",
                                     color = if (isTa) MidnightNavy else TextSilverBlue,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1
                                 )
@@ -529,14 +549,14 @@ fun MaxTrackTopHeader(
                                     .clip(RoundedCornerShape(999.dp))
                                     .background(if (!isTa) MaxGold else Color.Transparent)
                                     .clickable { onSelectLanguage(com.example.ui.i18n.AppLanguage.EN) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
                                     .testTag("lang_opt_en"),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "EN",
                                     color = if (!isTa) MidnightNavy else TextSilverBlue,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1
                                 )
@@ -544,36 +564,44 @@ fun MaxTrackTopHeader(
                         }
                     }
 
-                    // Compact 24x7 SOS Call Button
+                    // Circular Phone Icon ONLY (No "24x7 SOS" text)
                     Surface(
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(999.dp))
+                            .size(38.dp)
+                            .clip(CircleShape)
                             .clickable(onClick = onEmergencyCallClick)
                             .testTag("header_emergency_call_button"),
                         color = StatusRedBg,
-                        border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.8f)),
-                        shape = RoundedCornerShape(999.dp)
+                        border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.82f)),
+                        shape = CircleShape
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.Call,
                                 contentDescription = stringResource(R.string.cd_emergency_call),
                                 tint = MaxGold,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(17.dp)
                             )
-                            Text(
-                                text = strings.sosBadge,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    color = TextPureWhite,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                maxLines = 1
+                        }
+                    }
+
+                    // Customer Profile Icon Button at Far Right
+                    Surface(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onProfileClick)
+                            .testTag("header_profile_button"),
+                        color = GlassSurface,
+                        border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.6f)),
+                        shape = CircleShape
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = if (isTa) "வாடிக்கையாளர் சுயவிவரம்" else "Customer Profile",
+                                tint = MaxGold,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }
@@ -713,8 +741,43 @@ fun MaxTrackNavigationRail(
 fun DeveloperPartnerFooter(
     onCallPartner: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    drawerVariant: Boolean = false
 ) {
+    if (drawerVariant) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(GlassSurfaceDark.copy(alpha = 0.86f))
+                .border(1.dp, MaxGoldBorder.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onCallPartner)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("drawer_partner_card"),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Digital Partner: JK RD INNOVATIONS",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = MaxGold,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.5.sp
+                )
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Dindigul, Tamil Nadu • www.jkrdinnovations.com",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = TextOffWhite,
+                    fontSize = 10.sp
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()

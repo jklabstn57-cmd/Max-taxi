@@ -402,14 +402,14 @@ object TollgateAnalyzer {
             }
             val totalTollWithBufferInr = baseTollInr + bufferAmountInr
             val lineItemLabelTa = if (plazaCount > 0) {
-                "டோல்கேட் & நெடுஞ்சாலைக் கட்டணம் (Toll & Highway Charges — $plazaCount Plazas)"
+                "டோல்கேட் கட்டணம் ($plazaCount டோல் பிளாசா)"
             } else {
-                "டோல்கேட் & நெடுஞ்சாலைக் கட்டணம் (No Highway Toll)"
+                "டோல்கேட் கட்டணம் (இல்லை)"
             }
-            val lineItemLabelEn = if (plazaCount > 0) {
-                "Toll & Highway Charges ($plazaCount Plazas, +$bufferPercent% buffer)"
-            } else {
-                "Toll & Highway Charges (No Highway Toll)"
+            val lineItemLabelEn = when {
+                plazaCount <= 0 -> "Tollgate Charge (No Highway Toll)"
+                plazaCount == 1 -> "Tollgate Charge (1 Plaza)"
+                else -> "Tollgate Charge ($plazaCount Plazas)"
             }
 
             return RouteTollAnalysis(

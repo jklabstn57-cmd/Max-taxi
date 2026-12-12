@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,11 +15,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.AcVariant
 import com.example.data.model.Booking
 import com.example.data.model.BookingAdvanceStatus
 import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.BookingStatus
+import com.example.data.model.CustomerProfileStore
 import com.example.data.model.OwnerPaymentMasterConfig
 import com.example.data.model.OwnerPaymentMasterEngine
 import com.example.data.model.OwnerPaymentMasterStore
@@ -48,11 +51,13 @@ class AutomatedBookingAndQrPaymentTest {
     @Before
     fun setUp() {
         OwnerPaymentMasterStore.updateInMemoryConfig(OwnerPaymentMasterConfig())
+        CustomerProfileStore.clearForTest(ApplicationProvider.getApplicationContext<Context>())
     }
 
     @After
     fun tearDown() {
         OwnerPaymentMasterStore.updateInMemoryConfig(OwnerPaymentMasterConfig())
+        CustomerProfileStore.clearForTest(ApplicationProvider.getApplicationContext<Context>())
     }
 
     @Test

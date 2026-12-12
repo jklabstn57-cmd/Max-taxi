@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +31,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ToggleOn
 import androidx.compose.material3.AlertDialog
@@ -60,9 +65,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.model.Booking
+import com.example.data.model.BookingValidator
 import com.example.data.model.FleetVehicle
 import com.example.data.model.TariffPlan
 import com.example.data.model.UserRole
@@ -71,12 +79,14 @@ import com.example.ui.components.FareAdvisorDialog
 import com.example.ui.components.GlassCard
 import com.example.ui.components.MaxTrackWordmark
 import com.example.ui.components.dialPhoneNumber
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DeepRoyalBlue
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GlassSurfaceDark
 import com.example.ui.theme.GlassSurfaceElevated
 import com.example.ui.theme.MaxGold
+import com.example.ui.theme.MaxGoldBorder
 import com.example.ui.theme.MidnightNavy
 import com.example.ui.theme.StatusGreen
 import com.example.ui.theme.TextOffWhite
@@ -84,32 +94,41 @@ import com.example.ui.theme.TextPureWhite
 import com.example.ui.theme.TextSilverBlue
 
 enum class DrawerModalType {
+    MY_BOOKINGS,
     TARIFF,
     DRIVER_DUTY,
     PROFILES,
     ABOUT,
-    TERMS
+    TERMS,
+    PRIVACY,
+    PARTNER
 }
 
 @Composable
 fun MaxTrackDrawerContent(
     activeRole: UserRole,
     activeDriverVehicle: FleetVehicle?,
+    onOpenAbout: () -> Unit,
+    onOpenBookings: () -> Unit,
+    onOpenTariff: () -> Unit,
+    onOpenTerms: () -> Unit,
+    onOpenPrivacy: () -> Unit,
     onOpenProfiles: () -> Unit,
     onToggleLanguage: () -> Unit,
-    onOpenTariff: () -> Unit,
     onToggleDriverDuty: (FleetVehicle, Boolean) -> Unit,
     onOpenDriverDutyPicker: () -> Unit,
-    onOpenAbout: () -> Unit,
-    onOpenTerms: () -> Unit,
+    onOpenPartnerProfile: () -> Unit,
     onShareApp: () -> Unit
 ) {
-    val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val isTa = strings.language == AppLanguage.TA
+
     ModalDrawerSheet(
         drawerContainerColor = MidnightNavy,
         drawerContentColor = TextOffWhite,
-        modifier = Modifier.width(305.dp)
+        modifier = Modifier
+            .width(308.dp)
+            .testTag("side_menu_drawer")
     ) {
         Column(
             modifier = Modifier
@@ -120,26 +139,26 @@ fun MaxTrackDrawerContent(
                 .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
                         painter = painterResource(id = R.drawable.max_track_logo),
                         contentDescription = stringResource(R.string.cd_brand_logo),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(1.2.dp, MaxGold, RoundedCornerShape(14.dp))
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .border(1.2.dp, MaxGold, RoundedCornerShape(13.dp))
                     )
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        MaxTrackWordmark(fontSize = 18.sp)
+                        MaxTrackWordmark(fontSize = 17.sp)
                         Text(
                             text = strings.tagline,
                             style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan, fontSize = 8.5.sp)
                         )
                         Text(
-                            text = "Phase 1 Operational Trial • ${activeRole.displayName}",
+                            text = if (isTa) "திண்டுக்கல் 24x7 கால் டாக்ஸி" else "Dindigul • ${activeRole.displayName}",
                             style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
                         )
                     }
@@ -155,13 +174,13 @@ fun MaxTrackDrawerContent(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "DRIVER DUTY TOGGLE",
+                                    text = if (isTa) "ஓட்டுநர் பணி நிலை" else "DRIVER DUTY TOGGLE",
                                     style = MaterialTheme.typography.labelSmall.copy(color = MaxGold)
                                 )
                                 Text(
@@ -182,62 +201,120 @@ fun MaxTrackDrawerContent(
                     }
                 }
 
-                DrawerMenuItem(
-                    icon = Icons.Rounded.AccountCircle,
-                    title = strings.drawerProfiles,
-                    subtitle = "Customer, Driver, Manager & Owner profiles",
-                    testTag = "drawer_item_profiles",
-                    onClick = onOpenProfiles
-                )
-                DrawerMenuItem(
-                    icon = Icons.Rounded.Language,
-                    title = strings.drawerLanguage,
-                    subtitle = "Current: ${strings.language.fullName} (Tap to switch live)",
-                    testTag = "drawer_item_language",
-                    onClick = onToggleLanguage
-                )
-                DrawerMenuItem(
-                    icon = Icons.Rounded.CurrencyRupee,
-                    title = strings.drawerTariff,
-                    subtitle = "4S, 7S & 12+ Seater local & outstation rates",
-                    testTag = "drawer_item_tariff",
-                    onClick = onOpenTariff
-                )
-                DrawerMenuItem(
-                    icon = Icons.Rounded.ToggleOn,
-                    title = strings.drawerDuty,
-                    subtitle = "Switch active vehicle & duty status",
-                    testTag = "drawer_item_duty",
-                    onClick = onOpenDriverDutyPicker
-                )
+                // 5 Core Requested Navigation Items
                 DrawerMenuItem(
                     icon = Icons.Rounded.Info,
-                    title = strings.drawerAbout,
-                    subtitle = "Dindigul next-generation mobility",
+                    title = if (isTa) "அடிப்படை விவரங்கள் / MAX TRACK பற்றி" else "Basic Details / About MAX TRACK",
+                    subtitle = if (isTa) "திண்டுக்கல் 24x7 மையம் • 0451-2 888 777" else "24x7 Dindigul Hub • 0451-2 888 777",
                     testTag = "drawer_item_about",
                     onClick = onOpenAbout
                 )
                 DrawerMenuItem(
+                    icon = Icons.Rounded.ReceiptLong,
+                    title = if (isTa) "என் முன்பதிவுகள் & டிஜிட்டல் ரசீதுகள்" else "My Bookings & Digital Invoices",
+                    subtitle = if (isTa) "பயண விவரம், ரசீது & PDF" else "Trip history & instant digital invoices",
+                    testTag = "drawer_item_bookings",
+                    onClick = onOpenBookings
+                )
+                DrawerMenuItem(
+                    icon = Icons.Rounded.CurrencyRupee,
+                    title = if (isTa) "கட்டணம் & ரத்து விதிகள்" else "Tariff & Cancellation Rules",
+                    subtitle = if (isTa) "4S/7S/12+ கட்டணம் & ரத்து விதிமுறைகள்" else "Live rates, batta & cancellation policy",
+                    testTag = "drawer_item_tariff",
+                    onClick = onOpenTariff
+                )
+                DrawerMenuItem(
                     icon = Icons.Rounded.Gavel,
-                    title = strings.drawerTerms,
-                    subtitle = "Billing, waiting, toll & cancellation policy",
+                    title = if (isTa) "விதிமுறைகள் & நிபந்தனைகள்" else "Terms & Conditions",
+                    subtitle = if (isTa) "கட்டணம், டோல், காத்திருப்பு & பாதுகாப்பு" else "Billing, waiting, toll & safety policy",
                     testTag = "drawer_item_terms",
                     onClick = onOpenTerms
                 )
                 DrawerMenuItem(
-                    icon = Icons.Rounded.Share,
-                    title = strings.drawerShare,
-                    subtitle = "Send Max Track booking desk info",
-                    testTag = "drawer_item_share",
-                    onClick = onShareApp
+                    icon = Icons.Rounded.Lock,
+                    title = if (isTa) "தனியுரிமைக் கொள்கை" else "Privacy Policy",
+                    subtitle = if (isTa) "GPS இடம், தொலைபேசி & UPI பாதுகாப்பு" else "GPS location, phone & UPI data protection",
+                    testTag = "drawer_item_privacy",
+                    onClick = onOpenPrivacy
                 )
+
+                HorizontalDivider(color = ElectricCyan.copy(alpha = 0.2f), modifier = Modifier.padding(vertical = 2.dp))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DrawerCompactChip(
+                        icon = Icons.Rounded.AccountCircle,
+                        label = if (isTa) "சுயவிவரம்" else "Profiles",
+                        testTag = "drawer_item_profiles",
+                        onClick = onOpenProfiles,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DrawerCompactChip(
+                        icon = Icons.Rounded.ToggleOn,
+                        label = if (isTa) "பணி" else "Duty",
+                        testTag = "drawer_item_duty",
+                        onClick = onOpenDriverDutyPicker,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DrawerCompactChip(
+                        icon = Icons.Rounded.Language,
+                        label = if (isTa) "தமிழ் / EN" else "EN / தமிழ்",
+                        testTag = "drawer_item_language",
+                        onClick = onToggleLanguage,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DrawerCompactChip(
+                        icon = Icons.Rounded.Share,
+                        label = if (isTa) "பகிர்" else "Share",
+                        testTag = "drawer_item_share",
+                        onClick = onShareApp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             DeveloperPartnerFooter(
-                onCallPartner = { dialPhoneNumber(context, "9600664552") },
-                compact = true
+                onCallPartner = onOpenPartnerProfile,
+                compact = true,
+                drawerVariant = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerCompactChip(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = GlassSurfaceDark,
+        border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.32f)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+            .height(42.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(imageVector = icon, contentDescription = label, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+            Text(
+                text = label,
+                color = TextOffWhite,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -263,31 +340,146 @@ private fun DrawerMenuItem(
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = title,
                 tint = MaxGold,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(11.dp))
             Column {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(
                         color = TextPureWhite,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp
                     )
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 10.5.sp)
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 10.sp)
                 )
             }
         }
     }
+}
+
+@Composable
+fun MyBookingsInvoicesDialog(
+    bookings: List<Booking>,
+    activeCustomerPhone: String,
+    onOpenLiveTrack: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val isTa = strings.language == AppLanguage.TA
+    val cleanActive = BookingValidator.normalizePhoneDigits(activeCustomerPhone)
+    val sorted = remember(bookings, cleanActive) {
+        if (cleanActive.length == 10) {
+            bookings.sortedBy {
+                if (BookingValidator.normalizePhoneDigits(it.customerMobile) == cleanActive) 0 else 1
+            }
+        } else {
+            bookings
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightNavy,
+        modifier = Modifier.testTag("my_bookings_dialog"),
+        title = {
+            Column {
+                Text(
+                    text = if (isTa) "என் முன்பதிவுகள் & ரசீதுகள்" else "MY BOOKINGS & DIGITAL INVOICES",
+                    style = MaterialTheme.typography.titleMedium.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold)
+                )
+                Text(
+                    text = if (isTa) "பயண நிலை மற்றும் ரசீது விவரம்" else "Trip status, fare & quick live tracking",
+                    style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan)
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (sorted.isEmpty()) {
+                    Text(
+                        text = if (isTa) "முன்பதிவுகள் எதுவும் இல்லை." else "No bookings recorded yet.",
+                        color = TextSilverBlue,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    sorted.take(20).forEach { bk ->
+                        val isMine = cleanActive.length == 10 &&
+                            BookingValidator.normalizePhoneDigits(bk.customerMobile) == cleanActive
+                        Surface(
+                            color = GlassSurfaceDark,
+                            border = BorderStroke(1.dp, if (isMine) MaxGold else ElectricCyan.copy(alpha = 0.3f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drawer_booking_row_${bk.bookingRef}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(bk.bookingRef, color = MaxGold, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                                    Text(bk.resolvedStatus().displayName, color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 10.5.sp)
+                                }
+                                Text(
+                                    text = "${bk.pickupLocation} → ${bk.dropLocation}",
+                                    color = TextPureWhite,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${bk.journeyDate} • ₹${bk.effectiveFareInr()}",
+                                        color = TextSilverBlue,
+                                        fontSize = 11.sp
+                                    )
+                                    TextButton(onClick = { onOpenLiveTrack(bk.id) }) {
+                                        Text(
+                                            text = if (isTa) "ரசீது & GPS" else "Invoice / Track",
+                                            color = MaxGold,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isTa) "மூடு" else "CLOSE", color = MaxGold, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 @Composable
@@ -307,6 +499,7 @@ fun EditableTariffDialog(
     onDismiss: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val isTa = strings.language == AppLanguage.TA
     var editingTariff by remember { mutableStateOf<TariffPlan?>(null) }
     var showFareAdvisor by remember { mutableStateOf(false) }
 
@@ -315,8 +508,14 @@ fun EditableTariffDialog(
         containerColor = MidnightNavy,
         title = {
             Column {
-                Text("MAX TRACK TARIFF CARD", style = MaterialTheme.typography.headlineMedium.copy(color = MaxGold))
-                Text("Tap any category to edit live Dindigul rates", style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan))
+                Text(
+                    text = if (isTa) "கட்டணம் & ரத்து விதிகள்" else "TARIFF & CANCELLATION RULES",
+                    style = MaterialTheme.typography.titleMedium.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold)
+                )
+                Text(
+                    text = if (isTa) "நேரடி கட்டணம் (மாற்ற விரும்பும் வகையைத் தட்டவும்)" else "Tap any category to edit live Dindigul rates",
+                    style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan)
+                )
             }
         },
         text = {
@@ -354,6 +553,39 @@ fun EditableTariffDialog(
                         TariffStatLine("Hill Charge / day", "₹$hillFee")
                         TariffStatLine("Waiting / hour", "₹${plan.waitingChargePerHourInr}")
                         TariffStatLine("Madurai Airport Flat", "₹${plan.airportFlatFareInr}")
+                    }
+                }
+
+                Surface(
+                    color = GlassSurfaceDark,
+                    border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tariff_cancellation_rules")
+                ) {
+                    Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (isTa) "ரத்து & கட்டண விதிகள்" else "Cancellation & Tariff Rules",
+                            color = MaxGold,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.5.sp
+                        )
+                        Text(
+                            text = if (isTa) "• வண்டி புறப்படுவதற்கு முன்பு ரத்து செய்யக் கட்டணம் இல்லை." else "• Free cancellation prior to cab dispatch.",
+                            color = TextOffWhite,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = if (isTa) "• வெளியூர் பயணங்களுக்கு தினசரி குறைந்தபட்ச கி.மீ, பேட்டா, டோல் & மலைக் கட்டணம் பொருந்தும்." else "• Outstation billing includes daily minimum km, batta, hill permits & tolls.",
+                            color = TextOffWhite,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = if (isTa) "• ரத்து / நேர மாற்றத்திற்கு 0451-2 888 777 அழைக்கவும்." else "• For schedule edits or dispatch cancellation, call 0451-2 888 777.",
+                            color = TextOffWhite,
+                            fontSize = 11.sp
+                        )
                     }
                 }
 
@@ -538,58 +770,193 @@ fun DriverDutyManagerDialog(
 
 @Composable
 fun AboutMaxTrackDialog(onDismiss: () -> Unit) {
+    val isTa = LocalAppStrings.current.language == AppLanguage.TA
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MidnightNavy,
+        modifier = Modifier.testTag("about_dialog"),
         title = {
             Column {
                 MaxTrackWordmark(fontSize = 20.sp)
-                Text("NEXT GENERATION MOBILITY • DINDIGUL", style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan))
+                Text(
+                    text = if (isTa) "திண்டுக்கல் 24x7 அடுத்த தலைமுறை டாக்ஸி" else "NEXT GENERATION MOBILITY • DINDIGUL",
+                    style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
+                )
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "MAX TRACK CALL TAXI & CAB SERVICE is Dindigul's modern mobility and fleet dispatch platform serving local town commutes, Palani & Kodaikanal hill tours, corporate travel, and 24x7 Madurai & Trichy airport transfers.",
+                    text = if (isTa) {
+                        "MAX TRACK CALL TAXI & CAB SERVICE திண்டுக்கல் மாவட்டத்தின் நம்பகமான 24x7 உள்ளூர், வெளியூர் மற்றும் விமான நிலைய கால் டாக்ஸி சேவையாகும்."
+                    } else {
+                        "MAX TRACK CALL TAXI & CAB SERVICE is Dindigul's flagship 24x7 mobility platform serving local commutes, Palani & Kodaikanal hill tours, corporate rides, and Madurai & Trichy airport transfers."
+                    },
                     style = MaterialTheme.typography.bodyMedium.copy(color = TextOffWhite)
                 )
                 Text(
-                    "Phase 1 Operational Trial edition for Owner & Manager evaluation with Cloud Firestore real-time dispatch, genuine Android GPS tracking, Tamil & English support, and expandable TN57 fleet control.",
-                    style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
+                    text = "24x7 Helpline: 0451-2 888 777 • 7094888777",
+                    style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan, fontWeight = FontWeight.Bold)
                 )
                 HorizontalDivider(color = MaxGold.copy(alpha = 0.4f))
                 Text(
-                    "DIGITAL PARTNER: JK LABS TN57\nContact: 9600664552",
+                    "Digital Partner: JK RD INNOVATIONS\nDindigul, Tamil Nadu • www.jkrdinnovations.com",
                     style = MaterialTheme.typography.labelMedium.copy(color = MaxGold)
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("CLOSE", color = MaxGold) }
+            TextButton(onClick = onDismiss) { Text(if (isTa) "மூடு" else "CLOSE", color = MaxGold) }
         }
     )
 }
 
 @Composable
 fun TermsAndConditionsDialog(onDismiss: () -> Unit) {
+    val isTa = LocalAppStrings.current.language == AppLanguage.TA
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MidnightNavy,
-        title = { Text("TERMS & CONDITIONS", style = MaterialTheme.typography.headlineMedium.copy(color = MaxGold)) },
+        modifier = Modifier.testTag("terms_dialog"),
+        title = {
+            Text(
+                text = if (isTa) "விதிமுறைகள் & நிபந்தனைகள்" else "TERMS & CONDITIONS",
+                style = MaterialTheme.typography.titleLarge.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold)
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("1. Fare Calculation: Local trips are billed from base km + extra km rate. Outstation trips include minimum daily billing and driver batta.", style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite))
-                Text("2. Toll, Parking & Permit: Highway tolls, hill entry permits (Kodaikanal/inter-state), and airport parking fees are payable at actuals.", style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite))
-                Text("3. Waiting Charges: Complimentary 15 minutes at pickup; waiting beyond 15 minutes is billed per active tariff.", style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite))
-                Text("4. Cancellations: Free cancellation before cab dispatch. Contact 0451-2 888 777 for schedule changes.", style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite))
-                Text("5. Safety & GPS: Vehicles carry genuine Android GPS telemetry when driver GPS tracking is active.", style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite))
+                Text(
+                    if (isTa) "1. கட்டணக் கணக்கு: உள்ளூர் பயணங்களுக்கு அடிப்படை கி.மீ + கூடுதல் கி.மீ கட்டணம். வெளியூர் பயணங்களுக்கு தினசரி குறைந்தபட்ச கி.மீ மற்றும் பேட்டா பொருந்தும்."
+                    else "1. Fare Calculation: Local trips are billed from base km + extra km rate. Outstation trips include minimum daily billing and driver batta.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
+                )
+                Text(
+                    if (isTa) "2. டோல்கேட் & அனுமதி: நெடுஞ்சாலை சுங்கச்சாவடிகள், மலை அனுமதி மற்றும் பார்க்கிங் கட்டணங்கள் வழித்தடப்படி சேர்க்கப்படும்."
+                    else "2. Toll, Parking & Permit: Highway tolls, hill entry permits (Kodaikanal/inter-state), and airport parking fees apply as billed.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
+                )
+                Text(
+                    if (isTa) "3. காத்திருப்பு நேரம்: முதல் 15 நிமிடங்கள் இலவசம்; கூடுதல் காத்திருப்புக்கு வாகன வகையின் படி மணி நேரக் கட்டணம்."
+                    else "3. Waiting Charges: Complimentary 15 minutes at pickup; waiting beyond 15 minutes is billed per active tariff.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
+                )
+                Text(
+                    if (isTa) "4. ரத்து விதிகள்: வண்டி புறப்படும் முன்பு இலவச ரத்து. மாற்றங்களுக்கு 0451-2 888 777 அழைக்கவும்."
+                    else "4. Cancellations: Free cancellation before cab dispatch. Contact 0451-2 888 777 for schedule changes.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("UNDERSTOOD", color = MaxGold) }
+            TextButton(onClick = onDismiss) { Text(if (isTa) "புரிந்தது" else "UNDERSTOOD", color = MaxGold) }
+        }
+    )
+}
+
+@Composable
+fun PrivacyPolicyDialog(onDismiss: () -> Unit) {
+    val isTa = LocalAppStrings.current.language == AppLanguage.TA
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightNavy,
+        modifier = Modifier.testTag("privacy_dialog"),
+        title = {
+            Text(
+                text = if (isTa) "தனியுரிமைக் கொள்கை" else "PRIVACY POLICY",
+                style = MaterialTheme.typography.titleLarge.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold)
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text(
+                    if (isTa) "1. GPS இருப்பிடப் பயன்பாடு: பிக்-அப் இடத்தைக் கண்டறியவும், செயலில் உள்ள பயணத்தைக் கண்காணிக்கவும் மட்டுமே GPS பயன்படுத்தப்படும்."
+                    else "1. GPS Location Usage: Location access is used strictly to set pickup locations and track active rides safely.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
+                )
+                Text(
+                    if (isTa) "2. வாடிக்கையாளர் விவரம்: உங்கள் பெயர், தொலைபேசி எண் மற்றும் சேமித்த முகவரி விரைவு முன்பதிவு மற்றும் ரசீதுக்காக மட்டுமே பயன்படுத்தப்படும்."
+                    else "2. Customer Profile & Mobile: Your name, phone number, and saved pickup address are stored strictly for booking dispatch and invoices—never sold to third parties.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
+                )
+                Text(
+                    if (isTa) "3. UPI கட்டண பாதுகாப்பு: முன்பணம் UPI QR வழியாக நேரடியாக நிறுவனக் கணக்கிற்குச் செல்கிறது; கார்டு PIN விவரங்கள் சேமிக்கப்படாது."
+                    else "3. Payment Privacy: UPI advance payments transfer directly to the official merchant account; no banking PIN or card data is stored.",
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(if (isTa) "மூடு" else "CLOSE", color = MaxGold) }
+        }
+    )
+}
+
+@Composable
+fun JkRdPartnerDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val isTa = LocalAppStrings.current.language == AppLanguage.TA
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightNavy,
+        modifier = Modifier.testTag("jkrd_partner_dialog"),
+        title = {
+            Column {
+                Text("JK RD INNOVATIONS", style = MaterialTheme.typography.titleLarge.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold))
+                Text(
+                    text = if (isTa) "அதிகாரப்பூர்வ டிஜிட்டல் கூட்டாளர்" else "Official Digital Partner",
+                    style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    color = GlassSurfaceDark,
+                    border = BorderStroke(1.dp, MaxGoldBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Dindigul, Tamil Nadu, India", color = TextPureWhite, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("www.jkrdinnovations.com", color = ElectricCyan, fontSize = 12.sp)
+                        Text("Contact: 9600664552", color = MaxGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+                Text(
+                    text = if (isTa) {
+                        "MAX TRACK செயலி, நேரடி GPS ஓடோமீட்டர், AI பயண ஆலோசகர் மற்றும் தானியங்கி கட்டண அமைப்புகளை உருவாக்கிய தொழில்நுட்ப நிறுவனம்."
+                    } else {
+                        "Software, Cloud Fleet & AI Engineering partner powering MAX TRACK's live GPS odometer telemetry and bilingual booking automation."
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
+                )
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { dialPhoneNumber(context, "9600664552") }) {
+                    Text(if (isTa) "அழை" else "CALL", color = ElectricCyan, fontWeight = FontWeight.Bold)
+                }
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.jkrdinnovations.com")))
+                        }
+                    }
+                ) {
+                    Text(if (isTa) "இணையதளம்" else "WEBSITE", color = ElectricCyan, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(if (isTa) "மூடு" else "CLOSE", color = MaxGold, fontWeight = FontWeight.Bold) }
         }
     )
 }

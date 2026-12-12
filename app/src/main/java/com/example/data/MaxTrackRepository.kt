@@ -690,13 +690,15 @@ class MaxTrackRepository(
         badgeOrLicense: String,
         assignedVehicleReg: String,
         photoUri: String,
-        notes: String
+        notes: String,
+        docId: String?
     ): Result<Unit> {
         val cleanName = fullName.trim().take(80)
         if (cleanName.length < 2) {
             return Result.failure(IllegalArgumentException("Profile name must be at least 2 characters."))
         }
-        val docRef = profilesCollection().document(role.docId)
+        val targetDocId = docId?.trim()?.ifBlank { null } ?: role.docId
+        val docRef = profilesCollection().document(targetDocId)
         return try {
             val snap = docRef.get().await()
             if (snap.exists()) {

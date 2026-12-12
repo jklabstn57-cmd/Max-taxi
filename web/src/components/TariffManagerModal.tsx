@@ -199,6 +199,41 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
               ))}
             </div>
 
+            <div
+              style={{
+                marginTop: 12,
+                padding: '10px 12px',
+                borderRadius: 12,
+                border: '1px solid rgba(0, 229, 255, 0.28)',
+                background: 'rgba(3, 11, 38, 0.72)',
+                fontSize: 11.5,
+                display: 'grid',
+                gap: 5
+              }}
+              data-testid="tariff-cancellation-rules"
+            >
+              <div style={{ fontWeight: 800, color: '#ffc107' }}>
+                {strings.language === 'ta'
+                  ? 'கட்டணம் & ரத்து விதிகள் (Cancellation Rules)'
+                  : 'Tariff & Cancellation Rules'}
+              </div>
+              <div style={{ color: '#dbe8ff' }}>
+                {strings.language === 'ta'
+                  ? '• வண்டி புறப்படுவதற்கு முன்பு ரத்து செய்யக் கட்டணம் இல்லை (Free Cancellation).'
+                  : '• Free cancellation prior to cab dispatch.'}
+              </div>
+              <div style={{ color: '#dbe8ff' }}>
+                {strings.language === 'ta'
+                  ? '• வெளியூர் பயணங்களுக்கு குறைந்தபட்ச கி.மீ, ஓட்டுநர் பேட்டா & மலை/டோல் கட்டணம் பொருந்தும்.'
+                  : '• Outstation trips include daily minimum km, driver batta, hill permits & highway tolls.'}
+              </div>
+              <div style={{ color: '#dbe8ff' }}>
+                {strings.language === 'ta'
+                  ? '• நேர மாற்றம் அல்லது ரத்து செய்ய 24x7 உதவி: 0451-2 888 777.'
+                  : '• For schedule edits or dispatch cancellations, call 0451-2 888 777.'}
+              </div>
+            </div>
+
             <button
               type="button"
               className="mt-btn-ai"
