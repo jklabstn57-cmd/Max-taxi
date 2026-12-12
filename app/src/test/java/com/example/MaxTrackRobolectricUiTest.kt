@@ -86,7 +86,7 @@ class MaxTrackRobolectricUiTest {
     }
 
     @Test
-    fun `positive - Tamil default core language, segmented Tamil-EN toggle, minimalist header, and decluttered Tab 1`() {
+    fun `positive - Tamil default core language, circular EN-Tamil and install header buttons, and symmetrical 3-zone route card`() {
         val fake = FakeMaxTrackDataSource()
         composeRule.setContent {
             MaxTrackTheme {
@@ -95,36 +95,56 @@ class MaxTrackRobolectricUiTest {
         }
         composeRule.waitForIdle()
 
-        // Default language MUST be Tamil on launch
+        // Default language MUST be Tamil on launch; circular toggle displays "EN"
+        composeRule.onNodeWithTag("header_install_button").assertIsDisplayed()
         composeRule.onNodeWithTag("header_language_toggle").assertIsDisplayed()
-        composeRule.onNodeWithTag("lang_opt_ta").assertIsDisplayed()
-        composeRule.onNodeWithTag("lang_opt_en").assertIsDisplayed()
+        composeRule.onNodeWithText("EN").assertIsDisplayed()
         composeRule.onNodeWithTag("header_emergency_call_button").assertIsDisplayed()
         composeRule.onNodeWithText("பிக்-அப் இடம்").assertIsDisplayed()
         composeRule.onNodeWithText("செல்லும் இடம்", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("கார்களைப் பார்க்கவும்").assertIsDisplayed()
-        composeRule.onNodeWithTag("use_my_location_btn").assertIsDisplayed()
 
-        // Clean header with Menu, Tamil/EN pill, Call icon only (no 24x7 SOS text), Profile icon; AI mic inside Route Card
+        // Clean header with Menu, Install, Circular Language, Call icon only (no 24x7 SOS), Profile; symmetrical 3-zone inputs
         composeRule.onNodeWithTag("header_menu_button").assertIsDisplayed()
         composeRule.onNodeWithTag("header_profile_button").assertIsDisplayed()
         composeRule.onNodeWithTag("clean_location_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("pickup_voice_btn").assertExists()
+        composeRule.onNodeWithTag("use_my_location_btn").assertExists()
         composeRule.onNodeWithTag("ai_voice_btn").assertExists()
+        composeRule.onNodeWithTag("drop_pin_selector_btn").assertExists()
         assertTrue(composeRule.onAllNodesWithText("24x7 SOS", ignoreCase = true).fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithTag("ai_minimal_bar").fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithTag("ai_sample_tamil_btn").fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithTag("ai_sample_sabarimala_btn").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("route_ai_strip").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("ai_concierge_input").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("step1_toll_summary").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("lang_opt_ta").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("lang_opt_en").fetchSemanticsNodes().isEmpty())
 
-        // Switch Tamil -> English via segmented pill
-        composeRule.onNodeWithTag("lang_opt_en").performClick()
+        // Tapping circular Install button opens App Download modal
+        composeRule.onNodeWithTag("header_install_button").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("app_download_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("மூடு").performClick()
+        composeRule.waitForIdle()
+
+        // Tapping Drop 📍 pin button opens Popular Drop Selector dialog
+        composeRule.onNodeWithTag("drop_pin_selector_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drop_pin_selector_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("மூடு").performClick()
+        composeRule.waitForIdle()
+
+        // Switch Tamil -> English via single circular toggle -> button flips to "தமிழ்"
+        composeRule.onNodeWithTag("header_language_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("தமிழ்").assertIsDisplayed()
         composeRule.onNodeWithText("Pickup Location").assertIsDisplayed()
         composeRule.onNodeWithText("Drop Location", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("View Available Cabs").assertIsDisplayed()
 
-        // Switch back English -> Tamil via segmented pill
-        composeRule.onNodeWithTag("lang_opt_ta").performClick()
+        // Switch back English -> Tamil via single circular toggle -> button flips to "EN"
+        composeRule.onNodeWithTag("header_language_toggle").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("EN").assertIsDisplayed()
         composeRule.onNodeWithText("பிக்-அப் இடம்").assertIsDisplayed()
     }
 
@@ -163,8 +183,8 @@ class MaxTrackRobolectricUiTest {
         }
         composeRule.waitForIdle()
 
-        // Open Live Travel Consultant dialog from the minimalist Tab 1 AI bar sparkle button
-        composeRule.onNodeWithTag("ai_concierge_parse_btn").performClick()
+        // Open Live Travel Consultant dialog from integrated 🎤 voice button inside Route Card
+        composeRule.onNodeWithTag("ai_voice_btn").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("travel_consultant_dialog").assertIsDisplayed()
 

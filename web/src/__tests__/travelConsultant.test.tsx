@@ -154,11 +154,11 @@ describe('MAX TRACK Live Conversational AI Travel Consultant & Language Mirrorin
 
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Switch to EN mode so English Sabarimala sample mirrors en-IN, while Tamil sample still mirrors ta-IN
-    await user.click(screen.getByTestId('lang-opt-en'));
+    // Switch to EN mode via circular header toggle so English Sabarimala sample mirrors en-IN
+    await user.click(screen.getByTestId('header-language-toggle'));
 
-    // Open Live Travel Consultant modal from clean Tab 1 AI bar sparkle button (when input is empty)
-    await user.click(screen.getByTestId('ai-concierge-parse-btn'));
+    // Open Live Travel Consultant modal from integrated 🎤 voice button inside Route Card
+    await user.click(screen.getByTestId('ai-voice-btn'));
     expect(screen.getByTestId('travel-consultant-modal')).toBeInTheDocument();
 
     // Enable TTS voice mode

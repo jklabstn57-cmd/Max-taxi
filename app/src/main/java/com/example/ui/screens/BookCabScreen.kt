@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -42,12 +44,14 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,6 +59,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -77,14 +82,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.ai.MaxTrackAiService
 import com.example.ai.ParsedQuickBooking
@@ -148,8 +158,23 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.random.Random
 
-private const val TAMIL_PALANI_SAMPLE_QUERY =
-    "நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும், என்னென்ன கார் இருக்கு?"
+private data class RouteSuggestionEntry(
+    val id: String,
+    val label: String,
+    val subTa: String,
+    val subEn: String,
+    val routeMode: TripRouteMode? = null
+)
+
+private val LOCAL_DINDIGUL_HUBS = listOf(
+    RouteSuggestionEntry("hub_dgl_bus", "Dindigul Bus Stand", "திண்டுக்கல் பேருந்து நிலையம்", "Dindigul Main Bus Stand"),
+    RouteSuggestionEntry("hub_dgl_rly", "Dindigul Railway Junction", "திண்டுக்கல் ரயில் நிலையம்", "Dindigul Railway Station"),
+    RouteSuggestionEntry("hub_dgl_coll", "Dindigul Collectorate", "மாவட்ட ஆட்சியர் அலுவலகம்", "Dindigul Collectorate"),
+    RouteSuggestionEntry("hub_dgl_fort", "Dindigul Rockfort", "திண்டுக்கல் மலைக்கோட்டை", "Dindigul Rockfort"),
+    RouteSuggestionEntry("hub_chinnalapatti", "Chinnalapatti", "சின்னாளபட்டி", "Chinnalapatti Handloom Town"),
+    RouteSuggestionEntry("hub_oddanchatram", "Oddanchatram", "ஒட்டன்சத்திரம்", "Oddanchatram Hub"),
+    RouteSuggestionEntry("hub_natham", "Natham", "நத்தம்", "Natham Town")
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -216,11 +241,10 @@ fun BookCabScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var showDropPinDialog by remember { mutableStateOf(false) }
 
     // Bilingual AI Travel & Fleet Consultant + Voice TTS state
     val (ttsController, ttsSpeaking) = rememberMaxTrackVoiceTts()
-    var aiPrompt by remember { mutableStateOf("") }
-    var aiParsing by remember { mutableStateOf(false) }
     var aiParsedBanner by remember { mutableStateOf<ParsedQuickBooking?>(null) }
     var aiConsultantReply by remember { mutableStateOf<TravelConsultantReply?>(null) }
     var showConsultantDialog by remember { mutableStateOf(false) }
@@ -403,12 +427,11 @@ fun BookCabScreen(
         }
     }
 
-    // --- Bilingual AI Travel & Fleet Consultant (Text + Android Voice RecognizerIntent + TTS) ---
-    fun runAiConcierge(overrideText: String? = null, fromVoice: Boolean = false) {
-        val query = (overrideText ?: aiPrompt).trim()
+    // --- Bilingual AI Travel & Fleet Consultant (Android Voice RecognizerIntent + TTS) ---
+    fun runAiConcierge(overrideText: String, fromVoice: Boolean = false) {
+        val query = overrideText.trim()
         if (query.isEmpty()) return
         scope.launch {
-            aiParsing = true
             stepError = null
             val reply = MaxTrackAiService.consultTravelAndFleet(
                 query = query,
@@ -422,7 +445,6 @@ fun BookCabScreen(
             if (fromVoice || voiceModeEnabled) {
                 ttsController.speak(reply.spokenScript, reply.detectedLanguage)
             }
-            aiParsing = false
             onNotify(reply.extractedBooking.summaryText)
         }
     }
@@ -436,26 +458,28 @@ fun BookCabScreen(
                 ?.firstOrNull()
                 ?.trim()
             if (!spoken.isNullOrBlank()) {
-                aiPrompt = spoken
                 runAiConcierge(spoken, fromVoice = true)
             }
         }
     }
 
     fun launchBilingualVoice() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isTa) "ta-IN" else "en-IN")
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                if (isTa) "உங்கள் பயண விவரத்தை தமிழில் சொல்லுங்கள்..." else "Speak your trip in Tamil or English..."
+            )
+        }
+        if (intent.resolveActivity(context.packageManager) == null) {
+            showConsultantDialog = true
+            return
+        }
         runCatching {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isTa) "ta-IN" else "en-IN")
-                putExtra(
-                    RecognizerIntent.EXTRA_PROMPT,
-                    if (isTa) "உங்கள் பயண விவரத்தை தமிழில் சொல்லுங்கள்..." else "Speak your trip in Tamil or English..."
-                )
-            }
             voiceLauncher.launch(intent)
         }.onFailure {
-            aiPrompt = TAMIL_PALANI_SAMPLE_QUERY
-            runAiConcierge(TAMIL_PALANI_SAMPLE_QUERY, fromVoice = true)
+            showConsultantDialog = true
         }
     }
 
@@ -695,9 +719,6 @@ fun BookCabScreen(
                         when (step) {
                             1 -> Step1TripBlueprint(
                                 isTa = isTa,
-                                aiPrompt = aiPrompt,
-                                onAiPromptChange = { aiPrompt = it },
-                                aiParsing = aiParsing,
                                 aiParsedBanner = aiParsedBanner,
                                 aiConsultantReply = aiConsultantReply,
                                 ttsSpeaking = ttsSpeaking,
@@ -717,8 +738,8 @@ fun BookCabScreen(
                                     aiConsultantReply = null
                                     ttsController.stop()
                                 },
-                                onRunAi = { runAiConcierge(it, fromVoice = false) },
                                 onLaunchVoice = { launchBilingualVoice() },
+                                onOpenDropPinSelector = { showDropPinDialog = true },
                                 pickupLocation = pickupLocation,
                                 onPickupChange = { pickupLocation = it },
                                 dropLocation = dropLocation,
@@ -1140,22 +1161,36 @@ fun BookCabScreen(
             onDismiss = { showConsultantDialog = false }
         )
     }
+
+    if (showDropPinDialog) {
+        DropPinSelectorDialog(
+            isTa = isTa,
+            onSelectDestination = { label, mode ->
+                dropLocation = label
+                if (mode != null) routeMode = mode
+                showDropPinDialog = false
+                onNotify(if (isTa) "செல்லும் இடம் அமைக்கப்பட்டது: $label" else "Drop selected: $label")
+            },
+            onBrowseFullDirectory = {
+                showDropPinDialog = false
+                onNavigateToTour()
+            },
+            onDismiss = { showDropPinDialog = false }
+        )
+    }
 }
 
 @Composable
 private fun Step1TripBlueprint(
     isTa: Boolean,
-    aiPrompt: String,
-    onAiPromptChange: (String) -> Unit,
-    aiParsing: Boolean,
     aiParsedBanner: ParsedQuickBooking?,
     aiConsultantReply: TravelConsultantReply?,
     ttsSpeaking: Boolean,
     onOpenConsultant: () -> Unit,
     onSpeakConsultantReply: () -> Unit,
     onDismissAiBanner: () -> Unit,
-    onRunAi: (String?) -> Unit,
     onLaunchVoice: () -> Unit,
+    onOpenDropPinSelector: () -> Unit,
     pickupLocation: String,
     onPickupChange: (String) -> Unit,
     dropLocation: String,
@@ -1178,6 +1213,46 @@ private fun Step1TripBlueprint(
     selectedQuickTile: QuickDestinationTile?,
     onSelectQuickTile: (QuickDestinationTile) -> Unit
 ) {
+    val allSuggestions = remember {
+        val quick = DestinationDirectory.quickTiles.filter { !it.isMoreTile }.map {
+            RouteSuggestionEntry(
+                id = it.id,
+                label = it.dropLocation,
+                subTa = "${it.titleTa} • ${it.oneWayKm} கி.மீ",
+                subEn = "${it.titleEn} • ${it.oneWayKm} km",
+                routeMode = it.routeMode
+            )
+        }
+        val dir = DestinationDirectory.allDestinations.map {
+            RouteSuggestionEntry(
+                id = it.id,
+                label = it.dropLocation,
+                subTa = "${it.nameTa} • ${it.oneWayKm} கி.மீ",
+                subEn = "${it.nameEn} • ${it.oneWayKm} km",
+                routeMode = it.routeMode
+            )
+        }
+        (quick + LOCAL_DINDIGUL_HUBS + dir).distinctBy { it.label.lowercase() }
+    }
+    var activeSuggestionField by remember { mutableStateOf<String?>(null) }
+    val pickupSuggestions = remember(activeSuggestionField, pickupLocation) {
+        if (activeSuggestionField != "pickup") emptyList()
+        else {
+            val q = pickupLocation.trim().lowercase()
+            allSuggestions.filter {
+                q.isEmpty() || it.label.lowercase().contains(q) || it.subTa.lowercase().contains(q) || it.subEn.lowercase().contains(q)
+            }.take(5)
+        }
+    }
+    val dropSuggestions = remember(activeSuggestionField, dropLocation) {
+        if (activeSuggestionField != "drop") emptyList()
+        else {
+            val q = dropLocation.trim().lowercase()
+            allSuggestions.filter {
+                q.isEmpty() || it.label.lowercase().contains(q) || it.subTa.lowercase().contains(q) || it.subEn.lowercase().contains(q)
+            }.take(5)
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1295,7 +1370,7 @@ private fun Step1TripBlueprint(
             }
         }
 
-        // 2. Route Card (Pickup + Drop with Integrated Tamil AI Voice Mic & Consultant Strip)
+        // 2. Symmetrical 3-Zone Route Card ([ 🎤 | Manual Type + Autocomplete | 📍 ] + Side Swap ⇅)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1305,196 +1380,133 @@ private fun Step1TripBlueprint(
             border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f))
         ) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(13.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                // Pickup Location with integrated inline Current Location GPS button
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = if (isTa) "பிக்-அப் இடம்" else "Pickup Location",
-                        color = TextSilverBlue,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = pickupLocation,
-                            onValueChange = onPickupChange,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("pickup_input"),
-                            singleLine = true,
-                            placeholder = {
-                                Text(
-                                    if (isTa) "பிக்-அப் இடம்" else "Pickup Location",
-                                    fontSize = 12.5.sp,
-                                    color = TextSilverBlue
-                                )
-                            },
-                            colors = wizardTextFieldColors(),
-                            shape = RoundedCornerShape(11.dp)
-                        )
-                        Surface(
-                            onClick = onUseMyLocation,
-                            enabled = !locatingGps,
-                            shape = RoundedCornerShape(11.dp),
-                            color = ElectricCyan.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.7f)),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("use_my_location_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.MyLocation,
-                                    contentDescription = if (isTa) "தற்போதைய இடம்" else "Current Location",
-                                    tint = ElectricCyan,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (locatingGps) {
-                                        if (isTa) "கண்டறிகிறது..." else "Locating..."
-                                    } else {
-                                        if (isTa) "📍 தற்போதைய இடம்" else "📍 Current"
-                                    },
-                                    color = ElectricCyan,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Drop Location + Integrated AI Voice Microphone (ta-IN) + Swap Button
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        text = if (isTa) "செல்லும் இடம் (அல்லது மைக் மூலம் பேசவும்)" else "Drop Location (or tap Mic to speak)",
-                        color = TextSilverBlue,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = dropLocation,
-                            onValueChange = onDropChange,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("drop_input"),
-                            singleLine = true,
-                            placeholder = {
-                                Text(
-                                    if (isTa) "செல்லும் இடம்" else "Drop Location",
-                                    fontSize = 12.5.sp,
-                                    color = TextSilverBlue
-                                )
-                            },
-                            colors = wizardTextFieldColors(),
-                            shape = RoundedCornerShape(11.dp)
-                        )
-                        Surface(
-                            onClick = onLaunchVoice,
-                            shape = RoundedCornerShape(11.dp),
-                            color = MaxGold.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, MaxGold),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("ai_voice_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.Mic,
-                                    contentDescription = if (isTa) "தமிழில் பேசவும்" else "Speak trip details",
-                                    tint = MaxGold,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = onSwapLocations,
-                            shape = RoundedCornerShape(11.dp),
-                            color = GlassSurface,
-                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("swap_locations_btn")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Rounded.SwapVert,
-                                    contentDescription = if (isTa) "இடங்களை மாற்று" else "Swap locations",
-                                    tint = MaxGold,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Compact AI Travel Assistant Input Strip directly inside Route Card
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("route_ai_strip"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedTextField(
-                        value = aiPrompt,
-                        onValueChange = onAiPromptChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("ai_concierge_input"),
-                        singleLine = true,
-                        placeholder = {
-                            Text(
-                                if (isTa) {
-                                    "AI-யிடம் தமிழில்/ஆங்கிலத்தில் பயணத்தைக் கேளுங்கள்..."
-                                } else {
-                                    "Ask AI in Tamil or English..."
-                                },
-                                fontSize = 11.5.sp,
-                                color = TextSilverBlue,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        colors = wizardTextFieldColors(),
-                        shape = RoundedCornerShape(11.dp)
-                    )
-
-                    Button(
-                        onClick = {
-                            if (aiPrompt.isNotBlank()) onRunAi(null) else onOpenConsultant()
-                        },
-                        enabled = !aiParsing,
-                        shape = RoundedCornerShape(11.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy),
-                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("ai_concierge_parse_btn")
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (aiParsing) "..." else if (isTa) "கேள்" else "AI",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.5.sp
-                        )
+                        // Pickup 3-Zone Box: [ 🎤 | Text Input + Autocomplete | 📍 ]
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isTa) "பிக்-அப் இடம்" else "Pickup Location",
+                                color = TextSilverBlue,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            RouteThreeZoneField(
+                                value = pickupLocation,
+                                onValueChange = {
+                                    onPickupChange(it)
+                                    activeSuggestionField = "pickup"
+                                },
+                                onFocusChange = { focused ->
+                                    if (focused) activeSuggestionField = "pickup"
+                                },
+                                placeholder = if (isTa) "பிக்-அப் இடம் தட்டச்சு செய்யவும்" else "Type pickup location",
+                                inputTestTag = "pickup_input",
+                                voiceTestTag = "pickup_voice_btn",
+                                voiceDescription = if (isTa) "தமிழில் பேசவும்" else "Speak pickup or trip",
+                                onVoiceClick = {
+                                    activeSuggestionField = null
+                                    onLaunchVoice()
+                                },
+                                pinTestTag = "use_my_location_btn",
+                                pinDescription = if (isTa) "தற்போதைய GPS இடம்" else "Current GPS location",
+                                pinEnabled = !locatingGps,
+                                onPinClick = {
+                                    activeSuggestionField = null
+                                    onUseMyLocation()
+                                }
+                            )
+                            if (pickupSuggestions.isNotEmpty()) {
+                                RouteAutocompleteDropdown(
+                                    isTa = isTa,
+                                    items = pickupSuggestions,
+                                    testTag = "pickup_autocomplete_list",
+                                    onSelect = { item ->
+                                        onPickupChange(item.label)
+                                        activeSuggestionField = null
+                                    }
+                                )
+                            }
+                        }
+
+                        // Drop 3-Zone Box: [ 🎤 | Text Input + Autocomplete | 📍 ]
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isTa) "செல்லும் இடம்" else "Drop Location",
+                                color = TextSilverBlue,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            RouteThreeZoneField(
+                                value = dropLocation,
+                                onValueChange = {
+                                    onDropChange(it)
+                                    activeSuggestionField = "drop"
+                                },
+                                onFocusChange = { focused ->
+                                    if (focused) activeSuggestionField = "drop"
+                                },
+                                placeholder = if (isTa) "செல்லும் இடம் தட்டச்சு செய்யவும்" else "Type drop location",
+                                inputTestTag = "drop_input",
+                                voiceTestTag = "ai_voice_btn",
+                                voiceDescription = if (isTa) "தமிழில் பேசவும்" else "Speak trip details",
+                                onVoiceClick = {
+                                    activeSuggestionField = null
+                                    onLaunchVoice()
+                                },
+                                pinTestTag = "drop_pin_selector_btn",
+                                pinDescription = if (isTa) "இடப் பட்டியல் / மேப் பின்" else "Select drop pin",
+                                pinEnabled = true,
+                                onPinClick = {
+                                    activeSuggestionField = null
+                                    onOpenDropPinSelector()
+                                }
+                            )
+                            if (dropSuggestions.isNotEmpty()) {
+                                RouteAutocompleteDropdown(
+                                    isTa = isTa,
+                                    items = dropSuggestions,
+                                    testTag = "drop_autocomplete_list",
+                                    onSelect = { item ->
+                                        onDropChange(item.label)
+                                        activeSuggestionField = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Compact Vertical Side Swap Button
+                    Surface(
+                        onClick = {
+                            activeSuggestionField = null
+                            onSwapLocations()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = GlassSurface,
+                        border = BorderStroke(1.dp, MaxGoldBorder),
+                        modifier = Modifier
+                            .width(42.dp)
+                            .height(88.dp)
+                            .testTag("swap_locations_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.SwapVert,
+                                contentDescription = if (isTa) "இடங்களை மாற்று" else "Swap locations",
+                                tint = MaxGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1763,23 +1775,6 @@ private fun Step1TripBlueprint(
             }
         }
 
-        val previewSeatCat = remember(passengerCount) {
-            when {
-                passengerCount >= 8 -> VehicleSeatCategory.SEATER_12_PLUS
-                passengerCount >= 5 -> VehicleSeatCategory.SEATER_7
-                else -> VehicleSeatCategory.SEATER_4
-            }
-        }
-        val previewToll = remember(pickupLocation, dropLocation, routeMode, previewSeatCat, tollgateConfig) {
-            TollgateAnalyzer.analyzeRoute(
-                pickup = pickupLocation,
-                drop = dropLocation,
-                routeMode = routeMode,
-                vehicleCategory = previewSeatCat,
-                config = tollgateConfig
-            )
-        }
-
         // 4. Gold Primary CTA Button
         Button(
             onClick = onProceedToStep2,
@@ -1799,43 +1794,300 @@ private fun Step1TripBlueprint(
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
         }
 
-        if (previewToll.plazaCount > 0 || !previewToll.autoIncluded) {
+        Spacer(modifier = Modifier.height(112.dp))
+    }
+}
+
+@Composable
+private fun RouteThreeZoneField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onFocusChange: (Boolean) -> Unit,
+    placeholder: String,
+    inputTestTag: String,
+    voiceTestTag: String,
+    voiceDescription: String,
+    onVoiceClick: () -> Unit,
+    pinTestTag: String,
+    pinDescription: String,
+    pinEnabled: Boolean,
+    onPinClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MidnightNavy.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.42f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            // Left Zone: Voice Microphone Icon
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("step1_toll_summary"),
+                onClick = onVoiceClick,
                 shape = RoundedCornerShape(9.dp),
-                color = MidnightNavy.copy(alpha = 0.85f),
-                border = BorderStroke(0.8.dp, MaxGoldBorder.copy(alpha = 0.65f))
+                color = MaxGold.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag(voiceTestTag)
             ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = voiceDescription,
+                        tint = MaxGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            // Center Zone: Clean Manual Type Input
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        color = TextSilverBlue,
+                        fontSize = 12.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = TextPureWhite,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    cursorBrush = SolidColor(MaxGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onFocusChange(it.isFocused) }
+                        .testTag(inputTestTag)
+                )
+            }
+
+            // Right Zone: Location Pin Icon
+            Surface(
+                onClick = onPinClick,
+                enabled = pinEnabled,
+                shape = RoundedCornerShape(9.dp),
+                color = ElectricCyan.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag(pinTestTag)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocationOn,
+                        contentDescription = pinDescription,
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteAutocompleteDropdown(
+    isTa: Boolean,
+    items: List<RouteSuggestionEntry>,
+    testTag: String,
+    onSelect: (RouteSuggestionEntry) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(11.dp),
+        color = Color(0xFF061440),
+        border = BorderStroke(1.dp, MaxGoldBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            items.forEachIndexed { idx, item ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                        .clickable { onSelect(item) }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isTa) previewToll.lineItemLabelTa else previewToll.lineItemLabelEn,
+                        text = item.label,
                         color = TextPureWhite,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (previewToll.autoIncluded) "₹${previewToll.totalTollWithBufferInr}" else "₹0",
+                        text = if (isTa) item.subTa else item.subEn,
                         color = MaxGold,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
+                }
+                if (idx < items.lastIndex) {
+                    HorizontalDivider(color = ElectricCyan.copy(alpha = 0.14f))
                 }
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(112.dp))
+@Composable
+private fun DropPinSelectorDialog(
+    isTa: Boolean,
+    onSelectDestination: (String, TripRouteMode?) -> Unit,
+    onBrowseFullDirectory: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    val allEntries = remember {
+        val quick = DestinationDirectory.quickTiles.filter { !it.isMoreTile }.map {
+            RouteSuggestionEntry(
+                id = it.id,
+                label = it.dropLocation,
+                subTa = "${it.titleTa} • ${it.oneWayKm} கி.மீ",
+                subEn = "${it.titleEn} • ${it.oneWayKm} km",
+                routeMode = it.routeMode
+            )
+        }
+        val dir = DestinationDirectory.allDestinations.map {
+            RouteSuggestionEntry(
+                id = it.id,
+                label = it.dropLocation,
+                subTa = "${it.nameTa} • ${it.oneWayKm} கி.மீ",
+                subEn = "${it.nameEn} • ${it.oneWayKm} km",
+                routeMode = it.routeMode
+            )
+        }
+        (quick + LOCAL_DINDIGUL_HUBS + dir).distinctBy { it.label.lowercase() }
+    }
+    val filtered = remember(search) {
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) allEntries.take(14)
+        else allEntries.filter {
+            it.label.lowercase().contains(q) || it.subTa.lowercase().contains(q) || it.subEn.lowercase().contains(q)
+        }.take(20)
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .testTag("drop_pin_selector_dialog"),
+            shape = RoundedCornerShape(18.dp),
+            color = MidnightNavy,
+            border = BorderStroke(1.2.dp, MaxGoldBorder)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.LocationOn,
+                        contentDescription = null,
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = if (isTa) "செல்லும் இடத்தைத் தேர்ந்தெடுக்கவும்" else "Select Drop Destination",
+                        color = MaxGold,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaxGold) },
+                    placeholder = {
+                        Text(
+                            if (isTa) "ஊர், கோவில், ஏர்போர்ட் தேடு..." else "Search city, temple, airport...",
+                            fontSize = 12.sp,
+                            color = TextSilverBlue
+                        )
+                    },
+                    colors = wizardTextFieldColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("drop_pin_search_input")
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    filtered.forEach { item ->
+                        Surface(
+                            onClick = { onSelectDestination(item.label, item.routeMode) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = GlassSurfaceDark,
+                            border = BorderStroke(1.dp, MaxGoldBorder.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drop_pin_item_${item.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.label, color = TextPureWhite, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (isTa) item.subTa else item.subEn, color = TextSilverBlue, fontSize = 10.5.sp)
+                                }
+                                Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = MaxGold, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onBrowseFullDirectory) {
+                        Text(if (isTa) "100+ இடங்கள்" else "100+ Places", color = ElectricCyan, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(if (isTa) "மூடு" else "CLOSE", color = MaxGold, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2096,19 +2348,6 @@ private fun Step2LiveCarsDeck(
                                         color = TextSilverBlue,
                                         fontSize = 10.sp
                                     )
-                                    if (offer.tollAnalysis.plazaCount > 0 && offer.tollAnalysis.autoIncluded) {
-                                        Text(
-                                            text = if (isTa) {
-                                                "டோல் (${offer.tollAnalysis.plazaCount}): ₹${offer.tollAnalysis.totalTollWithBufferInr}"
-                                            } else {
-                                                "Incl. Toll (${offer.tollAnalysis.plazaCount}): ₹${offer.tollAnalysis.totalTollWithBufferInr}"
-                                            },
-                                            color = ElectricCyan,
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.testTag("car_toll_${offer.vehicle.id}")
-                                        )
-                                    }
                                 }
                             }
 

@@ -18,8 +18,8 @@ describe('MAX TRACK 4-Tab Nav, 9-Tile Owner Command Center & Live Dynamic Tariff
     expect(screen.queryByTestId('nav-tab-contact')).not.toBeInTheDocument();
     expect(screen.queryByTestId('nav-tab-trips')).not.toBeInTheDocument();
 
-    // Switch to English via header pill and verify English 4-Tab labels
-    await user.click(screen.getByTestId('lang-opt-en'));
+    // Switch to English via circular header toggle and verify English 4-Tab labels
+    await user.click(screen.getByTestId('header-language-toggle'));
     expect(screen.getByTestId('nav-tab-book')).toHaveTextContent(/MY TRIP/i);
     expect(screen.getByTestId('nav-tab-track')).toHaveTextContent(/LIVE TRACK/i);
     expect(screen.getByTestId('nav-tab-tour')).toHaveTextContent(/TOUR/i);

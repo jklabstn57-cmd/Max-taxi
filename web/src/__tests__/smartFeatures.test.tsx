@@ -18,15 +18,34 @@ describe('MAX TRACK Smart AI Concierge, Real-Time Slot Engine, AC/Non-AC & OpenS
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Floating suggestion chips must NOT exist in the decluttered Tab 1 AI bar
+    // Extra "AI-யிடம் / கேள்" strip and floating chips must NOT exist inside the Route Card
     expect(screen.queryByTestId('ai-sample-tamil-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('route-ai-strip')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ai-concierge-input')).not.toBeInTheDocument();
 
-    // Type conversational Tamil 5-pax Palani round-trip query into clean AI bar and run
-    await user.type(
-      screen.getByTestId('ai-concierge-input'),
-      'நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும்'
-    );
-    await user.click(screen.getByTestId('ai-concierge-parse-btn'));
+    // Speak conversational Tamil 5-pax Palani round-trip query via integrated Drop Mic button (🎤)
+    class MockSpeechRecognition {
+      lang = 'ta-IN';
+      interimResults = false;
+      maxAlternatives = 1;
+      onresult: ((ev: { results: Array<Array<{ transcript: string }>> }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        this.onresult?.({
+          results: [[{ transcript: 'நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும்' }]]
+        });
+        this.onend?.();
+      }
+      stop() {}
+    }
+    Object.defineProperty(window, 'webkitSpeechRecognition', {
+      configurable: true,
+      writable: true,
+      value: MockSpeechRecognition
+    });
+
+    await user.click(screen.getByTestId('ai-voice-btn'));
 
     await waitFor(() => {
       expect(screen.getByTestId('ai-parsed-banner')).toBeInTheDocument();

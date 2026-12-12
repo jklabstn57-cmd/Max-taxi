@@ -147,14 +147,13 @@ describe('MAX TRACK Route Tollgate Analyzer (+10% Owner Buffer) & Owner Admin Re
     expect(screen.getByTestId('tour-toll-tour_madurai_airport')).toHaveTextContent('₹180');
     expect(screen.getByTestId('tour-toll-tour_madurai_airport')).not.toHaveTextContent('+20%');
 
-    // 4. Verify Tab 1 (My Trip) displays the updated toll on Step 1 & Step 3 after selecting Madurai Airport
+    // 4. Verify Tab 1 (My Trip) hides Tollgate on Step 1 & Step 2, showing it ONLY on Step 3 Final Billing Summary
     await user.click(screen.getByTestId('nav-tab-book'));
     await user.click(screen.getByTestId('quick-tile-quick_madurai_airport'));
-    const step1Toll = screen.getByTestId('step1-toll-summary');
-    expect(step1Toll).toHaveTextContent('₹180');
-    expect(step1Toll).not.toHaveTextContent('+20%');
+    expect(screen.queryByTestId('step1-toll-summary')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('wizard-step1-next'));
+    expect(screen.queryByTestId('car-toll-veh_tn57_01')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('wizard-step2-next'));
     const step3Toll = screen.getByTestId('wizard-toll-line-item');
     expect(step3Toll).toHaveTextContent('டோல்கேட் கட்டணம்');

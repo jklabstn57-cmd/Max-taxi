@@ -82,43 +82,74 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(screen.getByTestId('fleet-command-grid-9')).toBeInTheDocument();
   });
 
-  it('defaults to Tamil core language, switches cleanly via [தமிழ் | EN] header toggle, and removes all header clutter', async () => {
+  it('defaults to Tamil core language, toggles via single circular [EN / தமிழ்] header button, exposes install button, and renders symmetrical 3-zone route inputs', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Default language is Tamil across header, tabs, and Tab 1 CTA
-    expect(screen.getByTestId('lang-opt-ta')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('lang-opt-en')).toHaveAttribute('aria-pressed', 'false');
+    // Default language is Tamil; single circular toggle shows next language ("EN")
+    expect(screen.getByTestId('header-language-toggle')).toHaveTextContent('EN');
+    expect(screen.getByTestId('header-install-button')).toBeInTheDocument();
     expect(screen.getByTestId('nav-tab-book')).toHaveTextContent('என் பயணம்');
     expect(screen.getByTestId('nav-tab-tour')).toHaveTextContent('சுற்றுலா');
     expect(screen.getByTestId('wizard-step1-next')).toHaveTextContent('கார்களைப் பார்க்கவும்');
-    expect(screen.getByTestId('use-my-location-btn')).toHaveTextContent('தற்போதைய இடம்');
+    expect(screen.getByTestId('use-my-location-btn')).toBeInTheDocument();
     expect(screen.getByTestId('header-emergency-call')).toHaveAttribute('href', 'tel:04512888777');
 
-    // Clean header: Hamburger menu, [தமிழ் | EN], Phone icon ONLY (no 24x7 SOS label), Profile button
+    // Clean header: Hamburger menu, Install button, Circular EN/தமிழ், Phone icon ONLY (no 24x7 SOS label), Profile button
     expect(screen.queryByTestId('header-location')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('header-install-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('lang-opt-ta')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('lang-opt-en')).not.toBeInTheDocument();
     expect(screen.getByTestId('header-menu-button')).toBeInTheDocument();
     expect(screen.getByTestId('header-profile-button')).toBeInTheDocument();
     expect(screen.getByTestId('header-emergency-call')).not.toHaveTextContent(/24x7\s*SOS/i);
     expect(screen.queryByText(/PWA Active/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/CONSULTANT •/i)).not.toBeInTheDocument();
-    expect(screen.queryByTestId('ai-sample-tamil-btn')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('ai-sample-sabarimala-btn')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('ai-minimal-bar')).not.toBeInTheDocument();
-    expect(screen.getByTestId('clean-location-card')).toContainElement(screen.getByTestId('ai-voice-btn'));
 
-    // Switch to English via segmented pill
-    await user.click(screen.getByTestId('lang-opt-en'));
-    expect(screen.getByTestId('lang-opt-en')).toHaveAttribute('aria-pressed', 'true');
+    // Extra "AI-யிடம் / கேள்" row must NOT exist; both Pickup & Drop share symmetrical 3-zone [ 🎤 | Input | 📍 ] layout
+    expect(screen.queryByTestId('route-ai-strip')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ai-concierge-input')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ai-concierge-parse-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('step1-toll-summary')).not.toBeInTheDocument();
+    const routeCard = screen.getByTestId('clean-location-card');
+    expect(routeCard).toContainElement(screen.getByTestId('pickup-voice-btn'));
+    expect(routeCard).toContainElement(screen.getByTestId('use-my-location-btn'));
+    expect(routeCard).toContainElement(screen.getByTestId('ai-voice-btn'));
+    expect(routeCard).toContainElement(screen.getByTestId('drop-pin-selector-btn'));
+
+    // Autocomplete appears when typing into Drop Location and selecting updates Drop input
+    const dropInput = screen.getByTestId('drop-input') as HTMLInputElement;
+    await user.clear(dropInput);
+    await user.type(dropInput, 'Kodaikanal');
+    const autoList = screen.getByTestId('drop-autocomplete-list');
+    expect(autoList).toBeInTheDocument();
+    await user.click(within(autoList).getByText('Kodaikanal Hill Station'));
+    expect(dropInput.value).toBe('Kodaikanal Hill Station');
+
+    // Drop 📍 pin opens Popular Drop Selector Modal
+    await user.click(screen.getByTestId('drop-pin-selector-btn'));
+    expect(screen.getByTestId('drop-pin-selector-modal')).toBeInTheDocument();
+    await user.click(screen.getByTestId('drop-pin-item-quick_madurai_airport'));
+    expect(screen.queryByTestId('drop-pin-selector-modal')).not.toBeInTheDocument();
+    expect(dropInput.value).toBe('Madurai Airport (IXM)');
+
+    // Install button opens App Download / Install Guide Modal
+    await user.click(screen.getByTestId('header-install-button'));
+    const installModal = screen.getByTestId('install-guide-modal');
+    expect(installModal).toBeInTheDocument();
+    await user.click(within(installModal).getByText('மூடு'));
+    expect(screen.queryByTestId('install-guide-modal')).not.toBeInTheDocument();
+
+    // Switch to English via single circular toggle -> button label flips to தமிழ்
+    await user.click(screen.getByTestId('header-language-toggle'));
+    expect(screen.getByTestId('header-language-toggle')).toHaveTextContent('தமிழ்');
     expect(screen.getByTestId('nav-tab-book')).toHaveTextContent(/My Trip/i);
     expect(screen.getByTestId('nav-tab-tour')).toHaveTextContent(/Tour/i);
     expect(screen.getByTestId('wizard-step1-next')).toHaveTextContent('View Available Cabs');
 
-    // Switch back to Tamil via segmented pill
-    await user.click(screen.getByTestId('lang-opt-ta'));
-    expect(screen.getByTestId('lang-opt-ta')).toHaveAttribute('aria-pressed', 'true');
+    // Switch back to Tamil via single circular toggle -> button label flips back to EN
+    await user.click(screen.getByTestId('header-language-toggle'));
+    expect(screen.getByTestId('header-language-toggle')).toHaveTextContent('EN');
     expect(screen.getByTestId('wizard-step1-next')).toHaveTextContent('கார்களைப் பார்க்கவும்');
   });
 

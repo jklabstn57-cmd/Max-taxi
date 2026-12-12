@@ -523,8 +523,19 @@ export const App: React.FC<MaxTrackAppProps> = ({
         <GlobalHeader
           strings={strings}
           language={language}
-          onSelectLanguage={setLanguage}
           onToggleLanguage={toggleLanguage}
+          onInstallClick={() => {
+            if (pwa.canPromptInstall) {
+              void pwa.triggerInstallPrompt().then((outcome) => {
+                if (outcome === 'unavailable') {
+                  setShowInstallGuide(true);
+                }
+              });
+            } else {
+              setShowInstallGuide(true);
+            }
+          }}
+          isStandaloneInstalled={pwa.isStandaloneInstalled}
           onOpenMenu={() => setShowDrawer(true)}
           onOpenProfile={() => {
             setActiveRole('CUSTOMER');
@@ -960,6 +971,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
 
         {showInstallGuide && (
           <InstallGuideModal
+            language={language}
             canPromptInstall={pwa.canPromptInstall}
             isStandaloneInstalled={pwa.isStandaloneInstalled}
             installOutcome={pwa.installOutcome}

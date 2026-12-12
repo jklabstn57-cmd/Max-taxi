@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocalTaxi
 import androidx.compose.material.icons.rounded.LocationOn
@@ -447,7 +448,7 @@ fun NetworkStatusBanner(
 @Composable
 fun MaxTrackTopHeader(
     onMenuClick: () -> Unit = {},
-    onSelectLanguage: (com.example.ui.i18n.AppLanguage) -> Unit,
+    onInstallClick: () -> Unit = {},
     onToggleLanguage: () -> Unit,
     onEmergencyCallClick: () -> Unit,
     onProfileClick: () -> Unit = {},
@@ -455,6 +456,7 @@ fun MaxTrackTopHeader(
 ) {
     val strings = LocalAppStrings.current
     val isTa = strings.language == com.example.ui.i18n.AppLanguage.TA
+    val nextLangLabel = if (isTa) "EN" else "தமிழ்"
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -508,59 +510,51 @@ fun MaxTrackTopHeader(
                     MaxTrackWordmark(fontSize = 14.sp)
                 }
 
-                // Right (Exact Order): [ தமிழ் | EN ] -> Phone Icon ONLY -> Customer Profile Icon
+                // Right (Exact Order): [ Download ] -> [ EN / தமிழ் ] -> [ Call ] -> [ Profile ]
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    // Circular App Download / Install Icon Button
                     Surface(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onInstallClick)
+                            .testTag("header_install_button"),
+                        color = GlassSurface,
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.65f)),
+                        shape = CircleShape
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = if (isTa) "ஆப் பதிவிறக்கம் / நிறுவுக" else "Download App",
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Single Circular Language Toggle Button (EN when Tamil, தமிழ் when English)
+                    Surface(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
                             .clickable(onClick = onToggleLanguage)
                             .testTag("header_language_toggle"),
-                        color = MidnightNavy.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.55f)),
-                        shape = RoundedCornerShape(999.dp)
+                        color = MidnightNavy.copy(alpha = 0.96f),
+                        border = BorderStroke(1.2.dp, MaxGold),
+                        shape = CircleShape
                     ) {
-                        Row(
-                            modifier = Modifier.padding(2.5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (isTa) MaxGold else Color.Transparent)
-                                    .clickable { onSelectLanguage(com.example.ui.i18n.AppLanguage.TA) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    .testTag("lang_opt_ta"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "தமிழ்",
-                                    color = if (isTa) MidnightNavy else TextSilverBlue,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (!isTa) MaxGold else Color.Transparent)
-                                    .clickable { onSelectLanguage(com.example.ui.i18n.AppLanguage.EN) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
-                                    .testTag("lang_opt_en"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "EN",
-                                    color = if (!isTa) MidnightNavy else TextSilverBlue,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
-                            }
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = nextLangLabel,
+                                color = MaxGold,
+                                fontSize = if (isTa) 11.sp else 8.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
                         }
                     }
 

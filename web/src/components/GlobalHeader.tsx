@@ -1,24 +1,27 @@
 import React from 'react';
-import { Menu, PhoneCall, User } from 'lucide-react';
+import { Download, Menu, PhoneCall, User } from 'lucide-react';
 import { AppLanguage, AppStrings } from '../i18n/strings';
 
 interface GlobalHeaderProps {
   strings: AppStrings;
   language: AppLanguage;
-  onSelectLanguage: (lang: AppLanguage) => void;
   onToggleLanguage: () => void;
+  onInstallClick: () => void;
   onOpenMenu: () => void;
   onOpenProfile: () => void;
+  isStandaloneInstalled?: boolean;
 }
 
 export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   language,
-  onSelectLanguage,
   onToggleLanguage,
+  onInstallClick,
   onOpenMenu,
-  onOpenProfile
+  onOpenProfile,
+  isStandaloneInstalled = false
 }) => {
   const isTa = language === 'ta';
+  const nextLangLabel = isTa ? 'EN' : 'தமிழ்';
 
   return (
     <header className="mt-header mt-no-print" data-testid="global-header">
@@ -45,36 +48,38 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
           </div>
         </div>
 
-        {/* Right (Exact Order): [ தமிழ் | EN ] -> Phone Icon ONLY -> Customer Profile Icon */}
+        {/* Right (Exact Order): [ 📥 ] -> [ EN / தமிழ் ] -> [ 📞 ] -> [ 👤 ] */}
         <div className="mt-header-actions">
-          <div
-            className="mt-lang-segmented"
-            role="group"
-            aria-label={isTa ? 'மொழி மாற்றம்' : 'Switch language'}
-            data-testid="header-language-toggle"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) onToggleLanguage();
-            }}
+          <button
+            type="button"
+            className="mt-header-circle-btn mt-header-install-circle"
+            onClick={onInstallClick}
+            data-testid="header-install-button"
+            aria-label={
+              isStandaloneInstalled
+                ? isTa
+                  ? 'ஆப் நிறுவப்பட்டது'
+                  : 'App installed'
+                : isTa
+                  ? 'ஆப் பதிவிறக்கம் / நிறுவுக'
+                  : 'Download or Install App'
+            }
+            title={isTa ? 'ஆப் பதிவிறக்கம் / நிறுவுக' : 'Download / Install App'}
           >
-            <button
-              type="button"
-              className={`mt-lang-seg-btn ${isTa ? 'active' : ''}`}
-              aria-pressed={isTa}
-              data-testid="lang-opt-ta"
-              onClick={() => onSelectLanguage('ta')}
-            >
-              தமிழ்
-            </button>
-            <button
-              type="button"
-              className={`mt-lang-seg-btn ${!isTa ? 'active' : ''}`}
-              aria-pressed={!isTa}
-              data-testid="lang-opt-en"
-              onClick={() => onSelectLanguage('en')}
-            >
-              EN
-            </button>
-          </div>
+            <Download size={16} />
+          </button>
+
+          <button
+            type="button"
+            className="mt-header-circle-btn mt-header-lang-circle"
+            onClick={onToggleLanguage}
+            data-testid="header-language-toggle"
+            aria-label={isTa ? 'Switch to English' : 'தமிழுக்கு மாற்றுக'}
+            title={isTa ? 'Switch to English' : 'தமிழுக்கு மாற்றுக'}
+            style={{ fontSize: isTa ? 11.5 : 9 }}
+          >
+            {nextLangLabel}
+          </button>
 
           <a
             href="tel:04512888777"

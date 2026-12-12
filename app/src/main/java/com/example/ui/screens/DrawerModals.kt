@@ -27,11 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CurrencyRupee
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ToggleOn
@@ -98,6 +100,7 @@ enum class DrawerModalType {
     TARIFF,
     DRIVER_DUTY,
     PROFILES,
+    APP_DOWNLOAD,
     ABOUT,
     TERMS,
     PRIVACY,
@@ -957,6 +960,94 @@ fun JkRdPartnerDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(if (isTa) "மூடு" else "CLOSE", color = MaxGold, fontWeight = FontWeight.Bold) }
+        }
+    )
+}
+
+@Composable
+fun AppDownloadDialog(
+    onShareApp: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isTa = LocalAppStrings.current.language == AppLanguage.TA
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MidnightNavy,
+        modifier = Modifier.testTag("app_download_dialog"),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhoneAndroid,
+                    contentDescription = null,
+                    tint = ElectricCyan,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = if (isTa) "MAX TRACK ஆப் பதிவிறக்கம்" else "Download MAX TRACK App",
+                    color = MaxGold,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isTa) {
+                        "உங்கள் குடும்பத்தினர் மற்றும் நண்பர்களுடன் MAX TRACK Android ஆப் & நேரடி புக்கிங் இணைப்பைப் பகிருங்கள்."
+                    } else {
+                        "Share the official MAX TRACK Android app & instant cab booking link with family and regular passengers."
+                    },
+                    color = TextOffWhite,
+                    fontSize = 12.5.sp
+                )
+                Surface(
+                    color = GlassSurfaceDark,
+                    border = BorderStroke(1.dp, MaxGoldBorder),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (isTa) "24x7 திண்டுக்கல் & வெளியூர் டாக்ஸி சேவை" else "24x7 Dindigul & Outstation Cab Service",
+                            color = TextPureWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = if (isTa) "நேரடி GPS • ஆன்லைன் கட்டணம் • தமிழ் & ஆங்கிலம்" else "Live GPS Tracking • Instant UPI QR • Tamil & English",
+                            color = ElectricCyan,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isTa) "மூடு" else "CLOSE", color = TextSilverBlue, fontWeight = FontWeight.Bold)
+            }
+        },
+        confirmButton = {
+            OutlinedButton(
+                onClick = onShareApp,
+                border = BorderStroke(1.dp, MaxGold),
+                modifier = Modifier.testTag("app_download_share_btn")
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, tint = MaxGold, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isTa) "ஆப் பகிர்" else "Share App",
+                    color = MaxGold,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
         }
     )
 }

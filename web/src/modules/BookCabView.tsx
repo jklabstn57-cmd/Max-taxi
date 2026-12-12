@@ -8,9 +8,9 @@ import {
   Car,
   CheckCircle2,
   Clock,
-  Crosshair,
   Landmark,
   LayoutGrid,
+  MapPin,
   MessageCircle,
   Mic,
   MicOff,
@@ -19,6 +19,7 @@ import {
   Phone,
   Plane,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Users,
@@ -33,6 +34,7 @@ import { WhatsAppDispatchModal } from '../components/WhatsAppDispatchModal';
 import { CreateBookingPayload } from '../data/dataSource';
 import {
   computeQuickTileFare,
+  DESTINATION_DIRECTORY_100,
   QUICK_DESTINATION_TILES,
   QuickDestinationTile
 } from '../data/destinationDirectory';
@@ -79,7 +81,6 @@ import {
   parseAdvancePaymentInfo
 } from '../utils/ownerPaymentMaster';
 import {
-  analyzeRouteTollgates,
   getActiveTollgateConfig,
   TollgateRemoteConfig
 } from '../utils/tollgateAnalyzer';
@@ -141,8 +142,23 @@ interface SpeechWindow extends Window {
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 }
 
-const SAMPLE_TAMIL_QUERY =
-  'நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும், என்னென்ன கார் இருக்கு?';
+interface RouteSuggestionItem {
+  id: string;
+  label: string;
+  subTa: string;
+  subEn: string;
+  routeMode?: TripRouteMode;
+}
+
+const LOCAL_HUB_SUGGESTIONS: RouteSuggestionItem[] = [
+  { id: 'hub_dgl_bus', label: 'Dindigul Bus Stand', subTa: 'திண்டுக்கல் பேருந்து நிலையம்', subEn: 'Dindigul Main Bus Stand' },
+  { id: 'hub_dgl_rly', label: 'Dindigul Railway Junction', subTa: 'திண்டுக்கல் ரயில் நிலையம்', subEn: 'Dindigul Railway Station' },
+  { id: 'hub_dgl_coll', label: 'Dindigul Collectorate', subTa: 'மாவட்ட ஆட்சியர் அலுவலகம்', subEn: 'Dindigul Collectorate' },
+  { id: 'hub_dgl_fort', label: 'Dindigul Rockfort', subTa: 'திண்டுக்கல் மலைக்கோட்டை', subEn: 'Dindigul Rockfort' },
+  { id: 'hub_chinnalapatti', label: 'Chinnalapatti', subTa: 'சின்னாளபட்டி', subEn: 'Chinnalapatti Handloom Town' },
+  { id: 'hub_oddanchatram', label: 'Oddanchatram', subTa: 'ஒட்டன்சத்திரம்', subEn: 'Oddanchatram Hub' },
+  { id: 'hub_natham', label: 'Natham', subTa: 'நத்தம்', subEn: 'Natham Town' }
+];
 
 interface ConfirmedDispatchState {
   booking: Booking;
@@ -197,9 +213,11 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsStatusNote, setGpsStatusNote] = useState<string | null>(null);
   const [selectedQuickTile, setSelectedQuickTile] = useState<QuickDestinationTile | null>(null);
+  const [activeSuggestionField, setActiveSuggestionField] = useState<'pickup' | 'drop' | null>(null);
+  const [showDropPinModal, setShowDropPinModal] = useState(false);
+  const [dropPinQuery, setDropPinQuery] = useState('');
 
   // Bilingual AI Trip & Fleet Business Consultant state (Page 1)
-  const [aiPrompt, setAiPrompt] = useState('');
   const [aiParsing, setAiParsing] = useState(false);
   const [aiParsedBanner, setAiParsedBanner] = useState<ParsedQuickBooking | null>(null);
   const [aiConsultantReply, setAiConsultantReply] = useState<TravelConsultantReply | null>(null);
@@ -325,26 +343,70 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     ]
   );
 
-  const previewTollAnalysis = useMemo(
-    () =>
-      analyzeRouteTollgates({
-        pickup: pickupLocation,
-        drop: dropLocation,
-        routeMode: tripType === 'LOCAL' ? 'LOCAL' : routeMode,
-        vehicleCategory: passengerCount > 7 ? 'SEATER_12_PLUS' : passengerCount > 4 ? 'SEATER_7' : 'SEATER_4',
-        estimatedOneWayKm: slotResult.duration.oneWayKm,
-        config: effectiveTollConfig
-      }),
-    [
-      pickupLocation,
-      dropLocation,
-      tripType,
-      routeMode,
-      passengerCount,
-      slotResult.duration.oneWayKm,
-      effectiveTollConfig
-    ]
+  const allRouteSuggestions = useMemo<RouteSuggestionItem[]>(() => {
+    const quickItems: RouteSuggestionItem[] = QUICK_DESTINATION_TILES.filter((t) => !t.isMoreTile).map(
+      (t) => ({
+        id: t.id,
+        label: t.dropLocation,
+        subTa: `${t.titleTa} • ${t.oneWayKm} கி.மீ`,
+        subEn: `${t.titleEn} • ${t.oneWayKm} km`,
+        routeMode: t.routeMode
+      })
+    );
+    const dirItems: RouteSuggestionItem[] = DESTINATION_DIRECTORY_100.map((d) => ({
+      id: d.id,
+      label: d.dropLocation,
+      subTa: `${d.nameTa} • ${d.oneWayKm} கி.மீ`,
+      subEn: `${d.nameEn} • ${d.oneWayKm} km`,
+      routeMode: d.routeMode
+    }));
+    const seen = new Set<string>();
+    return [...quickItems, ...LOCAL_HUB_SUGGESTIONS, ...dirItems].filter((item) => {
+      const key = item.label.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, []);
+
+  const filterRouteSuggestions = useCallback(
+    (query: string): RouteSuggestionItem[] => {
+      const q = query.trim().toLowerCase();
+      if (!q) return allRouteSuggestions.slice(0, 6);
+      return allRouteSuggestions
+        .filter(
+          (item) =>
+            item.label.toLowerCase().includes(q) ||
+            item.subTa.toLowerCase().includes(q) ||
+            item.subEn.toLowerCase().includes(q)
+        )
+        .slice(0, 6);
+    },
+    [allRouteSuggestions]
   );
+
+  const pickupSuggestions = useMemo(
+    () => (activeSuggestionField === 'pickup' ? filterRouteSuggestions(pickupLocation) : []),
+    [activeSuggestionField, filterRouteSuggestions, pickupLocation]
+  );
+
+  const dropSuggestions = useMemo(
+    () => (activeSuggestionField === 'drop' ? filterRouteSuggestions(dropLocation) : []),
+    [activeSuggestionField, filterRouteSuggestions, dropLocation]
+  );
+
+  const dropPinMatches = useMemo(() => {
+    const q = dropPinQuery.trim().toLowerCase();
+    if (!q) return allRouteSuggestions.slice(0, 14);
+    return allRouteSuggestions
+      .filter(
+        (item) =>
+          item.label.toLowerCase().includes(q) ||
+          item.subTa.toLowerCase().includes(q) ||
+          item.subEn.toLowerCase().includes(q)
+      )
+      .slice(0, 20);
+  }, [allRouteSuggestions, dropPinQuery]);
 
   // Keep selectedVehicleId synced with activeOffers
   useEffect(() => {
@@ -535,9 +597,9 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     [onAssignBookingVehicle, onCreateBooking, onNotify, vehicles]
   );
 
-  // --- Bilingual AI Trip & Fleet Business Consultant (Text + Voice + Strict Language Mirroring) ---
-  const handleRunAiConcierge = async (overrideText?: string, fromVoice = false) => {
-    const query = (overrideText ?? aiPrompt).trim();
+  // --- Bilingual AI Trip & Fleet Business Consultant (Voice + Strict Language Mirroring) ---
+  const handleRunAiConcierge = async (overrideText: string, fromVoice = false) => {
+    const query = overrideText.trim();
     if (!query) return;
     setAiParsing(true);
     setStepError(null);
@@ -571,13 +633,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     const w = window as SpeechWindow;
     const SpeechCtor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
     if (!SpeechCtor) {
-      setAiPrompt(SAMPLE_TAMIL_QUERY);
-      void handleRunAiConcierge(SAMPLE_TAMIL_QUERY, true);
-      onNotify?.(
-        isTa
-          ? 'உலாவியில் குரல் ஆதரவு இல்லை — பழனி 5 பேர் மாதிரி கோரிக்கை நிரப்பப்பட்டது.'
-          : 'Browser speech API unavailable — loaded Tamil Palani sample request.'
-      );
+      setShowConsultantModal(true);
       return;
     }
 
@@ -589,7 +645,6 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       rec.onresult = (ev) => {
         const transcript = ev.results[0]?.[0]?.transcript?.trim() ?? '';
         if (transcript) {
-          setAiPrompt(transcript);
           void handleRunAiConcierge(transcript, true);
         }
       };
@@ -1106,173 +1161,202 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
             </div>
           )}
 
-          {/* 2. Route Card (Pickup + Drop with Integrated Tamil AI Voice Mic & Consultant Strip) */}
+          {/* 2. Symmetrical 3-Zone Route Card ([ 🎤 | Manual Type + Autocomplete | 📍 ] + Side Swap ⇅) */}
           <div
             className="mt-wizard-card"
             style={{ flexShrink: 0, padding: '12px 13px', display: 'grid', gap: 9 }}
             data-testid="clean-location-card"
           >
-            <div>
-              <label
-                htmlFor="wizard-pickup"
-                style={{
-                  display: 'block',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: '#a7bce2',
-                  marginBottom: 5
-                }}
-              >
-                {isTa ? 'பிக்-அப் இடம்' : 'Pickup Location'}
-              </label>
-              <div className="mt-inline-field-wrap">
-                <input
-                  id="wizard-pickup"
-                  type="text"
-                  className="mt-wizard-input-sm"
-                  style={{ minHeight: 44, paddingRight: isTa ? 136 : 134, fontSize: 13 }}
-                  value={pickupLocation}
-                  onChange={(e) => setPickupLocation(e.target.value)}
-                  placeholder={isTa ? 'பிக்-அப் இடம்' : 'Pickup Location'}
-                  aria-label={isTa ? 'பிக்-அப் இடம்' : 'Pickup Location'}
-                  data-testid="pickup-input"
-                />
-                <button
-                  type="button"
-                  className="mt-inline-gps-btn"
-                  onClick={handleUseCurrentLocation}
-                  disabled={locatingGps}
-                  data-testid="use-my-location-btn"
-                  aria-label={isTa ? 'தற்போதைய இடம்' : 'Current Location'}
-                >
-                  <Crosshair size={12} />
-                  <span>
-                    {locatingGps
-                      ? isTa
-                        ? 'கண்டறிகிறது...'
-                        : 'Locating...'
-                      : isTa
-                        ? '📍 தற்போதைய இடம்'
-                        : '📍 Current Location'}
-                  </span>
-                </button>
-              </div>
-            </div>
+            <div className="mt-route-card-row">
+              <div className="mt-route-fields-stack">
+                {/* Pickup Location 3-Zone Box */}
+                <div className="mt-route-field-wrap">
+                  <label
+                    htmlFor="wizard-pickup"
+                    style={{
+                      display: 'block',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: '#a7bce2',
+                      marginBottom: 4
+                    }}
+                  >
+                    {isTa ? 'பிக்-அப் இடம்' : 'Pickup Location'}
+                  </label>
+                  <div className="mt-route-zone-box">
+                    <button
+                      type="button"
+                      className={`mt-route-zone-icon mic ${voiceListening ? 'listening' : ''}`}
+                      onClick={handleToggleVoice}
+                      disabled={aiParsing}
+                      aria-label={isTa ? 'குரல் மூலம் பிக்-அப் / பயணம் சொல்லவும்' : 'Voice input for pickup or trip'}
+                      title={isTa ? 'தமிழில் / ஆங்கிலத்தில் பேசவும்' : 'Speak in Tamil or English'}
+                      data-testid="pickup-voice-btn"
+                    >
+                      {voiceListening ? <MicOff size={16} /> : <Mic size={16} />}
+                    </button>
+                    <input
+                      id="wizard-pickup"
+                      type="text"
+                      className="mt-route-zone-input"
+                      value={pickupLocation}
+                      onFocus={() => setActiveSuggestionField('pickup')}
+                      onBlur={() =>
+                        setTimeout(
+                          () => setActiveSuggestionField((cur) => (cur === 'pickup' ? null : cur)),
+                          140
+                        )
+                      }
+                      onChange={(e) => {
+                        setPickupLocation(e.target.value);
+                        setActiveSuggestionField('pickup');
+                      }}
+                      placeholder={isTa ? 'பிக்-அப் இடம் தட்டச்சு செய்யவும்' : 'Type pickup location'}
+                      aria-label={isTa ? 'பிக்-அப் இடம்' : 'Pickup Location'}
+                      data-testid="pickup-input"
+                    />
+                    <button
+                      type="button"
+                      className="mt-route-zone-icon pin"
+                      onClick={handleUseCurrentLocation}
+                      disabled={locatingGps}
+                      aria-label={isTa ? 'தற்போதைய GPS இடம்' : 'Use current GPS location'}
+                      title={isTa ? 'தற்போதைய GPS இடம்' : 'Current GPS Location'}
+                      data-testid="use-my-location-btn"
+                    >
+                      <MapPin size={16} />
+                    </button>
+                  </div>
 
-            <div>
-              <label
-                htmlFor="wizard-drop"
-                style={{
-                  display: 'block',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: '#a7bce2',
-                  marginBottom: 5
-                }}
-              >
-                {isTa ? 'செல்லும் இடம் (அல்லது மைக் மூலம் பேசவும்)' : 'Drop Location (or tap Mic to speak)'}
-              </label>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <input
-                  id="wizard-drop"
-                  type="text"
-                  className="mt-wizard-input-sm"
-                  style={{ flex: 1, minHeight: 44, fontSize: 13 }}
-                  value={dropLocation}
-                  onChange={(e) => setDropLocation(e.target.value)}
-                  placeholder={isTa ? 'செல்லும் இடம்' : 'Drop Location'}
-                  aria-label={isTa ? 'செல்லும் இடம்' : 'Drop Location'}
-                  data-testid="drop-input"
-                />
-                <button
-                  type="button"
-                  className="mt-icon-btn"
-                  style={{
-                    minWidth: 44,
-                    minHeight: 44,
-                    borderRadius: 11,
-                    borderColor: voiceListening ? '#ff5252' : '#ffc107',
-                    background: voiceListening
-                      ? 'rgba(255, 82, 82, 0.22)'
-                      : 'linear-gradient(135deg, rgba(255,193,7,0.22), rgba(0,229,255,0.12))'
-                  }}
-                  onClick={handleToggleVoice}
-                  aria-label={isTa ? 'தமிழில் பேசவும் (ta-IN)' : 'Speak trip details'}
-                  title={isTa ? 'தமிழில் பேசவும் (ta-IN)' : 'Speak trip details (ta-IN / en-IN)'}
-                  data-testid="ai-voice-btn"
-                >
-                  {voiceListening ? <MicOff size={17} color="#ff5252" /> : <Mic size={17} color="#ffc107" />}
-                </button>
-                <button
-                  type="button"
-                  className="mt-icon-btn"
-                  style={{ minWidth: 44, minHeight: 44, borderRadius: 11 }}
-                  onClick={() => {
-                    setPickupLocation(dropLocation);
-                    setDropLocation(pickupLocation);
-                  }}
-                  aria-label={isTa ? 'இடங்களை மாற்று' : 'Swap pickup and drop'}
-                  data-testid="swap-locations-btn"
-                >
-                  <ArrowUpDown size={15} color="#ffc107" />
-                </button>
-              </div>
-            </div>
+                  {pickupSuggestions.length > 0 && (
+                    <div className="mt-route-autocomplete" data-testid="pickup-autocomplete-list">
+                      {pickupSuggestions.map((item) => (
+                        <button
+                          key={`pk_${item.id}`}
+                          type="button"
+                          className="mt-route-autocomplete-item"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setPickupLocation(item.label);
+                            setActiveSuggestionField(null);
+                          }}
+                          onClick={() => {
+                            setPickupLocation(item.label);
+                            setActiveSuggestionField(null);
+                          }}
+                        >
+                          <span>{item.label}</span>
+                          <span style={{ fontSize: 10.5, color: '#ffc107', fontWeight: 700 }}>
+                            {isTa ? item.subTa : item.subEn}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
-            {/* Compact AI Travel Assistant Input Strip directly inside Route Card */}
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} data-testid="route-ai-strip">
-              <input
-                type="text"
-                className="mt-wizard-input-sm"
-                style={{ flex: 1, minHeight: 38, fontSize: 12, padding: '6px 10px' }}
-                value={aiPrompt}
-                onChange={(e) => setAiPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    if (aiPrompt.trim()) {
-                      void handleRunAiConcierge();
-                    } else {
-                      setShowConsultantModal(true);
-                    }
-                  }
-                }}
-                placeholder={
-                  isTa
-                    ? 'AI-யிடம் தமிழில்/ஆங்கிலத்தில் பயணத்தைக் கேளுங்கள்...'
-                    : 'Ask AI in Tamil or English (e.g., 5 pax Palani round trip)...'
-                }
-                aria-label={
-                  isTa
-                    ? 'AI-யிடம் பயணத்தைக் கேளுங்கள்'
-                    : 'Ask AI about your trip'
-                }
-                data-testid="ai-concierge-input"
-              />
+                {/* Drop Location 3-Zone Box */}
+                <div className="mt-route-field-wrap">
+                  <label
+                    htmlFor="wizard-drop"
+                    style={{
+                      display: 'block',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: '#a7bce2',
+                      marginBottom: 4
+                    }}
+                  >
+                    {isTa ? 'செல்லும் இடம்' : 'Drop Location'}
+                  </label>
+                  <div className="mt-route-zone-box">
+                    <button
+                      type="button"
+                      className={`mt-route-zone-icon mic ${voiceListening ? 'listening' : ''}`}
+                      onClick={handleToggleVoice}
+                      disabled={aiParsing}
+                      aria-label={isTa ? 'தமிழில் பேசவும் (ta-IN)' : 'Speak trip details'}
+                      title={isTa ? 'தமிழில் / ஆங்கிலத்தில் பேசவும்' : 'Speak trip details'}
+                      data-testid="ai-voice-btn"
+                    >
+                      {voiceListening ? <MicOff size={16} /> : <Mic size={16} />}
+                    </button>
+                    <input
+                      id="wizard-drop"
+                      type="text"
+                      className="mt-route-zone-input"
+                      value={dropLocation}
+                      onFocus={() => setActiveSuggestionField('drop')}
+                      onBlur={() =>
+                        setTimeout(
+                          () => setActiveSuggestionField((cur) => (cur === 'drop' ? null : cur)),
+                          140
+                        )
+                      }
+                      onChange={(e) => {
+                        setDropLocation(e.target.value);
+                        setActiveSuggestionField('drop');
+                      }}
+                      placeholder={isTa ? 'செல்லும் இடம் தட்டச்சு செய்யவும்' : 'Type drop location'}
+                      aria-label={isTa ? 'செல்லும் இடம்' : 'Drop Location'}
+                      data-testid="drop-input"
+                    />
+                    <button
+                      type="button"
+                      className="mt-route-zone-icon pin"
+                      onClick={() => {
+                        setDropPinQuery('');
+                        setShowDropPinModal(true);
+                      }}
+                      aria-label={isTa ? 'பிரபல இடத்தைத் தேர்ந்தெடுக்கவும்' : 'Choose drop location pin'}
+                      title={isTa ? 'இடப் பட்டியல் / மேப் பின்' : 'Select Drop Pin'}
+                      data-testid="drop-pin-selector-btn"
+                    >
+                      <MapPin size={16} />
+                    </button>
+                  </div>
+
+                  {dropSuggestions.length > 0 && (
+                    <div className="mt-route-autocomplete" data-testid="drop-autocomplete-list">
+                      {dropSuggestions.map((item) => (
+                        <button
+                          key={`dp_${item.id}`}
+                          type="button"
+                          className="mt-route-autocomplete-item"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setDropLocation(item.label);
+                            setActiveSuggestionField(null);
+                          }}
+                          onClick={() => {
+                            setDropLocation(item.label);
+                            setActiveSuggestionField(null);
+                          }}
+                        >
+                          <span>{item.label}</span>
+                          <span style={{ fontSize: 10.5, color: '#ffc107', fontWeight: 700 }}>
+                            {isTa ? item.subTa : item.subEn}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <button
                 type="button"
-                className="mt-pill-btn mt-pill-gold"
-                style={{
-                  minHeight: 38,
-                  minWidth: 44,
-                  padding: '0 11px',
-                  borderRadius: 10,
-                  fontSize: 11.5,
-                  fontWeight: 800
-                }}
-                disabled={aiParsing}
+                className="mt-route-swap-vert"
                 onClick={() => {
-                  if (aiPrompt.trim()) {
-                    void handleRunAiConcierge();
-                  } else {
-                    setShowConsultantModal(true);
-                  }
+                  setPickupLocation(dropLocation);
+                  setDropLocation(pickupLocation);
+                  setActiveSuggestionField(null);
                 }}
-                aria-label={isTa ? 'AI பயண ஆலோசனை' : 'Ask AI Travel Consultant'}
-                data-testid="ai-concierge-parse-btn"
+                aria-label={isTa ? 'இடங்களை மாற்று' : 'Swap pickup and drop'}
+                title={isTa ? 'பிக்-அப் & டிராப் மாற்று' : 'Swap Pickup & Drop'}
+                data-testid="swap-locations-btn"
               >
-                <Sparkles size={14} />
-                <span>{aiParsing ? '...' : isTa ? 'கேள்' : 'AI'}</span>
+                <ArrowUpDown size={17} />
               </button>
             </div>
 
@@ -1373,33 +1457,6 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
             {gpsStatusNote && (
               <div style={{ fontSize: 11, color: '#00e676' }} data-testid="gps-status-note">
                 📍 {gpsStatusNote}
-              </div>
-            )}
-
-            {previewTollAnalysis.plazaCount > 0 && (
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '6px 9px',
-                  borderRadius: 9,
-                  background: 'rgba(255, 193, 7, 0.08)',
-                  border: '1px solid rgba(255, 193, 7, 0.3)',
-                  fontSize: 10.5
-                }}
-                data-testid="step1-toll-summary"
-              >
-                <span style={{ color: '#ffe082', fontWeight: 700 }}>
-                  🚧{' '}
-                  {isTa
-                    ? `${previewTollAnalysis.lineItemLabelTa}`
-                    : `${previewTollAnalysis.lineItemLabelEn}`}
-                </span>
-                <strong style={{ color: '#ffc107', whiteSpace: 'nowrap' }}>
-                  {formatInr(previewTollAnalysis.totalTollWithBufferInr)}
-                </strong>
               </div>
             )}
           </div>
@@ -1756,15 +1813,6 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                           <Briefcase size={11} color="#ffc107" />
                           {offer.luggageBags} {isTa ? 'பைகள்' : 'Bags'}
                         </span>
-                        {offer.tollAnalysis.plazaCount > 0 && (
-                          <span
-                            style={{ fontSize: 10, color: '#ffe082', fontWeight: 700 }}
-                            data-testid={`car-toll-${offer.vehicle.id}`}
-                          >
-                            🚧 {isTa ? offer.tollAnalysis.lineItemLabelTa : offer.tollAnalysis.lineItemLabelEn}:{' '}
-                            {formatInr(offer.tollAnalysis.totalTollWithBufferInr)}
-                          </span>
-                        )}
                       </div>
 
                       {/* Instant AC / Non-AC Toggle Switch inside every Car Card */}
@@ -2500,6 +2548,108 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
           onConfirmAndDispatch={handleConfirmConsultantDispatch}
           onClose={() => setShowConsultantModal(false)}
         />
+      )}
+
+      {showDropPinModal && (
+        <div
+          className="mt-overlay"
+          role="dialog"
+          aria-modal="true"
+          data-testid="drop-pin-selector-modal"
+          onClick={() => setShowDropPinModal(false)}
+        >
+          <div className="mt-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="mt-row" style={{ marginBottom: 10 }}>
+              <div className="mt-row-start" style={{ gap: 8 }}>
+                <MapPin size={18} color="#00e5ff" />
+                <div>
+                  <div className="mt-section-label" style={{ marginBottom: 0 }}>
+                    {isTa ? 'செல்லும் இடப் பட்டியல்' : 'MAP PIN & POPULAR DROPS'}
+                  </div>
+                  <h3 className="mt-heading" style={{ margin: 0, fontSize: 16 }}>
+                    {isTa ? 'செல்லும் இடத்தைத் தேர்ந்தெடுக்கவும்' : 'Select Drop Destination'}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="mt-icon-btn"
+                aria-label={isTa ? 'மூடு' : 'Close drop selector'}
+                onClick={() => setShowDropPinModal(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="mt-dest-search-wrap" style={{ marginBottom: 10 }}>
+              <Search size={15} className="mt-dest-search-icon" />
+              <input
+                type="text"
+                className="mt-dest-search-input"
+                value={dropPinQuery}
+                onChange={(e) => setDropPinQuery(e.target.value)}
+                placeholder={isTa ? 'ஊர், கோவில், ஏர்போர்ட் தேடு...' : 'Search city, temple, airport...'}
+                aria-label={isTa ? 'இடம் தேடு' : 'Search destination'}
+                data-testid="drop-pin-search-input"
+              />
+            </div>
+
+            <div style={{ display: 'grid', gap: 7, maxHeight: 300, overflowY: 'auto' }}>
+              {dropPinMatches.map((item) => (
+                <button
+                  key={`pin_${item.id}`}
+                  type="button"
+                  className="mt-card"
+                  style={{
+                    textAlign: 'left',
+                    padding: '9px 11px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8
+                  }}
+                  data-testid={`drop-pin-item-${item.id}`}
+                  onClick={() => {
+                    setDropLocation(item.label);
+                    if (item.routeMode) {
+                      setRouteMode(item.routeMode);
+                    }
+                    setShowDropPinModal(false);
+                    onNotify?.(
+                      isTa
+                        ? `செல்லும் இடம் அமைக்கப்பட்டது: ${item.label}`
+                        : `Drop selected: ${item.label}`
+                    );
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: '#ffffff' }}>{item.label}</div>
+                    <div style={{ fontSize: 11, color: '#a7bce2' }}>
+                      {isTa ? item.subTa : item.subEn}
+                    </div>
+                  </div>
+                  <MapPin size={15} color="#ffc107" />
+                </button>
+              ))}
+            </div>
+
+            {onNavigateTour && (
+              <button
+                type="button"
+                className="mt-btn-outline"
+                style={{ width: '100%', marginTop: 10, minHeight: 40, fontSize: 12 }}
+                onClick={() => {
+                  setShowDropPinModal(false);
+                  onNavigateTour();
+                }}
+              >
+                <LayoutGrid size={14} />
+                <span>{isTa ? '100+ சுற்றுலா & கோவில் இடங்கள் பார்க்க' : 'Browse 100+ Destinations in Tour'}</span>
+              </button>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

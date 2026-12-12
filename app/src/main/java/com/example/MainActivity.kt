@@ -58,6 +58,7 @@ import com.example.ui.components.shareMaxTrackApp
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.AboutMaxTrackDialog
+import com.example.ui.screens.AppDownloadDialog
 import com.example.ui.screens.BookCabScreen
 import com.example.ui.screens.DrawerModalType
 import com.example.ui.screens.DriverDutyManagerDialog
@@ -301,7 +302,7 @@ fun MaxTrackMainShell(
                         Column {
                             MaxTrackTopHeader(
                                 onMenuClick = { scope.launch { drawerState.open() } },
-                                onSelectLanguage = { viewModel.setLanguage(it) },
+                                onInstallClick = { activeModal = DrawerModalType.APP_DOWNLOAD },
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 onEmergencyCallClick = { dialPhoneNumber(context, "04512888777") },
                                 onProfileClick = {
@@ -600,6 +601,13 @@ fun MaxTrackMainShell(
             onDismiss = { activeModal = null }
         )
 
+        DrawerModalType.APP_DOWNLOAD -> AppDownloadDialog(
+            onShareApp = {
+                activeModal = null
+                shareMaxTrackApp(context)
+            },
+            onDismiss = { activeModal = null }
+        )
         DrawerModalType.ABOUT -> AboutMaxTrackDialog(onDismiss = { activeModal = null })
         DrawerModalType.TERMS -> TermsAndConditionsDialog(onDismiss = { activeModal = null })
         DrawerModalType.PRIVACY -> PrivacyPolicyDialog(onDismiss = { activeModal = null })
