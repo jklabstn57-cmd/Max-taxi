@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -121,5 +122,41 @@ class MaxTrackRobolectricUiTest {
         composeRule.onNodeWithTag("fleet_dashboard_list").performScrollToIndex(1)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("fleet_add_vehicle_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `positive - Travel Consultant dialog opens, shows Sabarimala live-tariff breakdown, and dispatches booking to Fleet`() {
+        val fake = FakeMaxTrackDataSource()
+        val initialCount = fake.bookingsFlow.value.size
+
+        composeRule.setContent {
+            MaxTrackTheme {
+                MaxTrackAppRoot(dataSource = fake, startOnSplash = false)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open Live Travel Consultant dialog from Tab 1
+        composeRule.onNodeWithTag("open_travel_consultant_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("travel_consultant_dialog").assertIsDisplayed()
+
+        // Tap Sabarimala 2d • 7 Pax AC sample chip
+        composeRule.onNodeWithTag("consultant_sample_sabarimala_en").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("consultant_fare_breakdown").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("consultant_fare_breakdown").assertExists()
+
+        // Scroll CTA into viewport and tap Confirm & Auto-Fill Booking -> dispatches into Owner's Fleet queue
+        composeRule.onNodeWithTag("consultant_confirm_autofill_btn").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            fake.bookingsFlow.value.size == initialCount + 1
+        }
+        assertTrue(
+            fake.bookingsFlow.value.any {
+                it.dropLocation == "Sabarimala (Pamba / Nilakkal)" && it.passengerCount == 7L
+            }
+        )
     }
 }

@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -86,6 +88,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.ai.MaxTrackAiService
 import com.example.ai.ParsedQuickBooking
+import com.example.ai.TravelConsultantReply
+import com.example.ai.rememberMaxTrackVoiceTts
 import com.example.data.model.AcVariant
 import com.example.data.model.Booking
 import com.example.data.model.BookingStatus
@@ -100,6 +104,7 @@ import com.example.data.model.TripType
 import com.example.data.model.ValidationResult
 import com.example.data.model.VehicleSeatCategory
 import com.example.data.model.currentEpochDay
+import com.example.ui.components.TravelConsultantDialog
 import com.example.ui.components.WhatsAppDispatchDialog
 import com.example.ui.components.dialPhoneNumber
 import com.example.ui.i18n.AppLanguage
@@ -146,6 +151,9 @@ private val DINDIGUL_WIZARD_PRESETS = listOf(
 
 private const val TAMIL_PALANI_SAMPLE_QUERY =
     "நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும், என்னென்ன கார் இருக்கு?"
+
+private const val SABARIMALA_EN_SAMPLE_QUERY =
+    "Sabarimala 2 days for 7 people in AC"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,10 +212,14 @@ fun BookCabScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
-    // Bilingual AI Concierge state
+    // Bilingual AI Travel & Fleet Consultant + Voice TTS state
+    val (ttsController, ttsSpeaking) = rememberMaxTrackVoiceTts()
     var aiPrompt by remember { mutableStateOf("") }
     var aiParsing by remember { mutableStateOf(false) }
     var aiParsedBanner by remember { mutableStateOf<ParsedQuickBooking?>(null) }
+    var aiConsultantReply by remember { mutableStateOf<TravelConsultantReply?>(null) }
+    var showConsultantDialog by remember { mutableStateOf(false) }
+    var voiceModeEnabled by remember { mutableStateOf(false) }
 
     // Page 2: Car & AC/Non-AC state
     var selectedVehicleId by remember { mutableStateOf("") }
@@ -345,31 +357,49 @@ fun BookCabScreen(
         }
     }
 
-    // --- Bilingual AI Concierge (Text + Android Voice RecognizerIntent) ---
-    fun runAiConcierge(overrideText: String? = null) {
+    // --- Apply Conversational Consultant Reply into Tab 1 Wizard ---
+    fun applyConsultantReply(reply: TravelConsultantReply, goToStep2: Boolean) {
+        val parsed = reply.extractedBooking
+        pickupLocation = parsed.pickup
+        dropLocation = parsed.drop
+        journeyDateEpochDay = parsed.journeyDateEpochDay
+        journeyDateLabel = parsed.journeyDateLabel
+        pickupTime = parsed.pickupTime
+        routeMode = parsed.routeMode
+        passengerCount = parsed.passengers.toInt().coerceIn(1, 16)
+        hasSightseeingHalt = parsed.hasSightseeingHalt
+        if (reply.recommendedVehicleId.isNotBlank()) {
+            selectedVehicleId = reply.recommendedVehicleId
+            acVariantByVehicle = acVariantByVehicle + (reply.recommendedVehicleId to reply.fareBreakdown.acVariant)
+        }
+        aiParsedBanner = parsed
+        aiConsultantReply = reply
+        if (goToStep2) {
+            stepError = null
+            currentStep = 2
+        }
+    }
+
+    // --- Bilingual AI Travel & Fleet Consultant (Text + Android Voice RecognizerIntent + TTS) ---
+    fun runAiConcierge(overrideText: String? = null, fromVoice: Boolean = false) {
         val query = (overrideText ?: aiPrompt).trim()
         if (query.isEmpty()) return
         scope.launch {
             aiParsing = true
             stepError = null
-            val parsed = MaxTrackAiService.parseQuickBook(
-                userPrompt = query,
-                language = strings.language,
+            val reply = MaxTrackAiService.consultTravelAndFleet(
+                query = query,
+                uiLanguage = strings.language,
                 vehicles = vehicles,
                 existingBookings = existingBookings,
                 tariffs = tariffs
             )
-            pickupLocation = parsed.pickup
-            dropLocation = parsed.drop
-            journeyDateEpochDay = parsed.journeyDateEpochDay
-            journeyDateLabel = parsed.journeyDateLabel
-            pickupTime = parsed.pickupTime
-            routeMode = parsed.routeMode
-            passengerCount = parsed.passengers.toInt().coerceIn(1, 16)
-            hasSightseeingHalt = parsed.hasSightseeingHalt
-            aiParsedBanner = parsed
+            applyConsultantReply(reply, goToStep2 = false)
+            if (fromVoice || voiceModeEnabled) {
+                ttsController.speak(reply.spokenScript, reply.detectedLanguage)
+            }
             aiParsing = false
-            onNotify(parsed.summaryText)
+            onNotify(reply.extractedBooking.summaryText)
         }
     }
 
@@ -383,7 +413,7 @@ fun BookCabScreen(
                 ?.trim()
             if (!spoken.isNullOrBlank()) {
                 aiPrompt = spoken
-                runAiConcierge(spoken)
+                runAiConcierge(spoken, fromVoice = true)
             }
         }
     }
@@ -401,7 +431,7 @@ fun BookCabScreen(
             voiceLauncher.launch(intent)
         }.onFailure {
             aiPrompt = TAMIL_PALANI_SAMPLE_QUERY
-            runAiConcierge(TAMIL_PALANI_SAMPLE_QUERY)
+            runAiConcierge(TAMIL_PALANI_SAMPLE_QUERY, fromVoice = true)
         }
     }
 
@@ -635,8 +665,30 @@ fun BookCabScreen(
                                 onAiPromptChange = { aiPrompt = it },
                                 aiParsing = aiParsing,
                                 aiParsedBanner = aiParsedBanner,
-                                onDismissAiBanner = { aiParsedBanner = null },
-                                onRunAi = { runAiConcierge(it) },
+                                aiConsultantReply = aiConsultantReply,
+                                voiceModeEnabled = voiceModeEnabled,
+                                ttsSpeaking = ttsSpeaking,
+                                onToggleVoiceMode = { enabled ->
+                                    voiceModeEnabled = enabled
+                                    if (!enabled) ttsController.stop()
+                                },
+                                onOpenConsultant = { showConsultantDialog = true },
+                                onSpeakConsultantReply = {
+                                    val reply = aiConsultantReply
+                                    if (reply != null) {
+                                        if (ttsSpeaking) {
+                                            ttsController.stop()
+                                        } else {
+                                            ttsController.speak(reply.spokenScript, reply.detectedLanguage)
+                                        }
+                                    }
+                                },
+                                onDismissAiBanner = {
+                                    aiParsedBanner = null
+                                    aiConsultantReply = null
+                                    ttsController.stop()
+                                },
+                                onRunAi = { runAiConcierge(it, fromVoice = false) },
                                 onLaunchVoice = { launchBilingualVoice() },
                                 pickupLocation = pickupLocation,
                                 onPickupChange = {
@@ -922,6 +974,113 @@ fun BookCabScreen(
             onDismiss = { showWhatsAppDialog = false }
         )
     }
+
+    if (showConsultantDialog) {
+        TravelConsultantDialog(
+            vehicles = vehicles,
+            existingBookings = existingBookings,
+            tariffs = tariffs,
+            initialReply = aiConsultantReply,
+            voiceModeEnabled = voiceModeEnabled,
+            ttsController = ttsController,
+            ttsSpeaking = ttsSpeaking,
+            onToggleVoiceMode = { enabled ->
+                voiceModeEnabled = enabled
+                if (!enabled) ttsController.stop()
+            },
+            onAutoFillWizard = { reply, goToStep2 ->
+                applyConsultantReply(reply, goToStep2 = goToStep2)
+                if (goToStep2) {
+                    showConsultantDialog = false
+                }
+            },
+            onConfirmAndDispatch = { reply, name, mobile, onDispatched ->
+                applyConsultantReply(reply, goToStep2 = false)
+                customerName = name
+                customerMobile = mobile
+                val parsed = reply.extractedBooking
+                val targetVehicle = vehicles.firstOrNull { it.id == reply.recommendedVehicleId }
+                    ?: selectedOffer?.vehicle
+                    ?: vehicles.firstOrNull()
+                if (targetVehicle == null) {
+                    onNotify(
+                        if (reply.detectedLanguage == AppLanguage.TA) {
+                            "பயண விவரங்கள் தானாக நிரப்பப்பட்டது — படி 2-இல் காரைத் தேர்ந்தெடுக்கவும்."
+                        } else {
+                            "Trip details auto-filled — please select a vehicle on Step 2."
+                        }
+                    )
+                    showConsultantDialog = false
+                    currentStep = 2
+                    return@TravelConsultantDialog
+                }
+                val notes = SlotAvailabilityEngine.buildWizardNotes(
+                    routeMode = parsed.routeMode,
+                    acVariant = reply.fareBreakdown.acVariant,
+                    durationMinutes = reply.fareBreakdown.tripDays * 480,
+                    selectedModel = targetVehicle.modelName,
+                    otpVerified = false,
+                    extraNotes = "AI Consultant (${reply.fareBreakdown.tripDays}d • ${reply.ttsLocaleCode}) • ${reply.fareBreakdown.tariffRuleLabel}"
+                )
+                onCreateBooking(
+                    name,
+                    mobile,
+                    parsed.pickup,
+                    parsed.drop,
+                    parsed.tripType,
+                    parsed.journeyDateLabel,
+                    parsed.journeyDateEpochDay,
+                    parsed.pickupTime,
+                    parsed.passengers,
+                    parsed.vehicleCategory,
+                    notes,
+                    reply.fareBreakdown.billedKm.toDouble(),
+                    reply.fareBreakdown.totalEstimatedFareInr,
+                    targetVehicle
+                ) { refCode ->
+                    val confirmedBooking = Booking(
+                        id = "bkg_${refCode.lowercase()}",
+                        workspaceId = targetVehicle.workspaceId,
+                        bookingRef = refCode,
+                        customerName = name,
+                        customerMobile = BookingValidator.normalizePhoneDigits(mobile),
+                        pickupLocation = parsed.pickup,
+                        dropLocation = parsed.drop,
+                        tripType = parsed.tripType.name,
+                        journeyDate = parsed.journeyDateLabel,
+                        journeyDateEpochDay = parsed.journeyDateEpochDay,
+                        pickupTime = parsed.pickupTime,
+                        passengerCount = parsed.passengers,
+                        vehicleCategory = parsed.vehicleCategory.name,
+                        status = BookingStatus.ASSIGNED.name,
+                        assignedVehicleId = targetVehicle.id,
+                        assignedVehicleReg = targetVehicle.regNumber,
+                        assignedDriverName = targetVehicle.driverName,
+                        assignedDriverMobile = targetVehicle.driverMobile,
+                        estimatedDistanceKm = reply.fareBreakdown.billedKm.toDouble(),
+                        estimatedFareInr = reply.fareBreakdown.totalEstimatedFareInr,
+                        notes = notes
+                    )
+                    confirmedState = ConfirmedDispatchUiState(
+                        booking = confirmedBooking,
+                        assignedVehicle = targetVehicle,
+                        acVariant = reply.fareBreakdown.acVariant,
+                        routeMode = parsed.routeMode,
+                        fareInr = reply.fareBreakdown.totalEstimatedFareInr
+                    )
+                    onDispatched(refCode)
+                    onNotify(
+                        if (reply.detectedLanguage == AppLanguage.TA) {
+                            "AI பயண முன்பதிவு $refCode Fleet-இல் சேர்க்கப்பட்டது!"
+                        } else {
+                            "AI Consultant booking $refCode dispatched to Fleet!"
+                        }
+                    )
+                }
+            },
+            onDismiss = { showConsultantDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -932,6 +1091,12 @@ private fun Step1TripBlueprint(
     onAiPromptChange: (String) -> Unit,
     aiParsing: Boolean,
     aiParsedBanner: ParsedQuickBooking?,
+    aiConsultantReply: TravelConsultantReply?,
+    voiceModeEnabled: Boolean,
+    ttsSpeaking: Boolean,
+    onToggleVoiceMode: (Boolean) -> Unit,
+    onOpenConsultant: () -> Unit,
+    onSpeakConsultantReply: () -> Unit,
     onDismissAiBanner: () -> Unit,
     onRunAi: (String?) -> Unit,
     onLaunchVoice: () -> Unit,
@@ -974,27 +1139,69 @@ private fun Step1TripBlueprint(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaxGold, modifier = Modifier.size(14.dp))
                         Text(
-                            text = if (isTa) "AI பயண & கார் உதவியாளர் (தமிழ்/EN)" else "AI TRIP & FLEET CONCIERGE (TA/EN)",
+                            text = if (isTa) "AI பயண ஆலோசகர் (தமிழ்/EN)" else "AI TRAVEL CONSULTANT",
                             color = MaxGold,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = StatusGreenBg,
-                        border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.7f))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "$availableCabsCount ${if (isTa) "தயார்" else "LIVE"}",
-                            color = StatusGreen,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
-                        )
+                        Surface(
+                            onClick = { onToggleVoiceMode(!voiceModeEnabled) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (voiceModeEnabled) ElectricCyan.copy(alpha = 0.2f) else MidnightNavy.copy(alpha = 0.78f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (voiceModeEnabled) ElectricCyan else ElectricCyan.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier.testTag("ai_tts_toggle_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (voiceModeEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                                    contentDescription = "Toggle AI voice readout",
+                                    tint = if (voiceModeEnabled) ElectricCyan else TextSilverBlue,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = if (voiceModeEnabled) "TTS" else "MUTE",
+                                    color = if (voiceModeEnabled) ElectricCyan else TextSilverBlue,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        Surface(
+                            onClick = onOpenConsultant,
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaxGold.copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, MaxGold),
+                            modifier = Modifier.testTag("open_travel_consultant_btn")
+                        ) {
+                            Text(
+                                text = "${if (isTa) "ஆலோசனை" else "CONSULTANT"} • $availableCabsCount",
+                                color = MaxGold,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1012,7 +1219,7 @@ private fun Step1TripBlueprint(
                         singleLine = true,
                         placeholder = {
                             Text(
-                                if (isTa) "5 பேர் 5 PM பழனி கோயில் போய் வர..." else "Ask Tamil/EN: 5 pax 5 PM Palani return...",
+                                if (isTa) "சபரிமலை 2 நாள் 7 பேர் ஏசி, பழனி போய் வர..." else "Ask TA/EN: Sabarimala 2 days 7 pax AC...",
                                 fontSize = 11.5.sp,
                                 color = TextSilverBlue,
                                 maxLines = 1,
@@ -1063,7 +1270,8 @@ private fun Step1TripBlueprint(
                             },
                             shape = RoundedCornerShape(999.dp),
                             color = MidnightNavy.copy(alpha = 0.75f),
-                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f))
+                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+                            modifier = Modifier.testTag("ai_sample_tamil_btn")
                         ) {
                             Text(
                                 text = "✨ \"5 பேர் பழனி கோயில் போய் வர 5 PM\"",
@@ -1072,14 +1280,33 @@ private fun Step1TripBlueprint(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
+                        Surface(
+                            onClick = {
+                                onAiPromptChange(SABARIMALA_EN_SAMPLE_QUERY)
+                                onRunAi(SABARIMALA_EN_SAMPLE_QUERY)
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MidnightNavy.copy(alpha = 0.75f),
+                            border = BorderStroke(1.dp, MaxGoldBorder),
+                            modifier = Modifier.testTag("ai_sample_sabarimala_btn")
+                        ) {
+                            Text(
+                                text = "✨ \"Sabarimala 2d • 7 Pax AC\"",
+                                color = MaxGold,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 } else {
                     Surface(
                         shape = RoundedCornerShape(9.dp),
                         color = ElectricCyan.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f))
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("ai_parsed_banner")
                     ) {
-                        Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1094,6 +1321,22 @@ private fun Step1TripBlueprint(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (aiConsultantReply != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MidnightNavy.copy(alpha = 0.85f),
+                                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f))
+                                    ) {
+                                        Text(
+                                            text = if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "தமிழ் • ta-IN" else "EN • en-IN",
+                                            color = ElectricCyan,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                }
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "Clear AI summary",
@@ -1103,7 +1346,69 @@ private fun Step1TripBlueprint(
                                         .clickable { onDismissAiBanner() }
                                 )
                             }
-                            if (aiParsedBanner.matchingCarsSummary.isNotBlank()) {
+                            if (aiConsultantReply != null) {
+                                Text(
+                                    text = "${aiConsultantReply.recommendedCabTitle} • ₹${aiConsultantReply.fareBreakdown.totalEstimatedFareInr} (${aiConsultantReply.fareBreakdown.roundTripDistanceKm} km)",
+                                    color = TextOffWhite,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        onClick = onOpenConsultant,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaxGold,
+                                        modifier = Modifier.testTag("ai_banner_open_consultant_btn")
+                                    ) {
+                                        Text(
+                                            text = if (aiConsultantReply.detectedLanguage == AppLanguage.TA) {
+                                                "முழு திட்டம் & உறுதி"
+                                            } else {
+                                                "Full Plan & Confirm"
+                                            },
+                                            color = MidnightNavy,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = onSpeakConsultantReply,
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MidnightNavy.copy(alpha = 0.8f),
+                                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
+                                        modifier = Modifier.testTag("ai_banner_speak_btn")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (ttsSpeaking) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                contentDescription = "Speak consultant reply",
+                                                tint = ElectricCyan,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Text(
+                                                text = if (ttsSpeaking) {
+                                                    if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "நிறுத்து" else "Stop"
+                                                } else {
+                                                    if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "கேட்க" else "Speak"
+                                                },
+                                                color = ElectricCyan,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (aiParsedBanner.matchingCarsSummary.isNotBlank()) {
                                 Text(
                                     text = aiParsedBanner.matchingCarsSummary,
                                     color = TextOffWhite,

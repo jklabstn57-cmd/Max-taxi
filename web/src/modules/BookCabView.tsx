@@ -18,18 +18,23 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  Volume2,
+  VolumeX,
   Wind,
   X,
   AlertTriangle
 } from 'lucide-react';
+import { TravelConsultantModal } from '../components/TravelConsultantModal';
 import { WhatsAppDispatchModal } from '../components/WhatsAppDispatchModal';
 import { CreateBookingPayload } from '../data/dataSource';
 import { AppStrings } from '../i18n/strings';
 import {
+  consultTravelAndFleet,
   explainAvailableCars,
   ParsedQuickBooking,
-  parseQuickBookPrompt
+  TravelConsultantReply
 } from '../services/maxTrackAiService';
+import { speakConsultantText, stopConsultantSpeech } from '../utils/voiceTts';
 import {
   Booking,
   currentEpochDay,
@@ -154,10 +159,14 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsStatusNote, setGpsStatusNote] = useState<string | null>(null);
 
-  // Bilingual AI Concierge state (Page 1)
+  // Bilingual AI Trip & Fleet Business Consultant state (Page 1)
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiParsing, setAiParsing] = useState(false);
   const [aiParsedBanner, setAiParsedBanner] = useState<ParsedQuickBooking | null>(null);
+  const [aiConsultantReply, setAiConsultantReply] = useState<TravelConsultantReply | null>(null);
+  const [showConsultantModal, setShowConsultantModal] = useState(false);
+  const [voiceModeEnabled, setVoiceModeEnabled] = useState(false);
+  const [ttsSpeaking, setTtsSpeaking] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceLang, setVoiceLang] = useState<'ta-IN' | 'en-IN'>(() =>
     isTa ? 'ta-IN' : 'en-IN'
@@ -202,6 +211,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
 
   useEffect(() => {
     return () => {
+      stopConsultantSpeech();
       try {
         recognitionRef.current?.stop();
       } catch {
@@ -325,18 +335,9 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     );
   };
 
-  // --- Bilingual AI Trip & Fleet Concierge (Text + Voice) ---
-  const handleRunAiConcierge = async (overrideText?: string) => {
-    const query = (overrideText ?? aiPrompt).trim();
-    if (!query) return;
-    setAiParsing(true);
-    setStepError(null);
-    try {
-      const parsed = await parseQuickBookPrompt(query, strings.language, {
-        vehicles,
-        existingBookings,
-        tariffs
-      });
+  const applyConsultantReplyToWizard = useCallback(
+    (reply: TravelConsultantReply, goToStep2 = false) => {
+      const parsed = reply.extractedBooking;
       setPickupLocation(parsed.pickup);
       setDropLocation(parsed.drop);
       setIsoDate(parsed.isoDate);
@@ -344,8 +345,124 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       setRouteMode(parsed.routeMode);
       setPassengerCount(Math.min(16, Math.max(1, parsed.passengers)));
       setHasSightseeingHalt(parsed.hasSightseeingHalt);
+      if (reply.recommendedVehicleId) {
+        setSelectedVehicleId(reply.recommendedVehicleId);
+        setAcVariantByVehicle((prev) => ({
+          ...prev,
+          [reply.recommendedVehicleId]: parsed.acVariant
+        }));
+      }
       setAiParsedBanner(parsed);
-      onNotify?.(parsed.summaryText);
+      setAiConsultantReply(reply);
+      if (goToStep2) {
+        setStepError(null);
+        setStep(2);
+      }
+    },
+    []
+  );
+
+  const handleConfirmConsultantDispatch = useCallback(
+    async (
+      reply: TravelConsultantReply,
+      contact: { customerName: string; customerMobile: string }
+    ): Promise<string | null> => {
+      const parsed = reply.extractedBooking;
+      const bd = reply.fareBreakdown;
+      const mobile = normalizePhoneDigits(contact.customerMobile) || '9842100000';
+      const name = contact.customerName.trim() || 'AI Consultant Customer';
+
+      const notes = buildBookingWizardNotes({
+        routeMode: parsed.routeMode,
+        acVariant: bd.acVariant,
+        durationMinutes: Math.max(120, bd.tripDays * 360),
+        selectedModel: reply.recommendedCabTitle,
+        otpVerified: false,
+        extraNotes: `${parsed.notes} | AI Consultant (${bd.billedKm} km @ ₹${bd.appliedPerKmRateInr}/km)`
+      });
+
+      const payload: CreateBookingPayload = {
+        customerName: name,
+        customerMobile: mobile,
+        pickupLocation: parsed.pickup,
+        dropLocation: parsed.drop,
+        tripType: parsed.tripType,
+        journeyDate: formatIsoDateDisplay(parsed.isoDate),
+        journeyDateEpochDay: isoDateToEpochDay(parsed.isoDate),
+        pickupTime: parsed.time,
+        passengerCount: parsed.passengers,
+        vehicleCategory: parsed.vehicleCategory,
+        estimatedDistanceKm: bd.billedKm,
+        estimatedFareInr: bd.totalEstimatedFareInr,
+        notes
+      };
+
+      const bookingRef = await onCreateBooking(payload);
+      const matchedVehicle = vehicles.find((v) => v.id === reply.recommendedVehicleId);
+      if (matchedVehicle) {
+        const createdObj: Booking = {
+          id: bookingRef,
+          workspaceId: '',
+          bookingRef,
+          customerName: payload.customerName,
+          customerMobile: payload.customerMobile,
+          pickupLocation: payload.pickupLocation,
+          dropLocation: payload.dropLocation,
+          tripType: payload.tripType,
+          journeyDate: payload.journeyDate,
+          journeyDateEpochDay: payload.journeyDateEpochDay,
+          pickupTime: payload.pickupTime,
+          passengerCount: payload.passengerCount,
+          vehicleCategory: payload.vehicleCategory,
+          status: 'PENDING',
+          assignedVehicleId: '',
+          assignedVehicleReg: '',
+          assignedDriverName: '',
+          assignedDriverMobile: '',
+          estimatedDistanceKm: payload.estimatedDistanceKm,
+          estimatedFareInr: payload.estimatedFareInr,
+          finalFareInr: 0,
+          etaMinutes: 10,
+          progressPercent: 0,
+          notes: payload.notes
+        };
+        try {
+          await onAssignBookingVehicle(createdObj, matchedVehicle);
+        } catch {
+          // Booking stays in Owner's Fleet dispatch queue cleanly
+        }
+      }
+      onNotify?.(
+        reply.detectedLanguage === 'ta'
+          ? `முன்பதிவு ${bookingRef} உருவாக்கப்பட்டு ஃப்ளீட் வரிசைக்கு அனுப்பப்பட்டது!`
+          : `Booking ${bookingRef} auto-filled & dispatched to Owner's Fleet queue!`
+      );
+      return bookingRef;
+    },
+    [onAssignBookingVehicle, onCreateBooking, onNotify, vehicles]
+  );
+
+  // --- Bilingual AI Trip & Fleet Business Consultant (Text + Voice + Strict Language Mirroring) ---
+  const handleRunAiConcierge = async (overrideText?: string, fromVoice = false) => {
+    const query = (overrideText ?? aiPrompt).trim();
+    if (!query) return;
+    setAiParsing(true);
+    setStepError(null);
+    try {
+      const reply = await consultTravelAndFleet(query, strings.language, {
+        vehicles,
+        existingBookings,
+        tariffs
+      });
+      applyConsultantReplyToWizard(reply, false);
+      onNotify?.(reply.extractedBooking.summaryText);
+      if (fromVoice || voiceModeEnabled) {
+        setTtsSpeaking(true);
+        speakConsultantText(reply.spokenScript, reply.ttsLocale, {
+          onStart: () => setTtsSpeaking(true),
+          onEnd: () => setTtsSpeaking(false)
+        });
+      }
     } finally {
       setAiParsing(false);
     }
@@ -361,7 +478,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     const SpeechCtor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
     if (!SpeechCtor) {
       setAiPrompt(SAMPLE_TAMIL_QUERY);
-      void handleRunAiConcierge(SAMPLE_TAMIL_QUERY);
+      void handleRunAiConcierge(SAMPLE_TAMIL_QUERY, true);
       onNotify?.(
         isTa
           ? 'உலாவியில் குரல் ஆதரவு இல்லை — பழனி 5 பேர் மாதிரி கோரிக்கை நிரப்பப்பட்டது.'
@@ -379,7 +496,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
         const transcript = ev.results[0]?.[0]?.transcript?.trim() ?? '';
         if (transcript) {
           setAiPrompt(transcript);
-          void handleRunAiConcierge(transcript);
+          void handleRunAiConcierge(transcript, true);
         }
       };
       rec.onerror = () => setVoiceListening(false);
@@ -814,18 +931,45 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       {/* ==================================================================== */}
       {step === 1 && (
         <div className="mt-wizard-stage" data-testid="wizard-step-1">
-          {/* Bilingual AI Trip & Fleet Concierge Bar */}
+          {/* Bilingual Live Gemini Travel & Fleet Business Consultant Bar */}
           <div className="mt-wizard-card mt-wizard-card-gold" style={{ flexShrink: 0 }}>
             <div className="mt-row" style={{ marginBottom: 6 }}>
               <span className="mt-row-start" style={{ gap: 5 }}>
                 <Sparkles size={13} color="#ffc107" />
                 <span style={{ fontSize: 11, fontWeight: 800, color: '#ffc107', letterSpacing: 0.4 }}>
-                  {isTa ? 'AI பயண & கார் உதவியாளர் (தமிழ் / EN)' : 'AI TRIP & FLEET CONCIERGE (TA / EN)'}
+                  {isTa ? 'AI பயண & பிசினஸ் ஆலோசகர் (தமிழ் ⇄ EN)' : 'LIVE AI TRAVEL CONSULTANT (TA ⇄ EN)'}
                 </span>
               </span>
-              <span className="mt-badge mt-badge-green" style={{ fontSize: 9.5, padding: '2px 7px' }}>
-                {availableCabsCount} {isTa ? 'தயார்' : 'LIVE'}
-              </span>
+              <div className="mt-row-start" style={{ gap: 5 }}>
+                <button
+                  type="button"
+                  className="mt-chip"
+                  style={{ fontSize: 9.5, padding: '2px 7px', borderColor: voiceModeEnabled ? '#ffc107' : undefined }}
+                  onClick={() => {
+                    const next = !voiceModeEnabled;
+                    if (!next) {
+                      stopConsultantSpeech();
+                      setTtsSpeaking(false);
+                    }
+                    setVoiceModeEnabled(next);
+                  }}
+                  data-testid="ai-tts-mode-toggle"
+                  aria-label="Toggle voice readout mode"
+                >
+                  {voiceModeEnabled ? <Volume2 size={11} color="#ffc107" /> : <VolumeX size={11} />}
+                  <span>{voiceModeEnabled ? 'TTS' : 'MUTE'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="mt-chip active"
+                  style={{ fontSize: 9.5, padding: '2px 8px' }}
+                  onClick={() => setShowConsultantModal(true)}
+                  data-testid="open-travel-consultant-btn"
+                >
+                  <Sparkles size={10} />
+                  <span>{isTa ? `ஆலோசனை • ${availableCabsCount}` : `CONSULTANT • ${availableCabsCount}`}</span>
+                </button>
+              </div>
             </div>
 
             <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
@@ -843,8 +987,8 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                 }}
                 placeholder={
                   isTa
-                    ? 'எ.கா: 5 பேர் மாலை 5 மணிக்கு பழனி போய் வர கார்...'
-                    : 'Ask in Tamil/EN: "5 pax 5 PM Palani round trip..."'
+                    ? 'எ.கா: சபரிமலை 2 நாள் 7 பேருக்கு ஏசி கார்...'
+                    : 'Ask: "Sabarimala 2 days for 7 people in AC" or Tamil...'
                 }
                 data-testid="ai-concierge-input"
               />
@@ -873,11 +1017,11 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                 data-testid="ai-concierge-parse-btn"
               >
                 <Sparkles size={13} />
-                <span>{aiParsing ? '...' : isTa ? 'நிரப்பு' : 'ASK'}</span>
+                <span>{aiParsing ? '...' : isTa ? 'கேள்' : 'ASK'}</span>
               </button>
             </div>
 
-            {/* One-tap Tamil sample chip + AI Result summary */}
+            {/* One-tap Tamil & English Consultant sample chips OR Live Consultant Summary Card */}
             {!aiParsedBanner ? (
               <div className="mt-row-start" style={{ marginTop: 5, gap: 6, flexWrap: 'nowrap', overflowX: 'auto' }}>
                 <button
@@ -897,22 +1041,23 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                   className="mt-chip"
                   style={{ fontSize: 10.5, padding: '3px 8px', whiteSpace: 'nowrap' }}
                   onClick={() => {
-                    const q = 'Need Innova for 6 people tomorrow 7 AM to Kodaikanal round trip';
+                    const q = 'Sabarimala 2 days for 7 people in AC';
                     setAiPrompt(q);
                     void handleRunAiConcierge(q);
                   }}
+                  data-testid="ai-sample-sabarimala-btn"
                 >
-                  ✨ &quot;6 pax Kodai Return&quot;
+                  ✨ &quot;Sabarimala 2d • 7 Pax AC&quot;
                 </button>
               </div>
             ) : (
               <div
                 style={{
                   marginTop: 6,
-                  padding: '6px 8px',
-                  borderRadius: 9,
+                  padding: '7px 9px',
+                  borderRadius: 10,
                   background: 'rgba(0, 229, 255, 0.1)',
-                  border: '1px solid rgba(0, 229, 255, 0.35)',
+                  border: '1px solid rgba(0, 229, 255, 0.38)',
                   fontSize: 11,
                   lineHeight: 1.35
                 }}
@@ -920,25 +1065,92 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
               >
                 <div className="mt-row" style={{ gap: 4 }}>
                   <strong className="mt-gold-text">{aiParsedBanner.summaryText}</strong>
-                  <button
-                    type="button"
-                    onClick={() => setAiParsedBanner(null)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#a7bce2',
-                      cursor: 'pointer',
-                      padding: 2
-                    }}
-                    aria-label="Clear AI summary"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-                {aiParsedBanner.matchingCarsSummary && (
-                  <div style={{ color: '#e6f0ff', marginTop: 2, fontSize: 10.5 }}>
-                    {aiParsedBanner.matchingCarsSummary}
+                  <div className="mt-row-start" style={{ gap: 4 }}>
+                    <span className="mt-badge mt-badge-cyan" style={{ fontSize: 9, padding: '1px 5px' }}>
+                      {aiParsedBanner.detectedLanguage === 'ta' ? 'தமிழ் • ta-IN' : 'EN • en-IN'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopConsultantSpeech();
+                        setTtsSpeaking(false);
+                        setAiParsedBanner(null);
+                        setAiConsultantReply(null);
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#a7bce2',
+                        cursor: 'pointer',
+                        padding: 2
+                      }}
+                      aria-label="Clear AI summary"
+                    >
+                      <X size={12} />
+                    </button>
                   </div>
+                </div>
+                {aiConsultantReply ? (
+                  <div style={{ marginTop: 4 }}>
+                    <div style={{ color: '#e6f0ff', fontSize: 10.5 }}>
+                      {aiConsultantReply.recommendedCabTitle} •{' '}
+                      <strong className="mt-gold-text">
+                        {formatInr(aiConsultantReply.fareBreakdown.totalEstimatedFareInr)}
+                      </strong>{' '}
+                      ({aiConsultantReply.fareBreakdown.roundTripDistanceKm} km)
+                    </div>
+                    <div className="mt-row-start" style={{ marginTop: 5, gap: 5, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="mt-chip active"
+                        style={{ fontSize: 10, padding: '3px 8px' }}
+                        onClick={() => setShowConsultantModal(true)}
+                        data-testid="ai-banner-open-plan-btn"
+                      >
+                        <Sparkles size={10} />
+                        <span>
+                          {aiConsultantReply.detectedLanguage === 'ta'
+                            ? 'முழு கட்டண விவரம் & உறுதி'
+                            : 'Full Plan & Confirm'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="mt-chip"
+                        style={{ fontSize: 10, padding: '3px 8px' }}
+                        onClick={() => {
+                          if (ttsSpeaking) {
+                            stopConsultantSpeech();
+                            setTtsSpeaking(false);
+                          } else {
+                            setTtsSpeaking(true);
+                            speakConsultantText(aiConsultantReply.spokenScript, aiConsultantReply.ttsLocale, {
+                              onStart: () => setTtsSpeaking(true),
+                              onEnd: () => setTtsSpeaking(false)
+                            });
+                          }
+                        }}
+                        data-testid="ai-banner-speak-btn"
+                      >
+                        {ttsSpeaking ? <VolumeX size={10} color="#ff5252" /> : <Volume2 size={10} color="#00e5ff" />}
+                        <span>
+                          {ttsSpeaking
+                            ? aiConsultantReply.detectedLanguage === 'ta'
+                              ? 'நிறுத்து'
+                              : 'Stop'
+                            : aiConsultantReply.detectedLanguage === 'ta'
+                              ? 'குரல் பதில்'
+                              : 'Speak'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  aiParsedBanner.matchingCarsSummary && (
+                    <div style={{ color: '#e6f0ff', marginTop: 2, fontSize: 10.5 }}>
+                      {aiParsedBanner.matchingCarsSummary}
+                    </div>
+                  )
                 )}
               </div>
             )}
@@ -1838,6 +2050,19 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
           vehicles={vehicles}
           strings={strings}
           onClose={() => setShowWhatsAppModal(false)}
+        />
+      )}
+
+      {showConsultantModal && (
+        <TravelConsultantModal
+          strings={strings}
+          fleetContext={{ vehicles, existingBookings, tariffs }}
+          initialReply={aiConsultantReply}
+          voiceModeEnabled={voiceModeEnabled}
+          onToggleVoiceMode={setVoiceModeEnabled}
+          onAutoFillWizard={applyConsultantReplyToWizard}
+          onConfirmAndDispatch={handleConfirmConsultantDispatch}
+          onClose={() => setShowConsultantModal(false)}
         />
       )}
     </div>

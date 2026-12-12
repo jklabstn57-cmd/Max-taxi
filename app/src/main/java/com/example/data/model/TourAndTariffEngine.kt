@@ -217,7 +217,10 @@ object TourAndTariffEngine {
     fun isHillDestination(text: String): Boolean {
         val lower = text.lowercase()
         return "kodai" in lower || "munnar" in lower || "ooty" in lower ||
-            "yercaud" in lower || "valparai" in lower || "கொடை" in lower || "மூணா" in lower
+            "yercaud" in lower || "valparai" in lower || "sabarimala" in lower ||
+            "pamba" in lower || "nilakkal" in lower || "megamalai" in lower ||
+            "கொடை" in lower || "மூணா" in lower || "சபரிமலை" in lower ||
+            "பம்பை" in lower || "ஊட்டி" in lower
     }
 
     private val hillRegex = Regex("Hill\\s*[₹Rs.\\s]*(\\d{2,5})", RegexOption.IGNORE_CASE)

@@ -212,8 +212,15 @@ export function isHillDestination(text: string): boolean {
     lower.includes('ooty') ||
     lower.includes('yercaud') ||
     lower.includes('valparai') ||
+    lower.includes('sabarimala') ||
+    lower.includes('pamba') ||
+    lower.includes('nilakkal') ||
+    lower.includes('megamalai') ||
     lower.includes('கொடை') ||
-    lower.includes('மூணா')
+    lower.includes('மூணா') ||
+    lower.includes('சபரிமலை') ||
+    lower.includes('பம்பை') ||
+    lower.includes('ஊட்டி')
   );
 }
 
