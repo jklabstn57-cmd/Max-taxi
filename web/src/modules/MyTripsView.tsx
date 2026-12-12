@@ -32,6 +32,13 @@ import {
   MyTripsRoleTab,
   selectPassengerOwnBookings
 } from '../utils/myTripsAnalytics';
+import {
+  BookingPaymentVerificationRecord,
+  getActiveOwnerPaymentConfig,
+  loadBookingPaymentVerifications,
+  OwnerPaymentMasterConfig,
+  parseAdvancePaymentInfo
+} from '../utils/ownerPaymentMaster';
 import { DriverTripsPanel, ManagementTripsPanel } from './MyTripsRolePanels';
 
 interface MyTripsViewProps {
@@ -39,6 +46,8 @@ interface MyTripsViewProps {
   vehicles?: FleetVehicle[];
   tariffs?: TariffPlan[];
   profiles?: UserProfileRecord[];
+  paymentConfig?: OwnerPaymentMasterConfig;
+  paymentVerifications?: Record<string, BookingPaymentVerificationRecord>;
   selectedDriverVehicleId?: string;
   onSelectDriverVehicle?: (vehicleId: string) => void;
   strings: AppStrings;
@@ -46,6 +55,7 @@ interface MyTripsViewProps {
   onCancelBooking: (booking: Booking) => Promise<void>;
   onStartTrip?: (booking: Booking) => Promise<void>;
   onCompleteTrip?: (booking: Booking, finalFareInr: number) => Promise<void>;
+  onVerifyBookingAdvance?: (bookingRef: string, advanceAmountInr: number, utrRef?: string) => void;
   onBookNow: () => void;
   onRebookRoute?: (pickup: string, drop: string, passengers: number) => void;
 }
@@ -55,6 +65,8 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
   vehicles = [],
   tariffs = [],
   profiles = [],
+  paymentConfig,
+  paymentVerifications,
   selectedDriverVehicleId = 'veh_tn57_01',
   onSelectDriverVehicle,
   strings,
@@ -62,10 +74,13 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
   onCancelBooking,
   onStartTrip,
   onCompleteTrip,
+  onVerifyBookingAdvance,
   onBookNow,
   onRebookRoute
 }) => {
   const isTa = strings.language === 'ta';
+  const resolvedPaymentConfig = paymentConfig ?? getActiveOwnerPaymentConfig();
+  const resolvedVerifications = paymentVerifications ?? loadBookingPaymentVerifications();
   const [roleTab, setRoleTab] = useState<MyTripsRoleTab>('PASSENGER');
   const [localDriverVehId, setLocalDriverVehId] = useState(selectedDriverVehicleId);
   const [odometerMap, setOdometerMap] = useState<Record<string, DriverOdometerMeta>>({});
@@ -174,7 +189,17 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
       {roleTab === 'PASSENGER' && (
         <div data-testid="passenger-trips-view">
           {/* Top Hero Card: Active Ride (Live Mini Map + Cab/Driver + 4-Digit OTP) OR Last Completed Trip + Re-Book */}
-          {activePassengerRide ? (
+          {activePassengerRide ? (() => {
+            const activePay = parseAdvancePaymentInfo(
+              activePassengerRide,
+              resolvedPaymentConfig,
+              resolvedVerifications
+            );
+            const activeBalance =
+              activePay.status === 'PAID'
+                ? activePay.balanceAfterRideInr
+                : effectiveFareInr(activePassengerRide);
+            return (
             <div className="mt-card mt-card-gold" data-testid="passenger-active-ride-card">
               <div className="mt-row" style={{ marginBottom: 8 }}>
                 <div>
@@ -183,6 +208,19 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
                   </div>
                   <div style={{ fontWeight: 800, fontSize: 14, color: '#ffffff' }}>
                     {activePassengerRide.pickupLocation} ➔ {activePassengerRide.dropLocation}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4, alignItems: 'center' }}>
+                    <span
+                      className={`mt-badge ${activePay.status === 'PAID' ? 'mt-badge-green' : 'mt-badge-amber'}`}
+                      data-testid="passenger-active-payment-badge"
+                    >
+                      {activePay.status === 'PAID'
+                        ? `ADVANCE PAID ✔ (${formatInr(activePay.advanceAmountInr)})`
+                        : `PAYMENT PENDING (${formatInr(activePay.advanceAmountInr)})`}
+                    </span>
+                    <span style={{ fontSize: 11, color: '#00e5ff', fontWeight: 700 }}>
+                      {isTa ? 'மீதி:' : 'Balance:'} {formatInr(activeBalance)}
+                    </span>
                   </div>
                 </div>
                 <div className="mt-ride-otp-pill" data-testid="passenger-ride-otp">
@@ -197,6 +235,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
                   vehicles={activeRideVehicle ? [activeRideVehicle] : vehicles.slice(0, 1)}
                   selectedVehicleId={activeRideVehicle?.id ?? null}
                   activeBooking={activePassengerRide}
+                  isTamil={isTa}
                   onSelectVehicle={() => {}}
                 />
               </div>
@@ -266,7 +305,8 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
                 </button>
               </div>
             </div>
-          ) : (
+            );
+          })() : (
             <div className="mt-card mt-card-gold" data-testid="passenger-last-completed-card">
               <div className="mt-row" style={{ marginBottom: 6 }}>
                 <span className="mt-section-label" style={{ marginBottom: 0 }}>
@@ -358,6 +398,15 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
             passengerScope.ownBookings.map((booking) => {
               const st = statusMeta(booking.status);
               const canCancel = booking.status === 'PENDING' || booking.status === 'ASSIGNED';
+              const payInfo = parseAdvancePaymentInfo(
+                booking,
+                resolvedPaymentConfig,
+                resolvedVerifications
+              );
+              const balanceDue =
+                payInfo.status === 'PAID'
+                  ? payInfo.balanceAfterRideInr
+                  : effectiveFareInr(booking);
               return (
                 <article
                   key={booking.id}
@@ -381,8 +430,22 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
                     </div>
                   </div>
 
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#ffffff', marginBottom: 10 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#ffffff', marginBottom: 6 }}>
                     {booking.pickupLocation} ➔ {booking.dropLocation}
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+                    <span
+                      className={`mt-badge ${payInfo.status === 'PAID' ? 'mt-badge-green' : 'mt-badge-amber'}`}
+                      data-testid={`trip-payment-badge-${booking.bookingRef}`}
+                    >
+                      {payInfo.status === 'PAID'
+                        ? `ADVANCE PAID ✔ (${formatInr(payInfo.advanceAmountInr)})`
+                        : `PAYMENT PENDING (${formatInr(payInfo.advanceAmountInr)})`}
+                    </span>
+                    <span style={{ fontSize: 11.5, color: '#a7bce2' }}>
+                      {isTa ? 'மீதி:' : 'Balance:'} <strong className="mt-cyan-text">{formatInr(balanceDue)}</strong>
+                    </span>
                   </div>
 
                   <div className="mt-chips-wrap">
@@ -442,6 +505,8 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
           vehicles={vehicles}
           bookings={bookings}
           tariffs={tariffs}
+          paymentConfig={resolvedPaymentConfig}
+          paymentVerifications={resolvedVerifications}
           selectedDriverVehicleId={effectiveDriverVehId}
           onSelectDriverVehicle={handleSelectDriverVeh}
           odometerMap={odometerMap}
@@ -450,6 +515,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
           }
           onStartTrip={onStartTrip}
           onCompleteTrip={onCompleteTrip}
+          onVerifyBookingAdvance={onVerifyBookingAdvance}
           onOpenInvoice={setInvoiceBooking}
         />
       )}
@@ -471,6 +537,9 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
       {invoiceBooking && (
         <InvoiceModal
           booking={invoiceBooking}
+          tariffs={tariffs}
+          paymentConfig={resolvedPaymentConfig}
+          paymentVerifications={resolvedVerifications}
           strings={strings}
           onClose={() => setInvoiceBooking(null)}
         />

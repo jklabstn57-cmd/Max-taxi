@@ -1,10 +1,12 @@
 package com.example.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.MaxTrackDataSource
 import com.example.data.model.Booking
+import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.BookingStatus
 import com.example.data.model.BookingValidator
 import com.example.data.model.DindigulLocations
@@ -15,6 +17,8 @@ import com.example.data.model.FleetTier
 import com.example.data.model.FleetVehicle
 import com.example.data.model.GpsFixSample
 import com.example.data.model.GpsTelemetryStore
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.TariffPlan
 import com.example.data.model.TaxiMasterTelemetry
 import com.example.data.model.TollgateAnalyzer
@@ -96,6 +100,10 @@ class MaxTrackViewModel(
 
     private val _tollgateConfig = MutableStateFlow(TollgateAnalyzer.getActiveConfig())
     val tollgateConfig: StateFlow<TollgateRemoteConfig> = _tollgateConfig.asStateFlow()
+
+    val paymentConfig: StateFlow<OwnerPaymentMasterConfig> = OwnerPaymentMasterStore.activeConfigFlow
+    val paymentVerifications: StateFlow<Map<String, BookingPaymentVerification>> =
+        OwnerPaymentMasterStore.verificationsFlow
 
     val vehicleTelemetryMap: StateFlow<Map<String, VehicleShiftTelemetry>> = GpsTelemetryStore.telemetryMap
 
@@ -559,6 +567,34 @@ class MaxTrackViewModel(
             "டோல்கேட் விதிகள் (+${sanitized.tollBufferPercent}% பஃபர்) அனைத்து பக்கங்களிலும் புதுப்பிக்கப்பட்டது!"
         } else {
             "Tollgate rules (+${sanitized.tollBufferPercent}% buffer) synced across Booking, Tour, AI & Invoices!"
+        }
+    }
+
+    fun updatePaymentConfig(context: Context?, config: OwnerPaymentMasterConfig) {
+        val saved = OwnerPaymentMasterStore.saveConfig(context, config)
+        _statusBanner.value = if (_language.value == AppLanguage.TA) {
+            "முன்பணம் (${saved.advancePercent}%) & நிறுவன QR அனைத்து பக்கங்களிலும் புதுப்பிக்கப்பட்டது!"
+        } else {
+            "Advance Rule (${saved.advancePercent}%) & Company QR synced across Booking, Tours, Live Track & Invoices!"
+        }
+    }
+
+    fun verifyBookingAdvance(
+        context: Context?,
+        bookingRef: String,
+        advanceAmountInr: Int,
+        utrRef: String = ""
+    ) {
+        OwnerPaymentMasterStore.markBookingPaymentVerified(
+            context = context,
+            bookingRef = bookingRef,
+            advanceAmountInr = advanceAmountInr,
+            utrRef = utrRef
+        )
+        _statusBanner.value = if (_language.value == AppLanguage.TA) {
+            "$bookingRef முன்பணம் (₹$advanceAmountInr) பெறப்பட்டது உறுதி செய்யப்பட்டது!"
+        } else {
+            "Advance payment ₹$advanceAmountInr marked PAID for $bookingRef."
         }
     }
 

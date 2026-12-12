@@ -44,12 +44,21 @@ import {
   VEHICLE_AVAILABILITY_DISPLAY,
   VehicleAvailability
 } from '../types/maxtrack';
+import {
+  BookingPaymentVerificationRecord,
+  getActiveOwnerPaymentConfig,
+  loadBookingPaymentVerifications,
+  OwnerPaymentMasterConfig,
+  parseAdvancePaymentInfo
+} from '../utils/ownerPaymentMaster';
 
 interface FleetDashboardViewProps {
   summary: FleetSummaryMetrics;
   vehicles: FleetVehicle[];
   bookings: Booking[];
   expansionConfig: FleetExpansionConfig;
+  paymentConfig?: OwnerPaymentMasterConfig;
+  paymentVerifications?: Record<string, BookingPaymentVerificationRecord>;
   strings: AppStrings;
   onAssignBooking: (booking: Booking, vehicle: FleetVehicle) => Promise<void>;
   onStartTrip: (booking: Booking) => Promise<void>;
@@ -65,6 +74,7 @@ interface FleetDashboardViewProps {
     independentFleetEnabled: boolean;
   }) => Promise<void>;
   onOpenTariffs: () => void;
+  onVerifyBookingAdvance?: (bookingRef: string, advanceAmountInr: number, utrRef?: string) => void;
 }
 
 type FleetTab = 'DISPATCH' | 'VEHICLES' | 'CONTROL' | 'REPORTS';
@@ -75,6 +85,8 @@ export const FleetDashboardView: React.FC<FleetDashboardViewProps> = ({
   vehicles,
   bookings,
   expansionConfig,
+  paymentConfig,
+  paymentVerifications,
   strings,
   onAssignBooking,
   onStartTrip,
@@ -85,8 +97,12 @@ export const FleetDashboardView: React.FC<FleetDashboardViewProps> = ({
   onUpdateVehicleDetails,
   onUpdateVehicleCompliance,
   onUpdateExpansion,
-  onOpenTariffs
+  onOpenTariffs,
+  onVerifyBookingAdvance
 }) => {
+  const isTa = strings.language === 'ta';
+  const resolvedPaymentConfig = paymentConfig ?? getActiveOwnerPaymentConfig();
+  const resolvedVerifications = paymentVerifications ?? loadBookingPaymentVerifications();
   const [section, setSection] = useState<FleetTab>('DISPATCH');
   const [search, setSearch] = useState('');
   const [vehFilter, setVehFilter] = useState<VehicleFilter>('ALL');
@@ -355,7 +371,17 @@ export const FleetDashboardView: React.FC<FleetDashboardViewProps> = ({
               </p>
             </div>
           ) : (
-            dispatchQueue.map((booking) => (
+            dispatchQueue.map((booking) => {
+              const payInfo = parseAdvancePaymentInfo(
+                booking,
+                resolvedPaymentConfig,
+                resolvedVerifications
+              );
+              const balanceDue =
+                payInfo.status === 'PAID'
+                  ? payInfo.balanceAfterRideInr
+                  : effectiveFareInr(booking);
+              return (
               <div key={booking.id} className="mt-card" data-testid={`dispatch-card-${booking.bookingRef}`}>
                 <div className="mt-row" style={{ marginBottom: 6 }}>
                   <div>
@@ -366,23 +392,38 @@ export const FleetDashboardView: React.FC<FleetDashboardViewProps> = ({
                       {booking.customerName} ({booking.customerMobile})
                     </div>
                   </div>
-                  <span
-                    className={`mt-badge ${
-                      booking.status === 'PENDING'
-                        ? 'mt-badge-amber'
-                        : booking.status === 'ASSIGNED'
-                          ? 'mt-badge-cyan'
-                          : 'mt-badge-red'
-                    }`}
-                  >
-                    {BOOKING_STATUS_DISPLAY[booking.status]}
-                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                    <span
+                      className={`mt-badge ${
+                        booking.status === 'PENDING'
+                          ? 'mt-badge-amber'
+                          : booking.status === 'ASSIGNED'
+                            ? 'mt-badge-cyan'
+                            : 'mt-badge-red'
+                      }`}
+                    >
+                      {BOOKING_STATUS_DISPLAY[booking.status]}
+                    </span>
+                    <span
+                      className={`mt-badge ${payInfo.status === 'PAID' ? 'mt-badge-green' : 'mt-badge-amber'}`}
+                      data-testid={`dispatch-payment-badge-${booking.bookingRef}`}
+                    >
+                      {payInfo.status === 'PAID'
+                        ? `ADVANCE PAID ✔ (${formatInr(payInfo.advanceAmountInr)})`
+                        : `PAYMENT PENDING (${formatInr(payInfo.advanceAmountInr)} நிலுவை)`}
+                    </span>
+                  </div>
                 </div>
 
                 <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 8 }}>
                   {booking.pickupLocation} → {booking.dropLocation}
                   <div className="mt-muted" style={{ fontSize: 11.5, fontWeight: 500, marginTop: 2 }}>
                     {TRIP_TYPE_META[booking.tripType].shortLabel} • {SEAT_CATEGORY_META[booking.vehicleCategory].displayName} • {booking.journeyDate} {booking.pickupTime}
+                  </div>
+                  <div style={{ fontSize: 11.5, color: '#a7bce2', marginTop: 3 }}>
+                    {isTa ? 'பயண முடிவில் மீதி:' : 'Balance Due:'}{' '}
+                    <strong className="mt-cyan-text">{formatInr(balanceDue)}</strong>
+                    {payInfo.utrRef ? ` • UTR ${payInfo.utrRef}` : ''}
                   </div>
                   {booking.assignedVehicleReg && (
                     <div style={{ color: 'var(--mt-cyan)', fontSize: 12, marginTop: 4, fontWeight: 700 }}>
@@ -392,6 +433,23 @@ export const FleetDashboardView: React.FC<FleetDashboardViewProps> = ({
                 </div>
 
                 <div className="mt-chips-wrap">
+                  {payInfo.status === 'PENDING' && (
+                    <button
+                      type="button"
+                      className="mt-btn-outline mt-btn-green"
+                      data-testid={`dispatch-verify-advance-${booking.bookingRef}`}
+                      onClick={() =>
+                        onVerifyBookingAdvance?.(
+                          booking.bookingRef,
+                          payInfo.advanceAmountInr,
+                          payInfo.utrRef
+                        )
+                      }
+                    >
+                      <span>{isTa ? 'முன்பணம் உறுதி (Verify)' : 'Verify Advance'}</span>
+                    </button>
+                  )}
+
                   {booking.status === 'PENDING' && (
                     <button
                       type="button"
@@ -462,7 +520,8 @@ export const FleetDashboardView: React.FC<FleetDashboardViewProps> = ({
                   )}
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -1467,6 +1526,8 @@ export const FleetDashboardView: React.FC<FleetDashboardViewProps> = ({
       {reportInvoiceBooking && (
         <InvoiceModal
           booking={reportInvoiceBooking}
+          paymentConfig={resolvedPaymentConfig}
+          paymentVerifications={resolvedVerifications}
           strings={strings}
           onClose={() => setReportInvoiceBooking(null)}
         />

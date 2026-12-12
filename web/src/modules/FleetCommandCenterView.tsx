@@ -37,6 +37,12 @@ import {
   TollgateRemoteConfig
 } from '../utils/tollgateAnalyzer';
 import {
+  BookingPaymentVerificationRecord,
+  getActiveOwnerPaymentConfig,
+  OwnerPaymentMasterConfig,
+  saveOwnerPaymentConfig
+} from '../utils/ownerPaymentMaster';
+import {
   buildDocumentExpiryAlerts,
   CorporateAccountRecord,
   FleetExpenseEntry,
@@ -80,9 +86,13 @@ interface FleetCommandCenterViewProps {
   taxiTelemetry: Record<string, TaxiMasterTelemetry>;
   vehicleTelemetryMap?: Record<string, VehicleShiftTelemetry>;
   tollgateConfig?: TollgateRemoteConfig;
+  paymentConfig?: OwnerPaymentMasterConfig;
+  paymentVerifications?: Record<string, BookingPaymentVerificationRecord>;
   selectedDriverVehicleId: string;
   strings: AppStrings;
   onSaveTollgateConfig?: (config: TollgateRemoteConfig) => void;
+  onSavePaymentConfig?: (config: Partial<OwnerPaymentMasterConfig>) => void;
+  onVerifyBookingAdvance?: (bookingRef: string, advanceAmountInr: number, utrRef?: string) => void;
   onStartDriverShift?: (vehicle: FleetVehicle, morningOdometerKm: number) => void;
   onEndDriverShift?: (vehicleId: string) => void;
   onRecordGpsFix?: (vehicleId: string, fix: GpsFixSample) => void;
@@ -142,9 +152,13 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
   taxiTelemetry,
   vehicleTelemetryMap = {},
   tollgateConfig,
+  paymentConfig,
+  paymentVerifications = {},
   selectedDriverVehicleId,
   strings,
   onSaveTollgateConfig,
+  onSavePaymentConfig,
+  onVerifyBookingAdvance,
   onStartDriverShift,
   onEndDriverShift,
   onRecordGpsFix,
@@ -327,6 +341,9 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
                 vehicles={vehicles}
                 bookings={bookings}
                 expansionConfig={expansionConfig}
+                paymentConfig={paymentConfig}
+                paymentVerifications={paymentVerifications}
+                onVerifyBookingAdvance={onVerifyBookingAdvance}
                 strings={strings}
                 onAssignBooking={onAssignBooking}
                 onStartTrip={onStartTrip}
@@ -345,6 +362,9 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
                 vehicles={vehicles}
                 tariffs={tariffs}
                 profiles={profiles}
+                paymentConfig={paymentConfig}
+                paymentVerifications={paymentVerifications}
+                onVerifyBookingAdvance={onVerifyBookingAdvance}
                 selectedDriverVehicleId={selectedDriverVehicleId}
                 onSelectDriverVehicle={onSelectDriverVehicle}
                 strings={strings}
@@ -366,6 +386,9 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
               bookings={bookings}
               tariffs={tariffs}
               tollgateConfig={tollgateConfig ?? getActiveTollgateConfig()}
+              paymentConfig={paymentConfig}
+              paymentVerifications={paymentVerifications}
+              onVerifyBookingAdvance={onVerifyBookingAdvance}
               telemetryMap={vehicleTelemetryMap}
               strings={strings}
               focusedBookingId={null}
@@ -401,6 +424,7 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
             tariffs={tariffs}
             expansionConfig={expansionConfig}
             tollgateConfig={tollgateConfig ?? getActiveTollgateConfig()}
+            paymentConfig={paymentConfig ?? getActiveOwnerPaymentConfig()}
             strings={strings}
             onUpdateTariff={onUpdateTariff}
             onSaveTollgateConfig={(cfg) => {
@@ -408,6 +432,13 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
                 onSaveTollgateConfig(cfg);
               } else {
                 saveTollgateConfig(cfg);
+              }
+            }}
+            onSavePaymentConfig={(cfg) => {
+              if (onSavePaymentConfig) {
+                onSavePaymentConfig(cfg);
+              } else {
+                saveOwnerPaymentConfig(cfg);
               }
             }}
             onToggleVehicleDuty={onToggleVehicleDuty}

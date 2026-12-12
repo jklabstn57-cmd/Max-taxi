@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Icon
@@ -67,12 +71,16 @@ import com.example.ui.viewmodel.FleetSummaryMetrics
 import com.example.data.model.FleetTier
 import com.example.data.model.FleetVehicle
 import com.example.data.model.GpsTelemetryEngine
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterEngine
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.TariffPlan
 import com.example.data.model.TaxiMasterTelemetry
 import com.example.data.model.TollCorridorConfig
 import com.example.data.model.TollgateAnalyzer
 import com.example.data.model.TollgateRemoteConfig
 import com.example.data.model.TourAndTariffEngine
+import com.example.ui.components.MerchantQrCardAndroid
 import com.example.data.model.TourPackageDefinition
 import com.example.data.model.VehicleAvailability
 import com.example.data.model.VehicleSeatCategory
@@ -207,6 +215,8 @@ fun FleetSlotsAndTariffPanelAndroid(
     expansionConfig: FleetExpansionConfig,
     tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
     onSaveTollgateConfig: (TollgateRemoteConfig) -> Unit = { TollgateAnalyzer.updateActiveConfig(it) },
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    onSavePaymentConfig: (OwnerPaymentMasterConfig) -> Unit = { OwnerPaymentMasterStore.updateInMemoryConfig(it) },
     onUpdateTariff: (
         tariff: TariffPlan,
         baseFareInr: Long,
@@ -221,6 +231,7 @@ fun FleetSlotsAndTariffPanelAndroid(
     onToggleVehicleDuty: (FleetVehicle, Boolean) -> Unit,
     onUpdateFleetExpansion: (Boolean, Boolean, Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     val isTa = LocalAppStrings.current.language == AppLanguage.TA
     var selectedCat by remember { mutableStateOf(VehicleSeatCategory.SEATER_4) }
     val activeTariff = remember(tariffs, selectedCat) {
@@ -242,6 +253,28 @@ fun FleetSlotsAndTariffPanelAndroid(
     var tollBufferText by remember(tollgateConfig) { mutableStateOf(tollgateConfig.tollBufferPercent.toString()) }
     var draftCorridors by remember(tollgateConfig) { mutableStateOf(tollgateConfig.corridors) }
     var tollSyncNotice by remember { mutableStateOf<String?>(null) }
+
+    // Owner Advance Payment & Company Merchant QR Setup state
+    var advPercentText by remember(paymentConfig) { mutableStateOf(paymentConfig.advancePercent.toString()) }
+    var requireAdvanceBeforeRide by remember(paymentConfig) {
+        mutableStateOf(paymentConfig.requireAdvanceBeforeRide)
+    }
+    var upiIdText by remember(paymentConfig) { mutableStateOf(paymentConfig.upiId) }
+    var merchantNameText by remember(paymentConfig) { mutableStateOf(paymentConfig.merchantName) }
+    var draftQrPath by remember(paymentConfig) { mutableStateOf(paymentConfig.qrImagePath) }
+    var paymentSyncNotice by remember { mutableStateOf<String?>(null) }
+
+    val qrPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val savedPath = OwnerPaymentMasterStore.savePickedQrImage(context, uri)
+            if (savedPath != null) {
+                draftQrPath = savedPath
+                paymentSyncNotice = null
+            }
+        }
+    }
 
     LaunchedEffect(activeTariff) {
         if (activeTariff != null) {
@@ -594,6 +627,255 @@ fun FleetSlotsAndTariffPanelAndroid(
                         "டோல்கேட் விதிகள் (+$safeBuffer% பஃபர்) என் பயணம், சுற்றுலா, AI & பில் அனைத்திலும் உடனே புதுப்பிக்கப்பட்டது!"
                     } else {
                         "Tollgate rules (+$safeBuffer% buffer) synced live across My Trip, Tour, AI Consultant & Invoices!"
+                    }
+                }
+            )
+        }
+
+        // Owner Advance Payment Rule & Company Merchant QR Code Setup
+        val draftPctSafe = (advPercentText.toIntOrNull() ?: 25).coerceIn(0, 100)
+        val draftPaymentConfig = OwnerPaymentMasterConfig(
+            advancePercent = draftPctSafe,
+            requireAdvanceBeforeRide = requireAdvanceBeforeRide,
+            upiId = upiIdText.trim().ifBlank { OwnerPaymentMasterEngine.DEFAULT_CONFIG.upiId },
+            merchantName = merchantNameText.trim().ifBlank { OwnerPaymentMasterEngine.DEFAULT_CONFIG.merchantName },
+            qrImagePath = draftQrPath
+        )
+
+        GlassCard(goldAccent = true, modifier = Modifier.testTag("owner_payment_qr_master_card")) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isTa) "முன்பண விதி & நிறுவன QR கட்டமைப்பு" else "ADVANCE PAYMENT RULE & COMPANY QR",
+                        style = MaterialTheme.typography.labelSmall.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold)
+                    )
+                    Text(
+                        text = if (isTa) {
+                            "பயணம் தொடங்கும் முன் முன்பணம் (%) மற்றும் நிறுவன QR படத்தை அமைக்கவும்."
+                        } else {
+                            "Set pre-ride advance % rule and upload official Company Merchant QR code."
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 11.sp)
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                StatusBadge(
+                    label = "$draftPctSafe% ADV",
+                    color = MaxGold,
+                    backgroundColor = MaxGold.copy(alpha = 0.16f)
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // Quick Advance % Pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(20, 25, 30, 50).forEach { pct ->
+                    val sel = advPercentText.toIntOrNull() == pct
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                advPercentText = pct.toString()
+                                paymentSyncNotice = null
+                            }
+                            .testTag("owner_adv_pill_$pct"),
+                        color = if (sel) MaxGold else MidnightNavy.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, if (sel) MaxGold else ElectricCyan.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "$pct%",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (sel) MidnightNavy else TextPureWhite,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CommandField(
+                    label = if (isTa) "முன்பணம் (%)" else "Advance %",
+                    value = advPercentText,
+                    onValueChange = {
+                        advPercentText = it.filter { ch -> ch.isDigit() }.take(3)
+                        paymentSyncNotice = null
+                    },
+                    modifier = Modifier.weight(1f),
+                    numeric = true,
+                    testTag = "owner_advance_percent_input"
+                )
+                Surface(
+                    color = MidnightNavy.copy(alpha = 0.78f),
+                    border = BorderStroke(
+                        0.9.dp,
+                        if (requireAdvanceBeforeRide) StatusGreen.copy(alpha = 0.6f) else ElectricCyan.copy(alpha = 0.35f)
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1.2f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isTa) "பயண முன் முன்பணம்" else "Pre-Ride Adv",
+                                style = MaterialTheme.typography.labelSmall.copy(color = TextPureWhite, fontWeight = FontWeight.Bold)
+                            )
+                            Text(
+                                text = if (requireAdvanceBeforeRide) (if (isTa) "அவசியம்" else "Required") else (if (isTa) "விருப்பம்" else "Optional"),
+                                style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 9.5.sp)
+                            )
+                        }
+                        Switch(
+                            checked = requireAdvanceBeforeRide,
+                            onCheckedChange = {
+                                requireAdvanceBeforeRide = it
+                                paymentSyncNotice = null
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = MidnightNavy, checkedTrackColor = StatusGreen),
+                            modifier = Modifier.testTag("owner_require_advance_toggle")
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            CommandField(
+                label = if (isTa) "அதிகாரப்பூர்வ UPI ID" else "Official Company UPI ID",
+                value = upiIdText,
+                onValueChange = {
+                    upiIdText = it
+                    paymentSyncNotice = null
+                },
+                testTag = "owner_upi_id_input"
+            )
+            Spacer(Modifier.height(8.dp))
+            CommandField(
+                label = if (isTa) "நிறுவன பெயர் (Merchant Name)" else "Merchant Display Name",
+                value = merchantNameText,
+                onValueChange = {
+                    merchantNameText = it
+                    paymentSyncNotice = null
+                },
+                testTag = "owner_merchant_name_input"
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        qrPhotoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    border = BorderStroke(1.dp, ElectricCyan),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("owner_qr_upload_btn")
+                ) {
+                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isTa) "நிறுவன QR படம் பதிவேற்று" else "Upload Company QR",
+                        color = ElectricCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                if (!draftQrPath.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            draftQrPath = null
+                            paymentSyncNotice = null
+                        },
+                        border = BorderStroke(1.dp, StatusAmber),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("owner_qr_clear_btn")
+                    ) {
+                        Text(
+                            text = if (isTa) "நீக்கு" else "Clear",
+                            color = StatusAmber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            MerchantQrCardAndroid(
+                config = draftPaymentConfig,
+                amountInr = (2000 * draftPctSafe) / 100,
+                isTa = isTa,
+                showPayButton = false
+            )
+
+            if (paymentSyncNotice != null) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    color = StatusGreenBg,
+                    border = BorderStroke(0.9.dp, StatusGreen),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("owner_payment_sync_banner")
+                ) {
+                    Text(
+                        text = paymentSyncNotice!!,
+                        style = MaterialTheme.typography.bodySmall.copy(color = TextPureWhite),
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            GoldGradientButton(
+                text = if (isTa) "முன்பணம் & QR சேமி & புதுப்பி (SAVE & SYNC)" else "SAVE & SYNC ADVANCE & QR",
+                icon = Icons.Rounded.Save,
+                testTag = "owner_payment_save_sync_btn",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val safePct = (advPercentText.toIntOrNull() ?: 25).coerceIn(0, 100)
+                    advPercentText = safePct.toString()
+                    val savedCfg = OwnerPaymentMasterConfig(
+                        advancePercent = safePct,
+                        requireAdvanceBeforeRide = requireAdvanceBeforeRide,
+                        upiId = upiIdText.trim().ifBlank { OwnerPaymentMasterEngine.DEFAULT_CONFIG.upiId },
+                        merchantName = merchantNameText.trim().ifBlank { OwnerPaymentMasterEngine.DEFAULT_CONFIG.merchantName },
+                        qrImagePath = draftQrPath
+                    )
+                    onSavePaymentConfig(savedCfg)
+                    paymentSyncNotice = if (isTa) {
+                        "முன்பணம் ($safePct%) & நிறுவன QR அனைத்து பக்கங்களிலும் புதுப்பிக்கப்பட்டது!"
+                    } else {
+                        "Advance rule ($safePct%) & Company QR synced across Booking, Tours, Live Track & Invoices!"
                     }
                 }
             )

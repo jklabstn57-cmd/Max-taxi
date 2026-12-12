@@ -70,6 +70,7 @@ export interface VehicleShiftTelemetry {
   currentLocationNameTa: string;
   lastLatitude: number;
   lastLongitude: number;
+  bearingDegrees?: number;
   lastFixTimestampMillis: number | null;
   auditStatus: ShiftAuditStatus;
   discrepancyKm: number;
@@ -82,13 +83,145 @@ export interface GpsFixSample {
   latitude: number;
   longitude: number;
   speedKmh: number;
+  bearingDegrees?: number;
   timestampMillis: number;
   locationNameEn?: string;
   locationNameTa?: string;
 }
 
+export interface DemoRideWaypoint {
+  latitude: number;
+  longitude: number;
+  speedKmh: number;
+  locationNameEn: string;
+  locationNameTa: string;
+  routeName: string;
+}
+
+export const DINDIGUL_DEMO_RIDE_WAYPOINTS: DemoRideWaypoint[] = [
+  {
+    latitude: 10.3673,
+    longitude: 77.9803,
+    speedKmh: 28,
+    locationNameEn: 'Dindigul Bus Stand',
+    locationNameTa: 'திண்டுக்கல் பஸ் ஸ்டாண்ட்',
+    routeName: 'NH-44 Town Center'
+  },
+  {
+    latitude: 10.3649,
+    longitude: 77.9752,
+    speedKmh: 38,
+    locationNameEn: 'Round Road Junction',
+    locationNameTa: 'ரவுண்ட் ரோடு சந்திப்பு',
+    routeName: 'Palani Main Road'
+  },
+  {
+    latitude: 10.3624,
+    longitude: 77.9695,
+    speedKmh: 44,
+    locationNameEn: 'Malaikottai Rock Fort',
+    locationNameTa: 'திண்டுக்கல் மலைக்கோட்டை',
+    routeName: 'Fort Main Road'
+  },
+  {
+    latitude: 10.3768,
+    longitude: 77.9460,
+    speedKmh: 52,
+    locationNameEn: 'Collectorate Bypass',
+    locationNameTa: 'ஆட்சியர் அலுவலகம் பைபாஸ்',
+    routeName: 'NH-83 Palani Highway'
+  },
+  {
+    latitude: 10.3985,
+    longitude: 77.9120,
+    speedKmh: 58,
+    locationNameEn: 'Reddiyarchatram',
+    locationNameTa: 'ரெட்டியார்சத்திரம்',
+    routeName: 'NH-83 Palani Highway'
+  },
+  {
+    latitude: 10.4265,
+    longitude: 77.8740,
+    speedKmh: 62,
+    locationNameEn: 'Kamatchipuram',
+    locationNameTa: 'காமாட்சிபுரம்',
+    routeName: 'NH-83 Palani Highway'
+  },
+  {
+    latitude: 10.4590,
+    longitude: 77.8120,
+    speedKmh: 60,
+    locationNameEn: 'Chatrappatti',
+    locationNameTa: 'சத்திரப்பட்டி',
+    routeName: 'NH-83 Palani Highway'
+  },
+  {
+    latitude: 10.4833,
+    longitude: 77.7500,
+    speedKmh: 2,
+    locationNameEn: 'Oddanchatram Toll Halt',
+    locationNameTa: 'ஒட்டன்சத்திரம் நிறுத்தம்',
+    routeName: 'NH-83 Palani Highway'
+  },
+  {
+    latitude: 10.4782,
+    longitude: 77.6940,
+    speedKmh: 54,
+    locationNameEn: 'Thoppampatti',
+    locationNameTa: 'தொப்பம்பட்டி',
+    routeName: 'NH-83 Palani Road'
+  },
+  {
+    latitude: 10.4640,
+    longitude: 77.6120,
+    speedKmh: 58,
+    locationNameEn: 'Neikarapatti',
+    locationNameTa: 'நெய்க்காரப்பட்டி',
+    routeName: 'NH-83 Palani Road'
+  },
+  {
+    latitude: 10.4535,
+    longitude: 77.5520,
+    speedKmh: 46,
+    locationNameEn: 'Palani Bypass',
+    locationNameTa: 'பழனி பைபாஸ்',
+    routeName: 'NH-83 Palani Road'
+  },
+  {
+    latitude: 10.4500,
+    longitude: 77.5161,
+    speedKmh: 30,
+    locationNameEn: 'Palani Murugan Temple',
+    locationNameTa: 'பழனி முருகன் கோவில்',
+    routeName: 'Palani Giri Veethi'
+  }
+];
+
 export function round1(val: number): number {
   return Math.round(val * 10) / 10;
+}
+
+export function computeBearingDegrees(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+  fallbackBearing = 0
+): number {
+  if (Math.abs(lat2 - lat1) < 1e-6 && Math.abs(lng2 - lng1) < 1e-6) {
+    return fallbackBearing;
+  }
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
+  const phi1 = toRad(lat1);
+  const phi2 = toRad(lat2);
+  const dLambda = toRad(lng2 - lng1);
+  const y = Math.sin(dLambda) * Math.cos(phi2);
+  const x =
+    Math.cos(phi1) * Math.sin(phi2) -
+    Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+  const theta = Math.atan2(y, x);
+  return round1(((toDeg(theta) % 360) + 360) % 360);
 }
 
 export function haversineDistanceKm(
@@ -286,6 +419,7 @@ export function buildInitialVehicleTelemetryMap(
       currentLocationNameTa: locTa,
       lastLatitude: v.latitude,
       lastLongitude: v.longitude,
+      bearingDegrees: isMoving ? (idx * 37) % 360 : 0,
       lastFixTimestampMillis: v.gpsActive || isMoving ? nowMillis : null,
       auditStatus: 'PENDING',
       discrepancyKm: 0,
@@ -362,6 +496,7 @@ export function startDriverShiftRecord(
     currentLocationNameTa: lm.nameTa,
     lastLatitude: vehicle.latitude,
     lastLongitude: vehicle.longitude,
+    bearingDegrees: existing?.bearingDegrees ?? 0,
     lastFixTimestampMillis: nowMillis,
     auditStatus: 'PENDING',
     discrepancyKm: 0,
@@ -503,6 +638,19 @@ export function applyGpsFixToTelemetry(
     record.manualClosingOdometerKm
   );
 
+  const nextBearingDegrees =
+    fix.bearingDegrees != null && Number.isFinite(fix.bearingDegrees)
+      ? Math.round(((fix.bearingDegrees % 360) + 360) % 360)
+      : prevTs != null && rawDeltaKm >= 0.005
+        ? computeBearingDegrees(
+            record.lastLatitude,
+            record.lastLongitude,
+            fix.latitude,
+            fix.longitude,
+            record.bearingDegrees ?? 0
+          )
+        : record.bearingDegrees ?? 0;
+
   return {
     ...record,
     shiftActive: true,
@@ -518,6 +666,7 @@ export function applyGpsFixToTelemetry(
     currentLocationNameTa: locTa,
     lastLatitude: fix.latitude,
     lastLongitude: fix.longitude,
+    bearingDegrees: nextBearingDegrees,
     lastFixTimestampMillis: fix.timestampMillis,
     discrepancyKm: disc.discrepancyKm,
     auditStatus: disc.exceedsTolerance ? 'DISCREPANCY_FLAGGED' : record.auditStatus,
@@ -636,6 +785,7 @@ export function resetDailyShiftRecord(
     currentLocationNameTa: lm.nameTa,
     lastLatitude: vehicle.latitude,
     lastLongitude: vehicle.longitude,
+    bearingDegrees: 0,
     lastFixTimestampMillis: null,
     auditStatus: 'PENDING',
     discrepancyKm: 0,

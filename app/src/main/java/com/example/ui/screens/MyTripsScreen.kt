@@ -69,11 +69,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Booking
+import com.example.data.model.BookingAdvanceStatus
+import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.BookingStatus
 import com.example.data.model.DriverOdometerMeta
 import com.example.data.model.FleetVehicle
 import com.example.data.model.MyTripsAnalytics
 import com.example.data.model.MyTripsRoleTab
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterEngine
+import com.example.data.model.OwnerPaymentMasterStore
+import com.example.data.model.ParsedAdvancePayment
 import com.example.data.model.TariffPlan
 import com.example.data.model.UserProfileRecord
 import com.example.ui.components.GlassCard
@@ -106,6 +112,9 @@ fun MyTripsScreen(
     vehicles: List<FleetVehicle> = emptyList(),
     tariffs: List<TariffPlan> = emptyList(),
     profiles: List<UserProfileRecord> = emptyList(),
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap(),
+    onVerifyBookingAdvance: (String, Int, String) -> Unit = { _, _, _ -> },
     selectedDriverVehicleId: String = "veh_tn57_01",
     onSelectDriverVehicle: (String) -> Unit = {},
     onCancelBooking: (Booking) -> Unit,
@@ -181,6 +190,8 @@ fun MyTripsScreen(
                                     booking = activePassengerRide,
                                     assignedVehicle = activeRideVehicle,
                                     fallbackVehicles = vehicles,
+                                    paymentConfig = paymentConfig,
+                                    paymentVerifications = paymentVerifications,
                                     isTa = isTa,
                                     onCallDriver = { mobile -> dialPhoneNumber(context, mobile) },
                                     onLiveTrack = { onTrackTrip(activePassengerRide) },
@@ -269,6 +280,8 @@ fun MyTripsScreen(
                             ) { booking ->
                                 PassengerHistoryTripCard(
                                     booking = booking,
+                                    paymentConfig = paymentConfig,
+                                    paymentVerifications = paymentVerifications,
                                     isTa = isTa,
                                     onViewInvoice = { invoiceBooking = booking },
                                     onWhatsAppReceipt = { whatsAppBooking = booking },
@@ -287,6 +300,9 @@ fun MyTripsScreen(
                                 vehicles = vehicles,
                                 bookings = bookings,
                                 tariffs = tariffs,
+                                paymentConfig = paymentConfig,
+                                paymentVerifications = paymentVerifications,
+                                onVerifyBookingAdvance = onVerifyBookingAdvance,
                                 selectedDriverVehicleId = selectedDriverVehicleId,
                                 onSelectDriverVehicle = onSelectDriverVehicle,
                                 odometerMap = odometerMap,
@@ -322,6 +338,9 @@ fun MyTripsScreen(
     if (invoiceBooking != null) {
         PrintableInvoiceDialog(
             booking = invoiceBooking!!,
+            tariffs = tariffs,
+            paymentConfig = paymentConfig,
+            paymentVerifications = paymentVerifications,
             onDismiss = { invoiceBooking = null }
         )
     }
@@ -440,6 +459,8 @@ private fun PassengerActiveRideCard(
     booking: Booking,
     assignedVehicle: FleetVehicle?,
     fallbackVehicles: List<FleetVehicle>,
+    paymentConfig: OwnerPaymentMasterConfig,
+    paymentVerifications: Map<String, BookingPaymentVerification>,
     isTa: Boolean,
     onCallDriver: (String) -> Unit,
     onLiveTrack: () -> Unit,
@@ -452,6 +473,15 @@ private fun PassengerActiveRideCard(
     val mapVehicles = remember(assignedVehicle, fallbackVehicles) {
         if (assignedVehicle != null) listOf(assignedVehicle) else fallbackVehicles.take(1)
     }
+    val payInfo = remember(booking, paymentConfig, paymentVerifications) {
+        OwnerPaymentMasterEngine.parseAdvancePaymentInfo(
+            booking = booking,
+            config = paymentConfig,
+            verifications = paymentVerifications
+        )
+    }
+    val isPaid = payInfo.status == BookingAdvanceStatus.PAID
+    val balanceDue = if (isPaid) payInfo.balanceAfterRideInr else booking.effectiveFareInr().toInt()
 
     GlassCard(
         goldAccent = true,
@@ -478,6 +508,22 @@ private fun PassengerActiveRideCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusBadge(
+                        label = if (isPaid) "ADVANCE PAID ✔ (₹${payInfo.advanceAmountInr})" else "PAYMENT PENDING",
+                        color = if (isPaid) StatusGreen else StatusAmber,
+                        backgroundColor = if (isPaid) StatusGreenBg else StatusAmberBg,
+                        modifier = Modifier.testTag("passenger_active_payment_badge")
+                    )
+                    Text(
+                        text = "${if (isTa) "மீதி:" else "Bal:"} ₹$balanceDue",
+                        style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
             // 4-Digit Ride Start OTP Pill
@@ -724,6 +770,8 @@ private fun PassengerLastCompletedCard(
 @Composable
 private fun PassengerHistoryTripCard(
     booking: Booking,
+    paymentConfig: OwnerPaymentMasterConfig,
+    paymentVerifications: Map<String, BookingPaymentVerification>,
     isTa: Boolean,
     onViewInvoice: () -> Unit,
     onWhatsAppReceipt: () -> Unit,
@@ -738,6 +786,15 @@ private fun PassengerHistoryTripCard(
         BookingStatus.COMPLETED -> Triple(strings.statusCompleted, StatusGreen, StatusGreenBg)
         BookingStatus.CANCELLED -> Triple(strings.statusCancelled, TextSilverBlue, MidnightNavy.copy(alpha = 0.7f))
     }
+    val payInfo = remember(booking, paymentConfig, paymentVerifications) {
+        OwnerPaymentMasterEngine.parseAdvancePaymentInfo(
+            booking = booking,
+            config = paymentConfig,
+            verifications = paymentVerifications
+        )
+    }
+    val isPaid = payInfo.status == BookingAdvanceStatus.PAID
+    val balanceDue = if (isPaid) payInfo.balanceAfterRideInr else booking.effectiveFareInr().toInt()
 
     GlassCard(
         modifier = Modifier
@@ -786,6 +843,24 @@ private fun PassengerHistoryTripCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatusBadge(
+                label = if (isPaid) "ADVANCE PAID ✔ (₹${payInfo.advanceAmountInr})" else "PAYMENT PENDING (₹${payInfo.advanceAmountInr})",
+                color = if (isPaid) StatusGreen else StatusAmber,
+                backgroundColor = if (isPaid) StatusGreenBg else StatusAmberBg,
+                modifier = Modifier.testTag("trip_payment_badge_${booking.bookingRef}")
+            )
+            Text(
+                text = "${if (isTa) "மீதி:" else "Balance:"} ₹$balanceDue",
+                style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan, fontSize = 11.sp)
+            )
+        }
 
         Spacer(Modifier.height(10.dp))
 
@@ -857,12 +932,26 @@ fun PrintableInvoiceDialog(
     booking: Booking,
     onDismiss: () -> Unit,
     tariffs: List<TariffPlan> = emptyList(),
-    tollgateConfig: com.example.data.model.TollgateRemoteConfig = com.example.data.model.TollgateAnalyzer.getActiveConfig()
+    tollgateConfig: com.example.data.model.TollgateRemoteConfig = com.example.data.model.TollgateAnalyzer.getActiveConfig(),
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap()
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
     val isTa = strings.language == com.example.ui.i18n.AppLanguage.TA
     val totalFare = booking.effectiveFareInr()
+    val payInfo = remember(booking, paymentConfig, paymentVerifications) {
+        OwnerPaymentMasterEngine.parseAdvancePaymentInfo(
+            booking = booking,
+            config = paymentConfig,
+            verifications = paymentVerifications
+        )
+    }
+    val balanceDue = if (payInfo.status == BookingAdvanceStatus.PAID) {
+        payInfo.balanceAfterRideInr
+    } else {
+        totalFare.toInt()
+    }
     val matchedTariff = tariffs.firstOrNull { it.resolvedCategory() == booking.resolvedVehicleCategory() }
     val appliedPerKm = if (booking.resolvedTripType() == com.example.data.model.TripType.LOCAL) {
         matchedTariff?.perKmRateInr ?: 16L
@@ -951,6 +1040,19 @@ fun PrintableInvoiceDialog(
                         }
                         HorizontalDivider(color = MaxGold.copy(alpha = 0.45f), modifier = Modifier.padding(vertical = 4.dp))
                         InvoiceRow("TOTAL PAYABLE", "₹$totalFare", highlight = true)
+                        InvoiceRow(
+                            label = if (payInfo.status == BookingAdvanceStatus.PAID) {
+                                "Advance Paid ✔${if (payInfo.utrRef.isNotBlank()) " (${payInfo.utrRef})" else ""}"
+                            } else {
+                                "Advance (PAYMENT PENDING)"
+                            },
+                            value = if (payInfo.status == BookingAdvanceStatus.PAID) {
+                                "-₹${payInfo.advanceAmountInr}"
+                            } else {
+                                "₹${payInfo.advanceAmountInr}"
+                            }
+                        )
+                        InvoiceRow("Balance Due After Ride", "₹$balanceDue", highlight = true)
                     }
                 }
                 Text(
@@ -962,14 +1064,14 @@ fun PrintableInvoiceDialog(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(
-                    onClick = { shareInvoiceText(context, booking, totalFare, tollLabel, tollPortion) }
+                    onClick = { shareInvoiceText(context, booking, totalFare, tollLabel, tollPortion, payInfo, balanceDue) }
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(strings.shareCta, color = ElectricCyan)
                 }
                 TextButton(
-                    onClick = { printTripInvoice(context, booking, basePortion, servicePortion, tollLabel, tollPortion, totalFare) },
+                    onClick = { printTripInvoice(context, booking, basePortion, servicePortion, tollLabel, tollPortion, totalFare, payInfo, balanceDue) },
                     modifier = Modifier.testTag("print_invoice_confirm_button")
                 ) {
                     Icon(Icons.Rounded.Print, contentDescription = null, tint = MaxGold, modifier = Modifier.size(16.dp))
@@ -1016,8 +1118,15 @@ private fun shareInvoiceText(
     booking: Booking,
     totalFare: Long,
     tollLabel: String,
-    tollPortion: Long
+    tollPortion: Long,
+    payInfo: ParsedAdvancePayment,
+    balanceDue: Int
 ) {
+    val advText = if (payInfo.status == BookingAdvanceStatus.PAID) {
+        "ADVANCE PAID ✔ ₹${payInfo.advanceAmountInr}${if (payInfo.utrRef.isNotBlank()) " (UTR ${payInfo.utrRef})" else ""}"
+    } else {
+        "PAYMENT PENDING (Advance ₹${payInfo.advanceAmountInr})"
+    }
     val text = buildString {
         appendLine("MAX TRACK CALL TAXI & CAB SERVICE — TRIP INVOICE")
         appendLine("Ref: ${booking.bookingRef} (${booking.resolvedStatus().displayName})")
@@ -1029,6 +1138,8 @@ private fun shareInvoiceText(
         }
         appendLine("$tollLabel: ₹$tollPortion")
         appendLine("Total Fare: ₹$totalFare")
+        appendLine("Advance: $advText")
+        appendLine("Balance Due: ₹$balanceDue")
         append("24x7 Helpline: 0451-2 888 777 | Dindigul")
     }
     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -1046,7 +1157,9 @@ private fun printTripInvoice(
     servicePortion: Long,
     tollLabel: String,
     tollPortion: Long,
-    totalFare: Long
+    totalFare: Long,
+    payInfo: ParsedAdvancePayment,
+    balanceDue: Int
 ) {
     val safeCustomer = escapeHtml(booking.customerName)
     val safePickup = escapeHtml(booking.pickupLocation)
@@ -1054,6 +1167,11 @@ private fun printTripInvoice(
     val safeVehicle = escapeHtml(booking.assignedVehicleReg.ifBlank { "Pending Assignment" })
     val safeDriver = escapeHtml(booking.assignedDriverName.ifBlank { "Dispatch Queue" })
     val safeTollLabel = escapeHtml(tollLabel)
+    val advRowText = if (payInfo.status == BookingAdvanceStatus.PAID) {
+        "ADVANCE PAID ✔${if (payInfo.utrRef.isNotBlank()) " (UTR ${escapeHtml(payInfo.utrRef)})" else ""}"
+    } else {
+        "PAYMENT PENDING"
+    }
 
     val html = """
         <!DOCTYPE html>
@@ -1087,6 +1205,8 @@ private fun printTripInvoice(
             <tr><td>Allowance / Convenience</td><td>&#8377;$servicePortion</td></tr>
             <tr><td>$safeTollLabel</td><td>&#8377;$tollPortion</td></tr>
             <tr class="total"><td>TOTAL AMOUNT</td><td>&#8377;$totalFare</td></tr>
+            <tr><td>Advance ($advRowText)</td><td>&#8377;${payInfo.advanceAmountInr}</td></tr>
+            <tr class="total"><td>BALANCE DUE</td><td>&#8377;$balanceDue</td></tr>
           </table>
           <div class="footer">
             Thank you for riding with MAX TRACK Dindigul.<br/>

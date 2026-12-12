@@ -1,14 +1,23 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair } from 'lucide-react';
+import { Crosshair, Layers } from 'lucide-react';
 import { Booking, DINDIGUL_CENTER, DINDIGUL_PRESETS, FleetVehicle } from '../types/maxtrack';
+
+export type OsmMapLayerMode = 'STREET' | 'SATELLITE';
+
+export const OSM_STREET_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const ESRI_SATELLITE_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
 export interface OsmLiveMapProps {
   vehicles: FleetVehicle[];
   selectedVehicleId?: string | null;
   activeBooking?: Booking | null;
   liveUserGps?: { latitude: number; longitude: number; speedKmh: number } | null;
+  bearingByVehicleId?: Record<string, number>;
+  trailPoints?: [number, number][];
+  isTamil?: boolean;
   onSelectVehicle: (vehicleId: string) => void;
 }
 
@@ -18,17 +27,53 @@ export function resolveDindigulCoords(locationName: string): [number, number] {
     (p) => lower.includes(p.name.toLowerCase()) || p.name.toLowerCase().includes(lower.trim())
   );
   if (preset) return [preset.latitude, preset.longitude];
-  if (lower.includes('palani') || lower.includes('பழனி')) return [10.4494, 77.5209];
+  if (lower.includes('palani') || lower.includes('பழனி')) return [10.45, 77.5161];
   if (lower.includes('kodai') || lower.includes('கொடைக்கானல்')) return [10.2381, 77.4892];
   if (lower.includes('madurai') || lower.includes('மதுரை')) return [9.8345, 78.0934];
   if (lower.includes('trichy') || lower.includes('திருச்சி')) return [10.7654, 78.7097];
-  if (lower.includes('oddanchatram') || lower.includes('ஒட்டன்சத்திரம்')) return [10.4839, 77.7524];
+  if (lower.includes('oddanchatram') || lower.includes('ஒட்டன்சத்திரம்')) return [10.4833, 77.75];
   if (lower.includes('batlagundu') || lower.includes('வத்தலகுண்டு')) return [10.1636, 77.7595];
   if (lower.includes('gandhigram') || lower.includes('காந்திகிராமம்')) return [10.2785, 77.9345];
   if (lower.includes('psna')) return [10.422, 77.902];
   if (lower.includes('railway') || lower.includes('junction')) return [10.3549, 77.9835];
-  if (lower.includes('rockfort') || lower.includes('மலைக்கோட்டை')) return [10.3608, 77.9616];
+  if (lower.includes('rockfort') || lower.includes('மலைக்கோட்டை')) return [10.3624, 77.9695];
   return [DINDIGUL_CENTER.lat, DINDIGUL_CENTER.lng];
+}
+
+function buildBaseTileLayer(mode: OsmMapLayerMode): L.TileLayer {
+  if (mode === 'SATELLITE') {
+    return L.tileLayer(ESRI_SATELLITE_TILE_URL, {
+      attribution: 'Tiles &copy; Esri World Imagery',
+      maxZoom: 19
+    });
+  }
+  return L.tileLayer(OSM_STREET_TILE_URL, {
+    attribution: '&copy; OpenStreetMap contributors',
+    maxZoom: 19,
+    className: 'mt-osm-street-tiles'
+  });
+}
+
+function drawGlowingRoutePolyline(group: L.LayerGroup, points: L.LatLngExpression[]): void {
+  if (points.length < 2) return;
+  // Outer electric cyan glow halo
+  L.polyline(points, {
+    color: '#00E5FF',
+    weight: 9,
+    opacity: 0.36,
+    lineCap: 'round',
+    lineJoin: 'round'
+  }).addTo(group);
+
+  // Inner bright MAX gold route line
+  L.polyline(points, {
+    color: '#FFC107',
+    weight: 4,
+    opacity: 0.96,
+    dashArray: '10 6',
+    lineCap: 'round',
+    lineJoin: 'round'
+  }).addTo(group);
 }
 
 export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
@@ -36,15 +81,21 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
   selectedVehicleId,
   activeBooking,
   liveUserGps,
+  bearingByVehicleId = {},
+  trailPoints = [],
+  isTamil = true,
   onSelectVehicle
 }) => {
+  const [layerMode, setLayerMode] = useState<OsmMapLayerMode>('STREET');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const vehicleMarkersRef = useRef<Map<string, L.Marker>>(new Map());
   const onSelectRef = useRef(onSelectVehicle);
   onSelectRef.current = onSelectVehicle;
 
-  // Initialize Leaflet dark CartoDB OpenStreetMap layer centered on Dindigul
+  // Initialize Leaflet keyless OpenStreetMap layer centered on Dindigul
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -57,14 +108,10 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
         attributionControl: true
       });
 
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 19
-      }).addTo(map);
-
+      const baseTile = buildBaseTileLayer('STREET').addTo(map);
       const group = L.layerGroup().addTo(map);
       mapRef.current = map;
+      tileLayerRef.current = baseTile;
       layerGroupRef.current = group;
 
       window.setTimeout(() => {
@@ -79,6 +126,7 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
     }
 
     return () => {
+      vehicleMarkersRef.current.clear();
       if (mapRef.current) {
         try {
           mapRef.current.remove();
@@ -86,12 +134,28 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
           // Ignore cleanup errors in headless test runners
         }
         mapRef.current = null;
+        tileLayerRef.current = null;
         layerGroupRef.current = null;
       }
     };
   }, []);
 
-  // Update markers, active trip polyline, and live user GPS dot whenever Firestore data updates
+  // Swap keyless Street <-> Esri World Imagery Satellite tiles cleanly on toggle
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    try {
+      if (tileLayerRef.current) {
+        map.removeLayer(tileLayerRef.current);
+      }
+      tileLayerRef.current = buildBaseTileLayer(layerMode).addTo(map);
+      tileLayerRef.current.bringToBack();
+    } catch {
+      // Safe fallback in headless environments
+    }
+  }, [layerMode]);
+
+  // Update markers, glowing cyan-gold route polyline, rotating cab navigation arrow, and live GPS dot
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
@@ -102,7 +166,12 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
 
       const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId);
 
-      // 1. Active trip polyline (Pickup -> Vehicle -> Drop)
+      // 1. Live GPS breadcrumb trail (when driving / simulating)
+      if (trailPoints.length >= 2) {
+        drawGlowingRoutePolyline(group, trailPoints);
+      }
+
+      // 2. Active trip polyline (Pickup -> Live Vehicle -> Drop)
       if (activeBooking) {
         const pickupLatLng = resolveDindigulCoords(activeBooking.pickupLocation);
         const dropLatLng = resolveDindigulCoords(activeBooking.dropLocation);
@@ -112,12 +181,7 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
         }
         routeLatLngs.push(dropLatLng);
 
-        L.polyline(routeLatLngs, {
-          color: '#FFC107',
-          weight: 4,
-          opacity: 0.9,
-          dashArray: '8 6'
-        }).addTo(group);
+        drawGlowingRoutePolyline(group, routeLatLngs);
 
         const makePin = (letter: string, bg: string) =>
           L.divIcon({
@@ -136,7 +200,7 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
           .addTo(group);
       }
 
-      // 2. Live User / Driver Browser GPS Dot
+      // 3. Live User / Driver Browser GPS Dot
       if (liveUserGps) {
         const gpsIcon = L.divIcon({
           className: 'mt-osm-pin-wrap',
@@ -149,7 +213,15 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
           .addTo(group);
       }
 
-      // 3. Glowing TN57 Vehicle Markers
+      // 4. Rapido-style rotating directional TN57 cab navigation markers (update in-place for smooth CSS glide)
+      const activeIds = new Set(vehicles.map((v) => v.id));
+      vehicleMarkersRef.current.forEach((marker, id) => {
+        if (!activeIds.has(id)) {
+          map.removeLayer(marker);
+          vehicleMarkersRef.current.delete(id);
+        }
+      });
+
       vehicles.forEach((v) => {
         const isSel = v.id === selectedVehicleId;
         const isTrip = v.availabilityStatus === 'ON_TRIP';
@@ -161,29 +233,55 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
               ? '#FF5252'
               : '#00E676';
         const suffix = v.regNumber.slice(-4).trim();
+        const bearing = Math.round(bearingByVehicleId[v.id] ?? 0);
 
         const cabIcon = L.divIcon({
           className: 'mt-osm-pin-wrap',
-          html: `<div class="mt-osm-cab-marker ${isSel ? 'selected' : ''}" style="--cab-accent:${accent}">
-            <span class="mt-osm-cab-dot" style="background:${accent}"></span>
-            <span class="mt-osm-cab-reg">${suffix}</span>
+          html: `<div class="mt-osm-cab-nav" style="--cab-accent:${accent}" data-bearing="${bearing}">
+            <div class="mt-osm-cab-arrow" style="transform: rotate(${bearing}deg)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="${accent}" aria-hidden="true">
+                <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/>
+              </svg>
+            </div>
+            <div class="mt-osm-cab-marker ${isSel ? 'selected' : ''}">
+              <span class="mt-osm-cab-dot" style="background:${accent}"></span>
+              <span class="mt-osm-cab-reg">${suffix}</span>
+            </div>
           </div>`,
-          iconSize: [isSel ? 64 : 54, isSel ? 28 : 24],
-          iconAnchor: [isSel ? 32 : 27, isSel ? 14 : 12]
+          iconSize: [isSel ? 64 : 56, 44],
+          iconAnchor: [isSel ? 32 : 28, 16]
         });
 
-        const marker = L.marker([v.latitude, v.longitude], { icon: cabIcon });
-        marker.on('click', () => onSelectRef.current(v.id));
-        marker.bindTooltip(`${v.regNumber} • ${v.driverName} (${v.currentLocationName})`, {
-          direction: 'top',
-          offset: [0, -10]
-        });
-        marker.addTo(group);
+        const existingMarker = vehicleMarkersRef.current.get(v.id);
+        const tooltipText = `${v.regNumber} • ${v.driverName} (${v.currentLocationName} • ${v.speedKmh} km/h)`;
+        if (existingMarker) {
+          existingMarker.setLatLng([v.latitude, v.longitude]);
+          existingMarker.setIcon(cabIcon);
+          existingMarker.setTooltipContent(tooltipText);
+          existingMarker.setZIndexOffset(isSel ? 1000 : v.gpsActive ? 500 : 100);
+        } else {
+          const marker = L.marker([v.latitude, v.longitude], {
+            icon: cabIcon,
+            zIndexOffset: isSel ? 1000 : v.gpsActive ? 500 : 100
+          });
+          marker.on('click', () => onSelectRef.current(v.id));
+          marker.bindTooltip(tooltipText, {
+            direction: 'top',
+            offset: [0, -14]
+          });
+          marker.addTo(map);
+          vehicleMarkersRef.current.set(v.id, marker);
+        }
       });
+
+      // Gently pan map along with selected vehicle when GPS streaming / demo ride is active
+      if (selectedVehicle && (selectedVehicle.gpsActive || trailPoints.length > 0)) {
+        map.panTo([selectedVehicle.latitude, selectedVehicle.longitude], { animate: true });
+      }
     } catch {
       // Safe fallback in headless jsdom tests
     }
-  }, [vehicles, selectedVehicleId, activeBooking, liveUserGps]);
+  }, [vehicles, selectedVehicleId, activeBooking, liveUserGps, bearingByVehicleId, trailPoints]);
 
   const handleRecenter = () => {
     const map = mapRef.current;
@@ -201,7 +299,7 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
   };
 
   return (
-    <div style={{ position: 'relative' }} data-testid="osm-live-map">
+    <div style={{ position: 'relative' }} data-testid="osm-live-map" data-map-layer={layerMode}>
       <div
         style={{
           position: 'absolute',
@@ -219,7 +317,7 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
           pointerEvents: 'none'
         }}
       >
-        DINDIGUL OSM • 10.3673°N 77.9803°E
+        DINDIGUL {layerMode === 'SATELLITE' ? 'SATELLITE' : 'OSM STREET'} • 10.3673°N 77.9803°E
       </div>
 
       <button
@@ -252,6 +350,32 @@ export const OsmLiveMap: React.FC<OsmLiveMapProps> = ({
         aria-label="Dindigul Fleet Live OpenStreetMap"
         className="mt-osm-container"
       />
+
+      {/* Keyless Street vs Satellite Toggle Pill */}
+      <div
+        className="mt-osm-layer-toggle"
+        role="group"
+        aria-label={isTamil ? 'வரைபட வகை தேர்வு' : 'Map Layer Toggle'}
+        data-testid="osm-layer-toggle"
+      >
+        <Layers size={12} color="#00E5FF" style={{ marginLeft: 4, marginRight: 2 }} />
+        <button
+          type="button"
+          className={`mt-osm-layer-btn ${layerMode === 'STREET' ? 'active' : ''}`}
+          data-testid="osm-layer-street-btn"
+          onClick={() => setLayerMode('STREET')}
+        >
+          {isTamil ? 'ரோடு வியூ (Street)' : 'Street View'}
+        </button>
+        <button
+          type="button"
+          className={`mt-osm-layer-btn ${layerMode === 'SATELLITE' ? 'active' : ''}`}
+          data-testid="osm-layer-satellite-btn"
+          onClick={() => setLayerMode('SATELLITE')}
+        >
+          {isTamil ? 'சாட்டிலைட் (Satellite)' : 'Satellite'}
+        </button>
+      </div>
 
       <div
         style={{

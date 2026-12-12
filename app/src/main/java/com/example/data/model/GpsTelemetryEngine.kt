@@ -76,6 +76,7 @@ data class VehicleShiftTelemetry(
     val currentLocationNameTa: String = "திண்டுக்கல் பஸ் ஸ்டாண்ட்",
     val lastLatitude: Double = 10.3673,
     val lastLongitude: Double = 77.9803,
+    val bearingDegrees: Float = 0f,
     val lastFixTimestampMillis: Long? = null,
     val auditStatus: ShiftAuditStatus = ShiftAuditStatus.PENDING,
     val discrepancyKm: Double = 0.0,
@@ -89,8 +90,18 @@ data class GpsFixSample(
     val longitude: Double,
     val speedKmh: Double,
     val timestampMillis: Long,
+    val bearingDegrees: Float? = null,
     val locationNameEn: String? = null,
     val locationNameTa: String? = null
+)
+
+data class DemoRideWaypoint(
+    val latitude: Double,
+    val longitude: Double,
+    val speedKmh: Long,
+    val locationNameEn: String,
+    val locationNameTa: String,
+    val routeName: String
 )
 
 data class DiscrepancyResult(
@@ -121,7 +132,41 @@ object GpsTelemetryEngine {
         TelemetryLandmark("Trichy Bypass NH-38", "திருச்சி பைபாஸ் NH-38", "NH-38 Trichy Highway", 10.7905, 78.7047)
     )
 
+    val dindigulDemoRideWaypoints: List<DemoRideWaypoint> = listOf(
+        DemoRideWaypoint(10.3673, 77.9803, 28L, "Dindigul Bus Stand", "திண்டுக்கல் பஸ் ஸ்டாண்ட்", "NH-44 Town Center"),
+        DemoRideWaypoint(10.3649, 77.9752, 38L, "Round Road Junction", "ரவுண்ட் ரோடு சந்திப்பு", "Palani Main Road"),
+        DemoRideWaypoint(10.3624, 77.9695, 44L, "Malaikottai Rock Fort", "திண்டுக்கல் மலைக்கோட்டை", "Fort Main Road"),
+        DemoRideWaypoint(10.3768, 77.9460, 52L, "Collectorate Bypass", "ஆட்சியர் அலுவலகம் பைபாஸ்", "NH-83 Palani Highway"),
+        DemoRideWaypoint(10.3985, 77.9120, 58L, "Reddiyarchatram", "ரெட்டியார்சத்திரம்", "NH-83 Palani Highway"),
+        DemoRideWaypoint(10.4265, 77.8740, 62L, "Kamatchipuram", "காமாட்சிபுரம்", "NH-83 Palani Highway"),
+        DemoRideWaypoint(10.4590, 77.8120, 60L, "Chatrappatti", "சத்திரப்பட்டி", "NH-83 Palani Highway"),
+        DemoRideWaypoint(10.4833, 77.7500, 2L, "Oddanchatram Toll Halt", "ஒட்டன்சத்திரம் நிறுத்தம்", "NH-83 Palani Highway"),
+        DemoRideWaypoint(10.4782, 77.6940, 54L, "Thoppampatti", "தொப்பம்பட்டி", "NH-83 Palani Road"),
+        DemoRideWaypoint(10.4640, 77.6120, 58L, "Neikarapatti", "நெய்க்காரப்பட்டி", "NH-83 Palani Road"),
+        DemoRideWaypoint(10.4535, 77.5520, 46L, "Palani Bypass", "பழனி பைபாஸ்", "NH-83 Palani Road"),
+        DemoRideWaypoint(10.4500, 77.5161, 30L, "Palani Murugan Temple", "பழனி முருகன் கோவில்", "Palani Giri Veethi")
+    )
+
     fun round1(value: Double): Double = (value * 10.0).roundToInt() / 10.0
+
+    fun computeBearingDegrees(
+        lat1: Double,
+        lng1: Double,
+        lat2: Double,
+        lng2: Double,
+        fallbackBearing: Float = 0f
+    ): Float {
+        if (abs(lat2 - lat1) < 1e-6 && abs(lng2 - lng1) < 1e-6) {
+            return fallbackBearing
+        }
+        val phi1 = Math.toRadians(lat1)
+        val phi2 = Math.toRadians(lat2)
+        val dLambda = Math.toRadians(lng2 - lng1)
+        val y = sin(dLambda) * cos(phi2)
+        val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLambda)
+        val deg = Math.toDegrees(atan2(y, x)).toFloat()
+        return ((deg % 360f) + 360f) % 360f
+    }
 
     fun haversineDistanceKm(
         lat1: Double,
@@ -313,6 +358,7 @@ object GpsTelemetryEngine {
                 currentLocationNameTa = locTa,
                 lastLatitude = v.latitude,
                 lastLongitude = v.longitude,
+                bearingDegrees = if (isMoving) ((idx * 37) % 360).toFloat() else 0f,
                 lastFixTimestampMillis = if (v.gpsActive || isMoving) nowMillis else null,
                 auditStatus = ShiftAuditStatus.PENDING,
                 discrepancyKm = 0.0,
@@ -526,6 +572,20 @@ object GpsTelemetryEngine {
             record.manualClosingOdometerKm
         )
 
+        val nextBearing = when {
+            fix.bearingDegrees != null && fix.bearingDegrees.isFinite() ->
+                ((fix.bearingDegrees % 360f) + 360f) % 360f
+            prevTs != null && rawDeltaKm >= 0.005 ->
+                computeBearingDegrees(
+                    record.lastLatitude,
+                    record.lastLongitude,
+                    fix.latitude,
+                    fix.longitude,
+                    record.bearingDegrees
+                )
+            else -> record.bearingDegrees
+        }
+
         return record.copy(
             shiftActive = true,
             gpsDistanceKm = nextGpsDistanceKm,
@@ -540,6 +600,7 @@ object GpsTelemetryEngine {
             currentLocationNameTa = locTa,
             lastLatitude = fix.latitude,
             lastLongitude = fix.longitude,
+            bearingDegrees = nextBearing,
             lastFixTimestampMillis = fix.timestampMillis,
             discrepancyKm = disc.discrepancyKm,
             auditStatus = if (disc.exceedsTolerance) ShiftAuditStatus.DISCREPANCY_FLAGGED else record.auditStatus,

@@ -55,9 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AdvanceFareBreakdown
 import com.example.data.model.DestinationCategory
 import com.example.data.model.DestinationDirectory
 import com.example.data.model.DirectoryDestination
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterEngine
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.RouteTollAnalysis
 import com.example.data.model.TariffPlan
 import com.example.data.model.TollgateAnalyzer
@@ -87,7 +91,8 @@ fun TourPackagesScreen(
     packages: List<TourPackageDefinition>,
     tariffs: List<TariffPlan>,
     onBookTour: (pickup: String, drop: String, passengers: Int) -> Unit,
-    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig()
+    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -214,9 +219,9 @@ fun TourPackagesScreen(
                     ) {
                         Text(
                             text = if (isTa) {
-                                "நேரடி கட்டணம்: ₹${activeTariff?.outstationPerKmInr ?: 14}/கி.மீ • பட்டா ₹${activeTariff?.driverBattaInr ?: 400} • மலை ₹$hillCharge • டோல் பஃபர்: ${if (tollgateConfig.autoIncludeToll) "+${tollgateConfig.tollBufferPercent}%" else "OFF"}"
+                                "நேரடி கட்டணம்: ₹${activeTariff?.outstationPerKmInr ?: 14}/கி.மீ • பட்டா ₹${activeTariff?.driverBattaInr ?: 400} • மலை ₹$hillCharge • டோல் பஃபர்: ${if (tollgateConfig.autoIncludeToll) "+${tollgateConfig.tollBufferPercent}%" else "OFF"} • முன்பணம் ${paymentConfig.advancePercent}%"
                             } else {
-                                "Live Owner Rate: ₹${activeTariff?.outstationPerKmInr ?: 14}/km • Batta ₹${activeTariff?.driverBattaInr ?: 400} • Hill ₹$hillCharge • Toll Buffer: ${if (tollgateConfig.autoIncludeToll) "+${tollgateConfig.tollBufferPercent}%" else "OFF"}"
+                                "Live Owner Rate: ₹${activeTariff?.outstationPerKmInr ?: 14}/km • Batta ₹${activeTariff?.driverBattaInr ?: 400} • Hill ₹$hillCharge • Toll Buffer: ${if (tollgateConfig.autoIncludeToll) "+${tollgateConfig.tollBufferPercent}%" else "OFF"} • Advance ${paymentConfig.advancePercent}%"
                             },
                             style = MaterialTheme.typography.bodySmall.copy(
                                 color = ElectricCyan,
@@ -411,11 +416,15 @@ fun TourPackagesScreen(
                         tollgateConfig = tollgateConfig
                     )
                 }
+                val advanceBreakdown = remember(liveFare, paymentConfig) {
+                    OwnerPaymentMasterEngine.computeAdvanceBreakdown(liveFare.toInt(), paymentConfig)
+                }
 
                 DestinationDirectoryTileCard(
                     dest = dest,
                     isTa = isTa,
                     liveFareInr = liveFare,
+                    advanceBreakdown = advanceBreakdown,
                     tollAnalysis = tollAnalysis,
                     onClick = {
                         onBookTour("Dindigul Bus Stand", dest.dropLocation, defaultPax)
@@ -465,6 +474,7 @@ private fun DestinationDirectoryTileCard(
     dest: DirectoryDestination,
     isTa: Boolean,
     liveFareInr: Long,
+    advanceBreakdown: AdvanceFareBreakdown,
     tollAnalysis: RouteTollAnalysis,
     onClick: () -> Unit
 ) {
@@ -611,6 +621,17 @@ private fun DestinationDirectoryTileCard(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.testTag("tour_price_${dest.id}")
+                    )
+                    Text(
+                        text = if (isTa) {
+                            "முன்பணம் (${advanceBreakdown.advancePercent}%): ₹${advanceBreakdown.advanceAmountInr}"
+                        } else {
+                            "Adv (${advanceBreakdown.advancePercent}%): ₹${advanceBreakdown.advanceAmountInr}"
+                        },
+                        color = ElectricCyan,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("tour_advance_${dest.id}")
                     )
                 }
 

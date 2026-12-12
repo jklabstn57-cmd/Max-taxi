@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -52,10 +53,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,9 +73,15 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Booking
+import com.example.data.model.BookingAdvanceStatus
+import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.BookingStatus
 import com.example.data.model.FleetVehicle
+import com.example.data.model.GpsFixSample
 import com.example.data.model.GpsTelemetryEngine
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterEngine
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.TariffPlan
 import com.example.data.model.TollgateAnalyzer
 import com.example.data.model.TollgateRemoteConfig
@@ -88,6 +98,7 @@ import com.example.ui.components.OsmLiveMapView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.dialPhoneNumber
 import com.example.ui.components.openLocationInMaps
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DeepRoyalBlue
@@ -138,13 +149,19 @@ fun LiveTrackScreen(
     onAdvanceTripProgress: (Booking, Long, Long) -> Unit,
     onCompleteTrip: (Booking, Long) -> Unit,
     tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap(),
+    onVerifyBookingAdvance: (String, Int, String) -> Unit = { _, _, _ -> },
     telemetryMap: Map<String, VehicleShiftTelemetry> = emptyMap(),
     showFleetRadarList: Boolean = false,
     onStartDriverShift: (FleetVehicle, Int) -> Unit = { _, _ -> },
-    onEndDriverShift: (String) -> Unit = {}
+    onEndDriverShift: (String) -> Unit = {},
+    onRecordGpsFix: (String, GpsFixSample) -> Unit = { _, _ -> },
+    onPushDriverGps: (FleetVehicle, Double, Double, Long, Long) -> Unit = { _, _, _, _, _ -> }
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val isTamil = strings.language == AppLanguage.TA
 
     var viewMode by remember(focusedBookingId) {
         mutableStateOf(if (focusedBookingId != null) TrackViewMode.CUSTOMER else TrackViewMode.OWNER)
@@ -153,6 +170,9 @@ fun LiveTrackScreen(
     var selectedVehicleId by remember { mutableStateOf<String?>(null) }
     var invoiceBooking by remember { mutableStateOf<Booking?>(null) }
     var whatsAppBooking by remember { mutableStateOf<Booking?>(null) }
+    var demoSimActive by remember { mutableStateOf(false) }
+    var demoStepIndex by remember { mutableIntStateOf(0) }
+    var trailPoints by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
 
     val fgGpsState by DriverLocationForegroundService.state.collectAsStateWithLifecycle()
     val isLocationEnabled = remember(fgGpsState.isRunning) {
@@ -169,6 +189,63 @@ fun LiveTrackScreen(
 
     val driverVehicle = remember(vehicles, selectedDriverVehicleId) {
         vehicles.firstOrNull { it.id == selectedDriverVehicleId } ?: vehicles.firstOrNull()
+    }
+
+    LaunchedEffect(fgGpsState.lastReading) {
+        val reading = fgGpsState.lastReading ?: return@LaunchedEffect
+        trailPoints = (trailPoints + (reading.latitude to reading.longitude)).takeLast(40)
+    }
+
+    LaunchedEffect(demoSimActive, driverVehicle?.id) {
+        if (!demoSimActive || driverVehicle == null) return@LaunchedEffect
+        val waypoints = GpsTelemetryEngine.dindigulDemoRideWaypoints
+        var idx = 0
+        var prevLat: Double? = null
+        var prevLng: Double? = null
+        var simTs = System.currentTimeMillis()
+        while (demoSimActive) {
+            val wp = waypoints[idx % waypoints.size]
+            val nextWp = waypoints[(idx + 1) % waypoints.size]
+            val bearing = if (prevLat != null && prevLng != null) {
+                GpsTelemetryEngine.computeBearingDegrees(prevLat, prevLng, wp.latitude, wp.longitude)
+            } else {
+                GpsTelemetryEngine.computeBearingDegrees(wp.latitude, wp.longitude, nextWp.latitude, nextWp.longitude)
+            }
+            prevLat = wp.latitude
+            prevLng = wp.longitude
+            demoStepIndex = idx % waypoints.size
+            trailPoints = if (idx == 0) {
+                listOf(wp.latitude to wp.longitude)
+            } else {
+                (trailPoints + (wp.latitude to wp.longitude)).takeLast(40)
+            }
+            onRecordGpsFix(
+                driverVehicle.id,
+                GpsFixSample(
+                    latitude = wp.latitude,
+                    longitude = wp.longitude,
+                    speedKmh = wp.speedKmh.toDouble(),
+                    timestampMillis = simTs,
+                    bearingDegrees = bearing,
+                    locationNameEn = wp.locationNameEn,
+                    locationNameTa = wp.locationNameTa
+                )
+            )
+            onPushDriverGps(driverVehicle, wp.latitude, wp.longitude, wp.speedKmh, simTs)
+            idx += 1
+            simTs += 180_000L
+            delay(1500L)
+        }
+    }
+
+    val bearingByVehicleId = remember(telemetryMap, fgGpsState.lastReading, driverVehicle?.id) {
+        buildMap {
+            telemetryMap.values.forEach { put(it.vehicleId, it.bearingDegrees) }
+            val live = fgGpsState.lastReading
+            if (live != null && driverVehicle != null) {
+                put(driverVehicle.id, live.bearingDegrees)
+            }
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -367,6 +444,15 @@ fun LiveTrackScreen(
                     if (onlyDigits.length >= 4) onlyDigits.takeLast(4)
                     else (1000 + (highlightedTrip.estimatedFareInr.toInt() * 13 % 9000)).toString()
                 }
+                val hubPay = remember(highlightedTrip, paymentConfig, paymentVerifications) {
+                    OwnerPaymentMasterEngine.parseAdvancePaymentInfo(
+                        booking = highlightedTrip,
+                        config = paymentConfig,
+                        verifications = paymentVerifications
+                    )
+                }
+                val hubPaid = hubPay.status == BookingAdvanceStatus.PAID
+                val hubBalance = if (hubPaid) hubPay.balanceAfterRideInr else highlightedTrip.effectiveFareInr().toInt()
                 GlassCard(
                     goldAccent = true,
                     modifier = Modifier.testTag("live_trip_status_hub")
@@ -389,12 +475,31 @@ fun LiveTrackScreen(
                                 text = "${highlightedTrip.pickupLocation} ➔ ${highlightedTrip.dropLocation}",
                                 style = MaterialTheme.typography.bodySmall.copy(color = TextPureWhite)
                             )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = if (isTamil) {
+                                    "மீதித் தொகை: ₹$hubBalance${if (hubPay.utrRef.isNotBlank()) " • UTR ${hubPay.utrRef}" else ""}"
+                                } else {
+                                    "Balance Due: ₹$hubBalance${if (hubPay.utrRef.isNotBlank()) " • UTR ${hubPay.utrRef}" else ""}"
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan, fontSize = 10.5.sp)
+                            )
                         }
                         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             StatusBadge(
                                 label = highlightedTrip.resolvedStatus().displayName,
                                 color = if (highlightedTrip.resolvedStatus() == BookingStatus.ACTIVE) StatusRed else StatusGreen,
                                 backgroundColor = if (highlightedTrip.resolvedStatus() == BookingStatus.ACTIVE) StatusRedBg else StatusGreenBg
+                            )
+                            StatusBadge(
+                                label = if (hubPaid) {
+                                    "ADVANCE PAID ✔ (₹${hubPay.advanceAmountInr})"
+                                } else {
+                                    "PAYMENT PENDING (₹${hubPay.advanceAmountInr})"
+                                },
+                                color = if (hubPaid) StatusGreen else StatusAmber,
+                                backgroundColor = if (hubPaid) StatusGreenBg else StatusAmberBg,
+                                modifier = Modifier.testTag("live_hub_payment_badge")
                             )
                             if (highlightedTrip.resolvedStatus() == BookingStatus.ACTIVE || highlightedTrip.resolvedStatus() == BookingStatus.ASSIGNED) {
                                 StatusBadge(
@@ -403,6 +508,33 @@ fun LiveTrackScreen(
                                     backgroundColor = MaxGold.copy(alpha = 0.16f)
                                 )
                             }
+                        }
+                    }
+
+                    if (!hubPaid) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                onVerifyBookingAdvance(
+                                    highlightedTrip.bookingRef,
+                                    hubPay.advanceAmountInr,
+                                    hubPay.utrRef
+                                )
+                            },
+                            border = BorderStroke(1.dp, StatusGreen),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("live_hub_verify_advance_btn")
+                        ) {
+                            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isTamil) "முன்பணம் உறுதி (Verify Advance)" else "Verify Advance (₹${hubPay.advanceAmountInr})",
+                                color = StatusGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
 
@@ -479,6 +611,9 @@ fun LiveTrackScreen(
                         activeBooking = mapActiveBooking,
                         liveDeviceGps = fgGpsState.lastReading,
                         onSelectVehicle = { selectedVehicleId = it },
+                        bearingByVehicleId = bearingByVehicleId,
+                        trailPoints = trailPoints,
+                        isTamil = isTamil,
                         modifier = Modifier.fillMaxSize()
                     )
 
@@ -515,6 +650,94 @@ fun LiveTrackScreen(
                             MapLegendDot(StatusGreen, "Avail")
                             MapLegendDot(StatusRed, "On Trip")
                             MapLegendDot(ElectricCyan, "Live GPS")
+                        }
+                    }
+                }
+
+                if (driverVehicle != null) {
+                    Spacer(Modifier.height(8.dp))
+                    val curWp = GpsTelemetryEngine.dindigulDemoRideWaypoints[
+                        demoStepIndex % GpsTelemetryEngine.dindigulDemoRideWaypoints.size
+                    ]
+                    Surface(
+                        color = if (demoSimActive) ElectricCyan.copy(alpha = 0.12f) else MidnightNavy.copy(alpha = 0.72f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (demoSimActive) ElectricCyan else MaxGold.copy(alpha = 0.45f)
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("demo_live_ride_bar")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isTamil) {
+                                        "டெமோ நேரடி பயண சிமுலேஷன் (Dindigul ➔ Palani)"
+                                    } else {
+                                        "Demo Live Ride Simulation (Dindigul ➔ Palani)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = MaxGold,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                )
+                                Text(
+                                    text = if (demoSimActive) {
+                                        "${driverVehicle.regNumber} • ${if (isTamil) curWp.locationNameTa else curWp.locationNameEn} (${curWp.speedKmh} km/h)"
+                                    } else if (isTamil) {
+                                        "நகரும் கார் அனிமேஷன் & நேரடி ஓடோமீட்டர் சோதனை"
+                                    } else {
+                                        "Test moving cab icon, heading rotation & glowing route"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    if (!demoSimActive) {
+                                        val tel = telemetryMap[driverVehicle.id]
+                                        if (tel?.shiftActive != true) {
+                                            onStartDriverShift(driverVehicle, tel?.morningOdometerKm ?: 45210)
+                                        }
+                                        if (!driverVehicle.onDuty) {
+                                            onToggleVehicleDuty(driverVehicle, true)
+                                        }
+                                        selectedVehicleId = driverVehicle.id
+                                    }
+                                    demoSimActive = !demoSimActive
+                                },
+                                border = BorderStroke(1.dp, if (demoSimActive) StatusRed else MaxGold),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("demo_live_ride_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = if (demoSimActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = if (demoSimActive) StatusRed else MaxGold,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (demoSimActive) {
+                                        if (isTamil) "நிறுத்து" else "Stop Demo"
+                                    } else {
+                                        "Demo Ride"
+                                    },
+                                    color = if (demoSimActive) StatusRed else MaxGold,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -681,10 +904,20 @@ fun LiveTrackScreen(
                     }
 
                     if (matchingBooking != null) {
+                        val matchPay = remember(matchingBooking, paymentConfig, paymentVerifications) {
+                            OwnerPaymentMasterEngine.parseAdvancePaymentInfo(
+                                booking = matchingBooking,
+                                config = paymentConfig,
+                                verifications = paymentVerifications
+                            )
+                        }
+                        val matchPaid = matchPay.status == BookingAdvanceStatus.PAID
+                        val matchBalance = if (matchPaid) matchPay.balanceAfterRideInr else matchingBooking.effectiveFareInr().toInt()
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "TRIP ${matchingBooking.bookingRef}: ${matchingBooking.pickupLocation} → ${matchingBooking.dropLocation}",
@@ -694,10 +927,54 @@ fun LiveTrackScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(Modifier.width(8.dp))
+                            StatusBadge(
+                                label = if (matchPaid) "ADVANCE PAID ✔" else "PAYMENT PENDING",
+                                color = if (matchPaid) StatusGreen else StatusAmber,
+                                backgroundColor = if (matchPaid) StatusGreenBg else StatusAmberBg,
+                                modifier = Modifier.testTag("live_trip_payment_badge")
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (isTamil) {
+                                    "முன்பணம்: ₹${matchPay.advanceAmountInr} • மீதி: ₹$matchBalance"
+                                } else {
+                                    "Advance: ₹${matchPay.advanceAmountInr} • Balance: ₹$matchBalance"
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 10.5.sp)
+                            )
                             Text(
                                 text = "${matchingBooking.progressPercent}%",
                                 style = MaterialTheme.typography.labelMedium.copy(color = MaxGold)
                             )
+                        }
+                        if (paymentConfig.requireAdvanceBeforeRide &&
+                            !matchPaid &&
+                            matchingBooking.resolvedStatus() == BookingStatus.ASSIGNED
+                        ) {
+                            Spacer(Modifier.height(6.dp))
+                            Surface(
+                                color = StatusAmberBg,
+                                border = BorderStroke(0.8.dp, StatusAmber),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("live_advance_warning")
+                            ) {
+                                Text(
+                                    text = if (isTamil) {
+                                        "பயணம் தொடங்கும் முன் ₹${matchPay.advanceAmountInr} முன்பணம் நிலுவையில் உள்ளது."
+                                    } else {
+                                        "Pre-ride advance of ₹${matchPay.advanceAmountInr} is pending verification."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(color = StatusAmber, fontSize = 10.5.sp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
                         LinearProgressIndicator(
@@ -710,8 +987,35 @@ fun LiveTrackScreen(
                             trackColor = MidnightNavy
                         )
 
+                        if (!matchPaid) {
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    onVerifyBookingAdvance(
+                                        matchingBooking.bookingRef,
+                                        matchPay.advanceAmountInr,
+                                        matchPay.utrRef
+                                    )
+                                },
+                                border = BorderStroke(1.dp, StatusGreen),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("live_verify_advance_btn")
+                            ) {
+                                Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isTamil) "முன்பணம் உறுதி (Verify Advance)" else "Verify Advance (₹${matchPay.advanceAmountInr})",
+                                    color = StatusGreen,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
                         // Live Trip Status Control Actions
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1057,6 +1361,8 @@ fun LiveTrackScreen(
             booking = invoiceBooking!!,
             tariffs = tariffs,
             tollgateConfig = tollgateConfig,
+            paymentConfig = paymentConfig,
+            paymentVerifications = paymentVerifications,
             onDismiss = { invoiceBooking = null }
         )
     }

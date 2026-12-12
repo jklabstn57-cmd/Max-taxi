@@ -20,7 +20,13 @@ import {
   Wrench
 } from 'lucide-react';
 import { InvoiceModal } from '../components/InvoiceModal';
+import { MerchantQrCard } from '../components/MerchantQrCard';
 import { TaxiOdometerAuditSection } from '../components/TaxiOdometerAuditPanel';
+import {
+  DEFAULT_OWNER_PAYMENT_CONFIG,
+  OwnerPaymentMasterConfig,
+  readQrImageFileAsDataUrl
+} from '../utils/ownerPaymentMaster';
 import {
   resetDailyShiftRecord,
   VehicleShiftTelemetry
@@ -187,9 +193,11 @@ interface FleetSlotsAndTariffPanelProps {
   tariffs: TariffPlan[];
   expansionConfig: FleetExpansionConfig;
   tollgateConfig?: TollgateRemoteConfig;
+  paymentConfig?: OwnerPaymentMasterConfig;
   strings: AppStrings;
   onUpdateTariff: (tariff: TariffPlan, rates: UpdateTariffPayload) => Promise<void>;
   onSaveTollgateConfig?: (config: TollgateRemoteConfig) => void;
+  onSavePaymentConfig?: (config: Partial<OwnerPaymentMasterConfig>) => void;
   onToggleVehicleDuty: (vehicle: FleetVehicle, onDuty: boolean) => Promise<void>;
   onUpdateExpansion: (next: {
     ownFleetEnabled: boolean;
@@ -203,14 +211,66 @@ export const FleetSlotsAndTariffPanel: React.FC<FleetSlotsAndTariffPanelProps> =
   tariffs,
   expansionConfig,
   tollgateConfig = DEFAULT_TOLLGATE_REMOTE_CONFIG,
+  paymentConfig = DEFAULT_OWNER_PAYMENT_CONFIG,
   strings,
   onUpdateTariff,
   onSaveTollgateConfig,
+  onSavePaymentConfig,
   onToggleVehicleDuty,
   onUpdateExpansion
 }) => {
   const isTamil = strings.language === 'ta';
   const [selectedCat, setSelectedCat] = useState<VehicleSeatCategory>('SEATER_4');
+
+  // Owner Advance Payment & Company Merchant QR Master state
+  const [advPercentInput, setAdvPercentInput] = useState<string>(String(paymentConfig.advancePercent));
+  const [requireAdvanceBeforeRide, setRequireAdvanceBeforeRide] = useState<boolean>(
+    paymentConfig.requireAdvanceBeforeRide
+  );
+  const [upiIdInput, setUpiIdInput] = useState<string>(paymentConfig.upiId);
+  const [merchantNameInput, setMerchantNameInput] = useState<string>(paymentConfig.merchantName);
+  const [qrImageDataUrl, setQrImageDataUrl] = useState<string | null>(paymentConfig.qrImageDataUrl);
+  const [paymentSyncNotice, setPaymentSyncNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAdvPercentInput(String(paymentConfig.advancePercent));
+    setRequireAdvanceBeforeRide(paymentConfig.requireAdvanceBeforeRide);
+    setUpiIdInput(paymentConfig.upiId);
+    setMerchantNameInput(paymentConfig.merchantName);
+    setQrImageDataUrl(paymentConfig.qrImageDataUrl);
+  }, [paymentConfig]);
+
+  const handleQrFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await readQrImageFileAsDataUrl(file);
+      setQrImageDataUrl(dataUrl);
+      setPaymentSyncNotice(null);
+    } catch {
+      setPaymentSyncNotice(
+        isTamil ? 'QR படத்தை படிக்க முடியவில்லை.' : 'Unable to read selected QR image.'
+      );
+    }
+  };
+
+  const handleSavePaymentMaster = (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericPct = Math.max(0, Math.min(100, Math.round(Number(advPercentInput) || 0)));
+    const nextCfg: Partial<OwnerPaymentMasterConfig> = {
+      advancePercent: numericPct,
+      requireAdvanceBeforeRide,
+      upiId: upiIdInput.trim() || DEFAULT_OWNER_PAYMENT_CONFIG.upiId,
+      merchantName: merchantNameInput.trim() || DEFAULT_OWNER_PAYMENT_CONFIG.merchantName,
+      qrImageDataUrl
+    };
+    onSavePaymentConfig?.(nextCfg);
+    setPaymentSyncNotice(
+      isTamil
+        ? `முன்பண விதி (${numericPct}%) & நிறுவன QR குறியீடு Booking, Tour, Live Track & ரசீதில் உடனே புதுப்பிக்கப்பட்டது!`
+        : `Advance Rule (${numericPct}%) & Company QR synced across Booking, Tours, Live Track & Invoices!`
+    );
+  };
 
   // Owner Tollgate & Buffer Remote Control draft state
   const [autoIncludeToll, setAutoIncludeToll] = useState<boolean>(tollgateConfig.autoIncludeToll);
@@ -725,6 +785,242 @@ export const FleetSlotsAndTariffPanel: React.FC<FleetSlotsAndTariffPanelProps> =
               {isTamil
                 ? 'டோல்கேட் விதிகளை சேமி & புதுப்பி (SAVE & SYNC)'
                 : 'SAVE & SYNC TOLLGATE REMOTE'}
+            </span>
+          </button>
+        </form>
+      </div>
+
+      {/* Owner Advance Payment Rule & Company Merchant QR Code Setup */}
+      <div className="mt-card mt-card-gold" data-testid="owner-payment-qr-master-card">
+        <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 8 }}>
+          <div>
+            <div className="mt-section-label" style={{ marginBottom: 2 }}>
+              {isTamil
+                ? 'முன்பண விதி & நிறுவன QR கட்டமைப்பு'
+                : 'ADVANCE PAYMENT RULE & COMPANY QR SETUP'}
+            </div>
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#ffffff' }}>
+              {isTamil
+                ? 'நிறுவன UPI QR குறியீடு & முன்பணம் (%)'
+                : 'Official Merchant QR & Pre-Ride Advance %'}
+            </div>
+            <div className="mt-muted" style={{ fontSize: 11.5 }}>
+              {isTamil
+                ? 'பயணம் தொடங்கும் முன் வாடிக்கையாளர்கள் செலுத்த வேண்டிய முன்பணம் (%) மற்றும் நிறுவன QR-ஐ அமைக்கவும்.'
+                : 'Configure advance % collected before ride start and upload official Company Merchant QR code.'}
+            </div>
+          </div>
+          <span className="mt-badge mt-badge-gold" data-testid="owner-advance-badge">
+            {Math.max(0, Math.min(100, Math.round(Number(advPercentInput) || 0)))}% ADV
+          </span>
+        </div>
+
+        {paymentSyncNotice && (
+          <div className="mt-banner mt-banner-cyan" data-testid="owner-payment-sync-banner">
+            <span className="mt-row-start">
+              <CheckCircle2 size={15} color="#00E676" />
+              <span>{paymentSyncNotice}</span>
+            </span>
+          </div>
+        )}
+
+        <form onSubmit={handleSavePaymentMaster} style={{ display: 'grid', gap: 10 }}>
+          {/* Quick Advance % Pills */}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="mt-muted" style={{ fontSize: 11, fontWeight: 700 }}>
+              {isTamil ? 'முன்பணம் %:' : 'Quick %:'}
+            </span>
+            {[20, 25, 30, 50].map((pct) => {
+              const active = Number(advPercentInput) === pct;
+              return (
+                <button
+                  key={pct}
+                  type="button"
+                  className={`mt-chip ${active ? 'active' : ''}`}
+                  data-testid={`owner-adv-pill-${pct}`}
+                  onClick={() => {
+                    setAdvPercentInput(String(pct));
+                    setPaymentSyncNotice(null);
+                  }}
+                >
+                  {pct}%
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-grid-2" style={{ gap: 10, alignItems: 'end' }}>
+            <div className="mt-field" style={{ marginBottom: 0 }}>
+              <label className="mt-label" htmlFor="owner-advance-pct">
+                {isTamil ? 'முன்பண சதவீதம் (Advance %)' : 'Advance Payment Rule (%)'}
+              </label>
+              <input
+                id="owner-advance-pct"
+                type="number"
+                min={0}
+                max={100}
+                className="mt-input"
+                data-testid="owner-advance-percent-input"
+                value={advPercentInput}
+                onChange={(e) => {
+                  setAdvPercentInput(e.target.value);
+                  setPaymentSyncNotice(null);
+                }}
+              />
+            </div>
+
+            <div
+              style={{
+                padding: '9px 11px',
+                borderRadius: 11,
+                background: 'rgba(3, 11, 38, 0.72)',
+                border: '1px solid rgba(0, 229, 255, 0.28)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                minHeight: 46
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: '#ffffff' }}>
+                  {isTamil ? 'பயண முன் முன்பணம்' : 'Pre-Ride Advance'}
+                </div>
+                <div className="mt-muted" style={{ fontSize: 10 }}>
+                  {requireAdvanceBeforeRide
+                    ? isTamil
+                      ? 'பயணம் முன் அவசியம்'
+                      : 'Required before start'
+                    : isTamil
+                      ? 'விருப்பத் தேர்வு'
+                      : 'Optional'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={requireAdvanceBeforeRide}
+                className={`mt-pill-btn ${requireAdvanceBeforeRide ? 'mt-pill-gold' : ''}`}
+                style={{ minHeight: 34, padding: '4px 10px', fontSize: 11, fontWeight: 900 }}
+                data-testid="owner-require-advance-toggle"
+                onClick={() => {
+                  setRequireAdvanceBeforeRide((prev) => !prev);
+                  setPaymentSyncNotice(null);
+                }}
+              >
+                {requireAdvanceBeforeRide ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-grid-2">
+            <div className="mt-field" style={{ marginBottom: 0 }}>
+              <label className="mt-label" htmlFor="owner-upi-id">
+                {isTamil ? 'அதிகாரப்பூர்வ UPI ID' : 'Official Company UPI ID'}
+              </label>
+              <input
+                id="owner-upi-id"
+                type="text"
+                className="mt-input"
+                data-testid="owner-upi-id-input"
+                value={upiIdInput}
+                onChange={(e) => {
+                  setUpiIdInput(e.target.value);
+                  setPaymentSyncNotice(null);
+                }}
+              />
+            </div>
+
+            <div className="mt-field" style={{ marginBottom: 0 }}>
+              <label className="mt-label" htmlFor="owner-merchant-name">
+                {isTamil ? 'நிறுவன பெயர் (Merchant)' : 'Merchant Display Name'}
+              </label>
+              <input
+                id="owner-merchant-name"
+                type="text"
+                className="mt-input"
+                data-testid="owner-merchant-name-input"
+                value={merchantNameInput}
+                onChange={(e) => {
+                  setMerchantNameInput(e.target.value);
+                  setPaymentSyncNotice(null);
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Company QR Code Upload + Live Preview */}
+          <div
+            style={{
+              padding: 10,
+              borderRadius: 12,
+              background: 'rgba(3, 11, 38, 0.72)',
+              border: '1px dashed rgba(255, 193, 7, 0.45)',
+              display: 'grid',
+              gap: 8
+            }}
+          >
+            <div className="mt-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <label
+                className="mt-btn-outline"
+                style={{ cursor: 'pointer', minHeight: 38, padding: '6px 12px', fontSize: 12 }}
+              >
+                <span>
+                  {isTamil ? '📷 நிறுவன QR படம் பதிவேற்று (Upload QR)' : '📷 Upload Company QR Image'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  data-testid="owner-qr-upload-input"
+                  onChange={(e) => void handleQrFileSelected(e)}
+                />
+              </label>
+
+              {qrImageDataUrl && (
+                <button
+                  type="button"
+                  className="mt-btn-outline mt-btn-danger"
+                  style={{ minHeight: 38, padding: '6px 12px', fontSize: 11.5 }}
+                  data-testid="owner-qr-clear-btn"
+                  onClick={() => {
+                    setQrImageDataUrl(null);
+                    setPaymentSyncNotice(null);
+                  }}
+                >
+                  {isTamil ? 'QR படத்தை நீக்கு' : 'Use Auto UPI QR'}
+                </button>
+              )}
+            </div>
+
+            <MerchantQrCard
+              config={{
+                advancePercent: Math.max(0, Math.min(100, Math.round(Number(advPercentInput) || 0))),
+                requireAdvanceBeforeRide,
+                upiId: upiIdInput.trim() || DEFAULT_OWNER_PAYMENT_CONFIG.upiId,
+                merchantName: merchantNameInput.trim() || DEFAULT_OWNER_PAYMENT_CONFIG.merchantName,
+                qrImageDataUrl,
+                updatedAtIso: paymentConfig.updatedAtIso
+              }}
+              amountInr={Math.round(
+                2000 * (Math.max(0, Math.min(100, Math.round(Number(advPercentInput) || 0))) / 100)
+              )}
+              isTa={isTamil}
+              compact
+              showPayButton={false}
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="mt-btn-gold"
+            data-testid="owner-payment-save-sync-btn"
+          >
+            <Save size={16} />
+            <span>
+              {isTamil
+                ? 'முன்பணம் & QR சேமி & புதுப்பி (SAVE & SYNC)'
+                : 'SAVE & SYNC ADVANCE RULE & QR'}
             </span>
           </button>
         </form>

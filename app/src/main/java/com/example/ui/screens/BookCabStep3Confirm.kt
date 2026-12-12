@@ -50,10 +50,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AcVariant
+import com.example.data.model.AdvanceFareBreakdown
 import com.example.data.model.Booking
+import com.example.data.model.BookingAdvanceStatus
+import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.FleetVehicle
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterEngine
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.SlotVehicleOffer
 import com.example.data.model.TripRouteMode
+import com.example.ui.components.MerchantQrCardAndroid
 import com.example.ui.components.dialPhoneNumber
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GlassInputBackground
@@ -103,6 +110,15 @@ fun BookCabStep3ConfirmContent(
     selectedOffer: SlotVehicleOffer,
     selectedAcVariant: AcVariant,
     finalFareInr: Long,
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    advanceBreakdown: AdvanceFareBreakdown = OwnerPaymentMasterEngine.computeAdvanceBreakdown(
+        finalFareInr.toInt(),
+        paymentConfig
+    ),
+    advancePaidToggle: Boolean = false,
+    onToggleAdvancePaid: () -> Unit = {},
+    utrRefInput: String = "",
+    onUtrRefChange: (String) -> Unit = {},
     customerName: String,
     onCustomerNameChange: (String) -> Unit,
     customerMobile: String,
@@ -124,6 +140,12 @@ fun BookCabStep3ConfirmContent(
             .testTag("wizard_step_3"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
         // Booking Summary Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -266,16 +288,14 @@ fun BookCabStep3ConfirmContent(
 
         // Inline 10-Digit Mobile + GET OTP + 4-Digit OTP Verification Card
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             color = GlassSurfaceDark,
             border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f))
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .padding(11.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -433,8 +453,6 @@ fun BookCabStep3ConfirmContent(
                     )
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
-
                 Text(
                     text = if (isTa) {
                         "⚡ உறுதிசெய்தவுடன் உரிமையாளர் & ஓட்டுநருக்கு உடனடி எச்சரிக்கை. 60 வினாடிகளில் ஏற்காவிட்டால் அடுத்த தயார் கார் தானாக ஒதுக்கப்படும்."
@@ -447,6 +465,196 @@ fun BookCabStep3ConfirmContent(
                 )
             }
         }
+
+        // 99% Automated Advance Payment & Company QR Card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("step3_advance_qr_card"),
+            shape = RoundedCornerShape(14.dp),
+            color = GlassSurface,
+            border = BorderStroke(1.dp, MaxGoldBorder)
+        ) {
+            Column(
+                modifier = Modifier.padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isTa) {
+                            "பயண முன்பணம் & நிறுவன QR (${advanceBreakdown.advancePercent}%)"
+                        } else {
+                            "ADVANCE PAYMENT & COMPANY QR (${advanceBreakdown.advancePercent}%)"
+                        },
+                        color = MaxGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (advancePaidToggle) StatusGreenBg else MaxGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, if (advancePaidToggle) StatusGreen else MaxGold)
+                    ) {
+                        Text(
+                            text = if (advancePaidToggle) "ADVANCE PAID ✔" else "PAYMENT PENDING",
+                            color = if (advancePaidToggle) StatusGreen else MaxGold,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .testTag("step3_advance_status_badge")
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = MidnightNavy.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.14f))
+                    ) {
+                        Column(modifier = Modifier.padding(7.dp)) {
+                            Text(
+                                text = if (isTa) "மொத்தம்" else "Total Fare",
+                                color = TextSilverBlue,
+                                fontSize = 9.sp
+                            )
+                            Text(
+                                text = "₹${advanceBreakdown.totalFareInr}",
+                                color = TextPureWhite,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = MaxGold.copy(alpha = 0.13f),
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(0.9.dp, MaxGold.copy(alpha = 0.6f))
+                    ) {
+                        Column(modifier = Modifier.padding(7.dp)) {
+                            Text(
+                                text = if (isTa) "முன்பணம் (${advanceBreakdown.advancePercent}%)" else "Advance (${advanceBreakdown.advancePercent}%)",
+                                color = MaxGold,
+                                fontSize = 9.sp
+                            )
+                            Text(
+                                text = "₹${advanceBreakdown.advanceAmountInr}",
+                                color = MaxGold,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.testTag("step3_advance_amount")
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        color = ElectricCyan.copy(alpha = 0.09f),
+                        shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.4f))
+                    ) {
+                        Column(modifier = Modifier.padding(7.dp)) {
+                            Text(
+                                text = if (isTa) "முடிவில் மீதி" else "Balance",
+                                color = ElectricCyan,
+                                fontSize = 9.sp
+                            )
+                            Text(
+                                text = "₹${advanceBreakdown.balanceAfterRideInr}",
+                                color = ElectricCyan,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.testTag("step3_balance_amount")
+                            )
+                        }
+                    }
+                }
+
+                MerchantQrCardAndroid(
+                    config = paymentConfig,
+                    amountInr = advanceBreakdown.advanceAmountInr,
+                    isTa = isTa
+                )
+
+                OutlinedTextField(
+                    value = utrRefInput,
+                    onValueChange = onUtrRefChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("utr_ref_input"),
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = if (isTa) {
+                                "UPI UTR / பரிவர்த்தனை எண் (விருப்பம்)"
+                            } else {
+                                "UPI UTR / Transaction Ref (Optional)"
+                            },
+                            fontSize = 11.5.sp,
+                            color = TextSilverBlue
+                        )
+                    },
+                    colors = wizardTextFieldColors(),
+                    shape = RoundedCornerShape(10.dp)
+                )
+
+                OutlinedButton(
+                    onClick = onToggleAdvancePaid,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .testTag("mark_advance_paid_toggle"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (advancePaidToggle) StatusGreen else MaxGold)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = if (advancePaidToggle) StatusGreen else MaxGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (advancePaidToggle) {
+                            if (isTa) "முன்பணம் செலுத்திவிட்டேன் ✔" else "Advance Paid ✔ (Confirmed)"
+                        } else {
+                            if (isTa) {
+                                "முன்பணம் செலுத்திவிட்டேன் (₹${advanceBreakdown.advanceAmountInr})"
+                            } else {
+                                "Mark Advance Paid (₹${advanceBreakdown.advanceAmountInr})"
+                            }
+                        },
+                        color = if (advancePaidToggle) StatusGreen else MaxGold,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.5.sp
+                    )
+                }
+
+                if (paymentConfig.requireAdvanceBeforeRide && !advancePaidToggle) {
+                    Text(
+                        text = if (isTa) {
+                            "⚠ பயணம் தொடங்கும் முன் முன்பணத்தை QR மூலம் செலுத்தவும் (இப்போது முன்பதிவு தொடரலாம்)."
+                        } else {
+                            "⚠ Advance due before ride start via QR (you can still confirm booking now)."
+                        },
+                        color = MaxGold.copy(alpha = 0.9f),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp
+                    )
+                }
+            }
+        }
+        } // end scrollable Column
 
         // Pinned Page 3 Footer
         Row(
@@ -501,6 +709,10 @@ fun BookCabStep3ConfirmContent(
 fun BookCabConfirmedDispatchContent(
     isTa: Boolean,
     state: ConfirmedDispatchUiState,
+    liveBooking: Booking = state.booking,
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap(),
+    onVerifyAdvance: (bookingRef: String, advanceAmountInr: Int) -> Unit = { _, _ -> },
     onAcceptDispatch: () -> Unit,
     onMarkUnavailable: () -> Unit,
     onLiveTrack: () -> Unit,
@@ -510,6 +722,11 @@ fun BookCabConfirmedDispatchContent(
     onOpenFleet: () -> Unit
 ) {
     val context = LocalContext.current
+    val paymentInfo = OwnerPaymentMasterEngine.parseAdvancePaymentInfo(
+        booking = liveBooking,
+        config = paymentConfig,
+        verifications = paymentVerifications
+    )
 
     Column(
         modifier = Modifier
@@ -598,6 +815,97 @@ fun BookCabConfirmedDispatchContent(
                                 Icon(Icons.Rounded.Call, contentDescription = "Call Driver", tint = ElectricCyan, modifier = Modifier.size(13.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Call", color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                // Confirmed Advance Payment Status Banner
+                val isPaid = paymentInfo.status == BookingAdvanceStatus.PAID
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isPaid) StatusGreenBg else MaxGold.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, if (isPaid) StatusGreen else MaxGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("confirmed_payment_status_box")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(9.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isPaid) {
+                                    "ADVANCE PAID ✔ (₹${paymentInfo.advanceAmountInr})"
+                                } else {
+                                    if (isTa) {
+                                        "PAYMENT PENDING (₹${paymentInfo.advanceAmountInr} நிலுவை)"
+                                    } else {
+                                        "PAYMENT PENDING (₹${paymentInfo.advanceAmountInr} Due)"
+                                    }
+                                },
+                                color = if (isPaid) StatusGreen else MaxGold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.testTag("confirmed_payment_badge")
+                            )
+                            Text(
+                                text = "${if (isTa) "மீதி" else "Bal"}: ₹${paymentInfo.balanceAfterRideInr}",
+                                color = TextPureWhite,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (paymentInfo.utrRef.isNotBlank()) {
+                            Text(
+                                text = "UTR: ${paymentInfo.utrRef}",
+                                color = ElectricCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (!isPaid) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isTa) {
+                                        "பயணம் தொடங்கும் முன் QR மூலம் செலுத்தவும்"
+                                    } else {
+                                        "Pay advance via QR before ride start"
+                                    },
+                                    color = TextOffWhite,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        onVerifyAdvance(
+                                            state.booking.bookingRef,
+                                            paymentInfo.advanceAmountInr
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaxGold,
+                                        contentColor = MidnightNavy
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.testTag("confirmed_verify_advance_btn")
+                                ) {
+                                    Text(
+                                        text = if (isTa) "முன்பணம் உறுதி" else "Confirm Paid",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
                     }

@@ -75,11 +75,16 @@ import androidx.compose.ui.unit.sp
 import com.example.ai.FleetAiInsights
 import com.example.ai.MaxTrackAiService
 import com.example.data.model.Booking
+import com.example.data.model.BookingAdvanceStatus
+import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.BookingStatus
 import com.example.data.model.FleetCategory
 import com.example.data.model.FleetExpansionConfig
 import com.example.data.model.FleetTier
 import com.example.data.model.FleetVehicle
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterEngine
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.TripType
 import com.example.data.model.VehicleAvailability
 import com.example.ui.components.GlassCard
@@ -87,6 +92,7 @@ import com.example.ui.components.GoldGradientButton
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.WhatsAppDispatchDialog
 import com.example.ui.components.dialPhoneNumber
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.DeepRoyalBlue
@@ -133,6 +139,9 @@ fun FleetDashboardScreen(
     vehicles: List<FleetVehicle>,
     bookings: List<Booking>,
     expansionConfig: FleetExpansionConfig,
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap(),
+    onVerifyBookingAdvance: (String, Int, String) -> Unit = { _, _, _ -> },
     onAssignBooking: (Booking, FleetVehicle) -> Unit,
     onStartTrip: (Booking) -> Unit,
     onCompleteTrip: (Booking, Long) -> Unit,
@@ -181,6 +190,7 @@ fun FleetDashboardScreen(
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val isTamil = strings.language == AppLanguage.TA
     val scope = rememberCoroutineScope()
     var activeSection by remember { mutableStateOf(FleetSection.DISPATCH) }
     var searchQuery by remember { mutableStateOf("") }
@@ -339,6 +349,12 @@ fun FleetDashboardScreen(
                         items(dispatchBookings, key = { it.id.ifBlank { it.bookingRef } }) { booking ->
                             DispatchBookingCard(
                                 booking = booking,
+                                paymentConfig = paymentConfig,
+                                paymentVerifications = paymentVerifications,
+                                isTamil = isTamil,
+                                onVerifyAdvance = { advAmt, utr ->
+                                    onVerifyBookingAdvance(booking.bookingRef, advAmt, utr)
+                                },
                                 onAssignClick = { bookingToAssign = booking },
                                 onStartTripClick = { onStartTrip(booking) },
                                 onCompleteTripClick = { bookingToComplete = booking },
@@ -1017,6 +1033,8 @@ fun FleetDashboardScreen(
     if (invoiceBooking != null) {
         PrintableInvoiceDialog(
             booking = invoiceBooking!!,
+            paymentConfig = paymentConfig,
+            paymentVerifications = paymentVerifications,
             onDismiss = { invoiceBooking = null }
         )
     }
@@ -1326,6 +1344,10 @@ private fun KpiMiniCard(
 @Composable
 private fun DispatchBookingCard(
     booking: Booking,
+    paymentConfig: OwnerPaymentMasterConfig,
+    paymentVerifications: Map<String, BookingPaymentVerification>,
+    isTamil: Boolean,
+    onVerifyAdvance: (Int, String) -> Unit,
     onAssignClick: () -> Unit,
     onStartTripClick: () -> Unit,
     onCompleteTripClick: () -> Unit,
@@ -1339,16 +1361,25 @@ private fun DispatchBookingCard(
         BookingStatus.ASSIGNED -> ElectricCyan to StatusCyanBg
         else -> StatusRed to StatusRedBg
     }
+    val payInfo = remember(booking, paymentConfig, paymentVerifications) {
+        OwnerPaymentMasterEngine.parseAdvancePaymentInfo(
+            booking = booking,
+            config = paymentConfig,
+            verifications = paymentVerifications
+        )
+    }
+    val isPaid = payInfo.status == BookingAdvanceStatus.PAID
+    val balanceDue = if (isPaid) payInfo.balanceAfterRideInr else booking.effectiveFareInr().toInt()
 
     GlassCard(goldAccent = status == BookingStatus.PENDING) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${booking.bookingRef} • ₹${booking.estimatedFareInr}",
+                    text = "${booking.bookingRef} • ₹${booking.effectiveFareInr()}",
                     style = MaterialTheme.typography.titleMedium.copy(color = MaxGold, fontWeight = FontWeight.Bold)
                 )
                 Text(
@@ -1356,7 +1387,15 @@ private fun DispatchBookingCard(
                     style = MaterialTheme.typography.bodySmall.copy(color = TextOffWhite)
                 )
             }
-            StatusBadge(status.displayName, color, bg)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                StatusBadge(status.displayName, color, bg)
+                StatusBadge(
+                    label = if (isPaid) "ADVANCE PAID ✔ (₹${payInfo.advanceAmountInr})" else "PAYMENT PENDING (₹${payInfo.advanceAmountInr})",
+                    color = if (isPaid) StatusGreen else StatusAmber,
+                    backgroundColor = if (isPaid) StatusGreenBg else StatusAmberBg,
+                    modifier = Modifier.testTag("dispatch_payment_badge_${booking.bookingRef}")
+                )
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -1369,6 +1408,14 @@ private fun DispatchBookingCard(
             text = "${booking.resolvedTripType().displayName} • ${booking.resolvedVehicleCategory().displayName} • ${booking.journeyDate} ${booking.pickupTime} • ${booking.passengerCount} Pax",
             style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
         )
+        Text(
+            text = if (isTamil) {
+                "பயண முடிவில் மீதி: ₹$balanceDue${if (payInfo.utrRef.isNotBlank()) " • UTR ${payInfo.utrRef}" else ""}"
+            } else {
+                "Balance Due: ₹$balanceDue${if (payInfo.utrRef.isNotBlank()) " • UTR ${payInfo.utrRef}" else ""}"
+            },
+            style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan, fontSize = 10.5.sp)
+        )
 
         if (booking.assignedVehicleReg.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -1376,6 +1423,27 @@ private fun DispatchBookingCard(
                 text = "Assigned: ${booking.assignedVehicleReg} • ${booking.assignedDriverName}",
                 style = MaterialTheme.typography.labelMedium.copy(color = ElectricCyan)
             )
+        }
+
+        if (!isPaid) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { onVerifyAdvance(payInfo.advanceAmountInr, payInfo.utrRef) },
+                border = BorderStroke(1.dp, StatusGreen),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dispatch_verify_advance_${booking.bookingRef}")
+            ) {
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isTamil) "முன்பணம் உறுதி (Verify Advance)" else "Verify Advance (₹${payInfo.advanceAmountInr})",
+                    color = StatusGreen,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))

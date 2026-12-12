@@ -369,11 +369,13 @@ object SlotAvailabilityEngine {
         durationMinutes: Int,
         selectedModel: String,
         otpVerified: Boolean,
+        paymentTag: String = "",
         extraNotes: String = ""
     ): String {
-        val tag = "[${routeMode.name}|${acVariant.name}|DUR:${durationMinutes}m|OTP:${if (otpVerified) "OK" else "PEND"}|${selectedModel.take(30)}]"
+        val tag = "[${routeMode.name}|${acVariant.name}|DUR:${durationMinutes}m|OTP:${if (otpVerified) "OK" else "PEND"}|${selectedModel.take(26)}]"
+        val pay = if (paymentTag.isNotBlank()) " ${paymentTag.trim()}" else ""
         val extra = if (extraNotes.isNotBlank()) " ${extraNotes.trim()}" else ""
-        return (tag + extra).take(290)
+        return (tag + pay + extra).take(295)
     }
 
     suspend fun reverseGeocodeNominatim(latitude: Double, longitude: Double): String = withContext(Dispatchers.IO) {

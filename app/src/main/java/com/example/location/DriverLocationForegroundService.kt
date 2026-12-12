@@ -126,6 +126,7 @@ class DriverLocationForegroundService : Service() {
                             latitude = reading.latitude,
                             longitude = reading.longitude,
                             speedKmh = reading.speedKmh.toDouble(),
+                            bearingDegrees = reading.bearingDegrees,
                             timestampMillis = reading.timestampMillis
                         )
                     )

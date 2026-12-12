@@ -488,11 +488,13 @@ export function buildBookingWizardNotes(params: {
   durationMinutes: number;
   selectedModel: string;
   otpVerified: boolean;
+  paymentTag?: string;
   extraNotes?: string;
 }): string {
   const tag = `[${params.routeMode}|${params.acVariant}|DUR:${Math.round(
     params.durationMinutes
-  )}m|OTP:${params.otpVerified ? 'OK' : 'PEND'}|${params.selectedModel.slice(0, 30)}]`;
+  )}m|OTP:${params.otpVerified ? 'OK' : 'PEND'}|${params.selectedModel.slice(0, 26)}]`;
+  const pay = params.paymentTag?.trim() ? ` ${params.paymentTag.trim()}` : '';
   const extra = params.extraNotes?.trim() ? ` ${params.extraNotes.trim()}` : '';
-  return `${tag}${extra}`.slice(0, 290);
+  return `${tag}${pay}${extra}`.slice(0, 295);
 }

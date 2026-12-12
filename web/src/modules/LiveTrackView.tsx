@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -7,9 +7,11 @@ import {
   MessageCircle,
   Navigation,
   PhoneCall,
+  Play,
   Radio,
   Satellite,
-  ShieldCheck
+  ShieldCheck,
+  Square
 } from 'lucide-react';
 import {
   DriverMorningOdometerCard,
@@ -31,16 +33,27 @@ import {
   VEHICLE_AVAILABILITY_DISPLAY
 } from '../types/maxtrack';
 import {
+  computeBearingDegrees,
+  DINDIGUL_DEMO_RIDE_WAYPOINTS,
   GpsFixSample,
   VehicleShiftTelemetry
 } from '../utils/gpsTelemetryEngine';
 import { TollgateRemoteConfig } from '../utils/tollgateAnalyzer';
+import {
+  BookingPaymentVerificationRecord,
+  getActiveOwnerPaymentConfig,
+  loadBookingPaymentVerifications,
+  OwnerPaymentMasterConfig,
+  parseAdvancePaymentInfo
+} from '../utils/ownerPaymentMaster';
 
 interface LiveTrackViewProps {
   vehicles: FleetVehicle[];
   bookings: Booking[];
   tariffs?: TariffPlan[];
   tollgateConfig?: TollgateRemoteConfig;
+  paymentConfig?: OwnerPaymentMasterConfig;
+  paymentVerifications?: Record<string, BookingPaymentVerificationRecord>;
   telemetryMap?: Record<string, VehicleShiftTelemetry>;
   strings: AppStrings;
   focusedBookingId: string | null;
@@ -65,6 +78,7 @@ interface LiveTrackViewProps {
   onStartTrip: (booking: Booking) => Promise<void>;
   onUpdateTripProgress: (booking: Booking, progress: number, eta: number) => Promise<void>;
   onCompleteTrip: (booking: Booking, finalFareInr: number) => Promise<void>;
+  onVerifyBookingAdvance?: (bookingRef: string, advanceAmountInr: number, utrRef?: string) => void;
 }
 
 type TrackRoleMode = 'MANAGER' | 'CUSTOMER';
@@ -82,6 +96,8 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
   bookings,
   tariffs = [],
   tollgateConfig,
+  paymentConfig,
+  paymentVerifications,
   telemetryMap = {},
   strings,
   focusedBookingId,
@@ -97,8 +113,11 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
   onToggleVehicleDuty,
   onStartTrip,
   onUpdateTripProgress,
-  onCompleteTrip
+  onCompleteTrip,
+  onVerifyBookingAdvance
 }) => {
+  const resolvedPaymentConfig = paymentConfig ?? getActiveOwnerPaymentConfig();
+  const resolvedVerifications = paymentVerifications ?? loadBookingPaymentVerifications();
   const [roleMode, setRoleMode] = useState<TrackRoleMode>(
     initialMode ?? (focusedBookingId ? 'CUSTOMER' : 'MANAGER')
   );
@@ -107,6 +126,12 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
   const [gpsStatusMsg, setGpsStatusMsg] = useState<string | null>(null);
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
   const [whatsAppBooking, setWhatsAppBooking] = useState<Booking | null>(null);
+  const [demoSimActive, setDemoSimActive] = useState(false);
+  const [demoStepIndex, setDemoStepIndex] = useState(0);
+  const [trailPoints, setTrailPoints] = useState<[number, number][]>([]);
+  const demoStepRef = useRef(0);
+  const demoTimerRef = useRef<number | null>(null);
+  const demoLastCoordRef = useRef<{ lat: number; lng: number } | null>(null);
 
   const geo = useBrowserGeolocation();
   const isTamil = strings.language === 'ta';
@@ -184,10 +209,12 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
     setGpsStatusMsg(null);
     geo.startTracking((fix) => {
       const landmark = nearestLandmarkName(fix.latitude, fix.longitude);
+      setTrailPoints((prev) => [...prev.slice(-39), [fix.latitude, fix.longitude]]);
       onRecordGpsFix?.(activeDriverVehicle.id, {
         latitude: fix.latitude,
         longitude: fix.longitude,
         speedKmh: fix.speedKmh,
+        bearingDegrees: fix.headingDegrees ?? undefined,
         timestampMillis: fix.timestampMillis
       });
       void onUpdateVehicleGps({
@@ -215,7 +242,105 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
     }
   };
 
+  const pushDemoWaypoint = (stepIdx: number) => {
+    if (!activeDriverVehicle) return;
+    const wp = DINDIGUL_DEMO_RIDE_WAYPOINTS[stepIdx % DINDIGUL_DEMO_RIDE_WAYPOINTS.length];
+    const prevCoord = demoLastCoordRef.current;
+    const bearing = prevCoord
+      ? computeBearingDegrees(prevCoord.lat, prevCoord.lng, wp.latitude, wp.longitude)
+      : computeBearingDegrees(
+          wp.latitude,
+          wp.longitude,
+          DINDIGUL_DEMO_RIDE_WAYPOINTS[(stepIdx + 1) % DINDIGUL_DEMO_RIDE_WAYPOINTS.length].latitude,
+          DINDIGUL_DEMO_RIDE_WAYPOINTS[(stepIdx + 1) % DINDIGUL_DEMO_RIDE_WAYPOINTS.length].longitude
+        );
+    demoLastCoordRef.current = { lat: wp.latitude, lng: wp.longitude };
+
+    // Use realistic 180s interval spacing between Dindigul -> Oddanchatram -> Palani demo points
+    const existingTel = telemetryMap[activeDriverVehicle.id];
+    const baseTs = existingTel?.lastFixTimestampMillis ?? Date.now();
+    const nextTs = Math.max(Date.now(), baseTs + 180_000);
+
+    setTrailPoints((prev) =>
+      stepIdx === 0 ? [[wp.latitude, wp.longitude]] : [...prev.slice(-39), [wp.latitude, wp.longitude]]
+    );
+
+    onRecordGpsFix?.(activeDriverVehicle.id, {
+      latitude: wp.latitude,
+      longitude: wp.longitude,
+      speedKmh: wp.speedKmh,
+      bearingDegrees: bearing,
+      locationNameEn: wp.locationNameEn,
+      locationNameTa: wp.locationNameTa,
+      timestampMillis: nextTs
+    });
+
+    void onUpdateVehicleGps({
+      vehicleId: activeDriverVehicle.id,
+      latitude: wp.latitude,
+      longitude: wp.longitude,
+      speedKmh: wp.speedKmh,
+      locationName: isTamil ? wp.locationNameTa : wp.locationNameEn,
+      routeName: wp.routeName,
+      gpsTimestampMillis: nextTs
+    }).catch(() => {});
+  };
+
+  const handleToggleDemoSimulation = () => {
+    if (!activeDriverVehicle) return;
+    if (demoSimActive) {
+      if (demoTimerRef.current !== null) {
+        window.clearInterval(demoTimerRef.current);
+        demoTimerRef.current = null;
+      }
+      setDemoSimActive(false);
+      return;
+    }
+
+    const existingTel = telemetryMap[activeDriverVehicle.id];
+    if (!existingTel?.shiftActive) {
+      onStartDriverShift?.(activeDriverVehicle, existingTel?.morningOdometerKm ?? 45210);
+    }
+    if (!activeDriverVehicle.onDuty) {
+      void onToggleVehicleDuty(activeDriverVehicle, true).catch(() => {});
+    }
+    setSelectedVehicleId(activeDriverVehicle.id);
+    demoStepRef.current = 0;
+    setDemoStepIndex(0);
+    demoLastCoordRef.current = null;
+    setDemoSimActive(true);
+    pushDemoWaypoint(0);
+
+    demoTimerRef.current = window.setInterval(() => {
+      const nextStep = (demoStepRef.current + 1) % DINDIGUL_DEMO_RIDE_WAYPOINTS.length;
+      demoStepRef.current = nextStep;
+      setDemoStepIndex(nextStep);
+      pushDemoWaypoint(nextStep);
+    }, 1500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (demoTimerRef.current !== null) {
+        window.clearInterval(demoTimerRef.current);
+      }
+    };
+  }, []);
+
   const activeDriverTelemetry = activeDriverVehicle ? telemetryMap[activeDriverVehicle.id] : undefined;
+
+  const bearingByVehicleId = useMemo(() => {
+    const map: Record<string, number> = {};
+    Object.values(telemetryMap).forEach((t) => {
+      if (typeof t.bearingDegrees === 'number') {
+        map[t.vehicleId] = t.bearingDegrees;
+      }
+    });
+    if (activeDriverVehicle && geo.fix?.headingDegrees != null) {
+      map[activeDriverVehicle.id] = geo.fix.headingDegrees;
+    }
+    return map;
+  }, [telemetryMap, activeDriverVehicle, geo.fix]);
 
   const mapVehicles = roleMode === 'CUSTOMER' && selectedVehicle ? [selectedVehicle] : filteredVehicles;
   const liveUserGps = geo.fix
@@ -283,90 +408,195 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
       </div>
 
       {/* Merged Active Trip Status + OTP + Digital Invoice + 24x7 Support Card */}
-      {highlightedTrip && (
-        <div className="mt-card mt-card-gold" data-testid="live-trip-status-hub">
-          <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 8 }}>
-            <div>
-              <div className="mt-section-label" style={{ marginBottom: 2 }}>
-                {isTamil ? 'பயண நிலை & டிஜிட்டல் ரசீது' : 'TRIP STATUS & DIGITAL INVOICE'}
+      {highlightedTrip && (() => {
+        const hubPay = parseAdvancePaymentInfo(
+          highlightedTrip,
+          resolvedPaymentConfig,
+          resolvedVerifications
+        );
+        const hubBalance =
+          hubPay.status === 'PAID'
+            ? hubPay.balanceAfterRideInr
+            : effectiveFareInr(highlightedTrip);
+        return (
+          <div className="mt-card mt-card-gold" data-testid="live-trip-status-hub">
+            <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 8 }}>
+              <div>
+                <div className="mt-section-label" style={{ marginBottom: 2 }}>
+                  {isTamil ? 'பயண நிலை & டிஜிட்டல் ரசீது' : 'TRIP STATUS & DIGITAL INVOICE'}
+                </div>
+                <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--mt-gold)' }}>
+                  {highlightedTrip.bookingRef} • {formatInr(effectiveFareInr(highlightedTrip))}
+                </div>
+                <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 2 }}>
+                  {highlightedTrip.pickupLocation} ➔ {highlightedTrip.dropLocation}
+                </div>
               </div>
-              <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--mt-gold)' }}>
-                {highlightedTrip.bookingRef} • {formatInr(effectiveFareInr(highlightedTrip))}
-              </div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 2 }}>
-                {highlightedTrip.pickupLocation} ➔ {highlightedTrip.dropLocation}
-              </div>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
-              <span
-                className={`mt-badge ${
-                  highlightedTrip.status === 'ACTIVE'
-                    ? 'mt-badge-red'
-                    : highlightedTrip.status === 'COMPLETED'
-                      ? 'mt-badge-green'
-                      : 'mt-badge-cyan'
-                }`}
-              >
-                {BOOKING_STATUS_DISPLAY[highlightedTrip.status]}
-              </span>
-              {(highlightedTrip.status === 'ASSIGNED' || highlightedTrip.status === 'ACTIVE') && (
-                <span className="mt-badge mt-badge-amber" data-testid="live-boarding-otp">
-                  <ShieldCheck size={11} />
-                  <span>OTP {deriveBoardingOtp(highlightedTrip)}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
+                <span
+                  className={`mt-badge ${
+                    highlightedTrip.status === 'ACTIVE'
+                      ? 'mt-badge-red'
+                      : highlightedTrip.status === 'COMPLETED'
+                        ? 'mt-badge-green'
+                        : 'mt-badge-cyan'
+                  }`}
+                >
+                  {BOOKING_STATUS_DISPLAY[highlightedTrip.status]}
                 </span>
+                <span
+                  className={`mt-badge ${hubPay.status === 'PAID' ? 'mt-badge-green' : 'mt-badge-amber'}`}
+                  data-testid="live-hub-payment-badge"
+                >
+                  {hubPay.status === 'PAID'
+                    ? `ADVANCE PAID ✔ (${formatInr(hubPay.advanceAmountInr)})`
+                    : `PAYMENT PENDING (${formatInr(hubPay.advanceAmountInr)})`}
+                </span>
+                {(highlightedTrip.status === 'ASSIGNED' || highlightedTrip.status === 'ACTIVE') && (
+                  <span className="mt-badge mt-badge-amber" data-testid="live-boarding-otp">
+                    <ShieldCheck size={11} />
+                    <span>OTP {deriveBoardingOtp(highlightedTrip)}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-muted" style={{ fontSize: 11.5, marginBottom: 6 }}>
+              {highlightedTrip.assignedVehicleReg
+                ? `${highlightedTrip.assignedVehicleReg} • Driver: ${highlightedTrip.assignedDriverName}`
+                : 'Dindigul 24x7 Command Desk Dispatch'}
+              {' • '}
+              {highlightedTrip.journeyDate} {highlightedTrip.pickupTime}
+            </div>
+
+            <div style={{ fontSize: 11.5, color: '#a7bce2', marginBottom: 8 }}>
+              {isTamil ? 'பயண முடிவில் மீதித் தொகை:' : 'Balance Due:'}{' '}
+              <strong className="mt-cyan-text">{formatInr(hubBalance)}</strong>
+              {hubPay.utrRef ? ` • UTR: ${hubPay.utrRef}` : ''}
+            </div>
+
+            <div className="mt-chips-wrap">
+              {hubPay.status === 'PENDING' && (
+                <button
+                  type="button"
+                  className="mt-btn-outline mt-btn-green"
+                  style={{ width: 'auto', minHeight: 38, padding: '6px 12px', fontSize: 11.5 }}
+                  data-testid="live-hub-verify-advance-btn"
+                  onClick={() =>
+                    onVerifyBookingAdvance?.(
+                      highlightedTrip.bookingRef,
+                      hubPay.advanceAmountInr,
+                      hubPay.utrRef
+                    )
+                  }
+                >
+                  <span>{isTamil ? 'முன்பணம் உறுதி (Verify)' : 'Verify Advance'}</span>
+                </button>
               )}
+              <button
+                type="button"
+                className="mt-btn-gold"
+                style={{ width: 'auto', minHeight: 40, padding: '8px 14px', fontSize: 12 }}
+                data-testid="live-digital-invoice-btn"
+                onClick={() => setInvoiceBooking(highlightedTrip)}
+              >
+                <FileText size={14} />
+                <span>{isTamil ? 'டிஜிட்டல் பில் PDF' : 'DIGITAL INVOICE'}</span>
+              </button>
+              <button
+                type="button"
+                className="mt-btn-outline mt-btn-whatsapp"
+                data-testid="live-whatsapp-receipt-btn"
+                onClick={() => setWhatsAppBooking(highlightedTrip)}
+              >
+                <MessageCircle size={14} />
+                <span>{isTamil ? 'வாட்ஸ்அப்' : 'WHATSAPP'}</span>
+              </button>
+              <a
+                href="tel:04512888777"
+                className="mt-btn-outline mt-btn-green"
+                data-testid="live-trip-support-call-btn"
+              >
+                <Headphones size={14} />
+                <span>{isTamil ? '24x7 உதவி: 0451-2 888 777' : '24x7 SUPPORT'}</span>
+              </a>
             </div>
           </div>
+        );
+      })()}
 
-          <div className="mt-muted" style={{ fontSize: 11.5, marginBottom: 8 }}>
-            {highlightedTrip.assignedVehicleReg
-              ? `${highlightedTrip.assignedVehicleReg} • Driver: ${highlightedTrip.assignedDriverName}`
-              : 'Dindigul 24x7 Command Desk Dispatch'}
-            {' • '}
-            {highlightedTrip.journeyDate} {highlightedTrip.pickupTime}
-          </div>
-
-          <div className="mt-chips-wrap">
-            <button
-              type="button"
-              className="mt-btn-gold"
-              style={{ width: 'auto', minHeight: 40, padding: '8px 14px', fontSize: 12 }}
-              data-testid="live-digital-invoice-btn"
-              onClick={() => setInvoiceBooking(highlightedTrip)}
-            >
-              <FileText size={14} />
-              <span>{isTamil ? 'டிஜிட்டல் பில் PDF' : 'DIGITAL INVOICE'}</span>
-            </button>
-            <button
-              type="button"
-              className="mt-btn-outline mt-btn-whatsapp"
-              data-testid="live-whatsapp-receipt-btn"
-              onClick={() => setWhatsAppBooking(highlightedTrip)}
-            >
-              <MessageCircle size={14} />
-              <span>{isTamil ? 'வாட்ஸ்அப்' : 'WHATSAPP'}</span>
-            </button>
-            <a
-              href="tel:04512888777"
-              className="mt-btn-outline mt-btn-green"
-              data-testid="live-trip-support-call-btn"
-            >
-              <Headphones size={14} />
-              <span>{isTamil ? '24x7 உதவி: 0451-2 888 777' : '24x7 SUPPORT'}</span>
-            </a>
-          </div>
-        </div>
-      )}
-
-      {/* Real Zero-Cost Dark OpenStreetMap Live GPS Map */}
+      {/* Real Zero-Cost OpenStreetMap Street & Satellite Live GPS Map */}
       <div className="mt-card">
         <OsmLiveMap
           vehicles={mapVehicles}
           selectedVehicleId={selectedVehicle?.id}
           activeBooking={matchingBooking}
           liveUserGps={liveUserGps}
+          bearingByVehicleId={bearingByVehicleId}
+          trailPoints={trailPoints}
+          isTamil={isTamil}
           onSelectVehicle={(id) => setSelectedVehicleId(id)}
         />
+
+        {/* Demo Live Ride Simulation Bar (Test Moving Cab + Bearing Rotation + Odometer) */}
+        {activeDriverVehicle && (
+          <div
+            style={{
+              marginTop: 10,
+              padding: '9px 11px',
+              borderRadius: 12,
+              background: demoSimActive
+                ? 'rgba(0, 229, 255, 0.12)'
+                : 'rgba(3, 11, 38, 0.72)',
+              border: `1px solid ${demoSimActive ? 'rgba(0, 229, 255, 0.65)' : 'rgba(255, 193, 7, 0.35)'}`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap'
+            }}
+            data-testid="demo-live-ride-bar"
+          >
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontWeight: 800, fontSize: 12, color: 'var(--mt-gold)' }}>
+                {isTamil
+                  ? 'டெமோ நேரடி பயண சிமுலேஷன் (Dindigul ➔ Palani)'
+                  : 'Demo Live Ride Simulation (Dindigul ➔ Palani)'}
+              </div>
+              <div className="mt-muted" style={{ fontSize: 11 }} data-testid="demo-live-ride-status">
+                {demoSimActive
+                  ? (() => {
+                      const wp =
+                        DINDIGUL_DEMO_RIDE_WAYPOINTS[
+                          demoStepIndex % DINDIGUL_DEMO_RIDE_WAYPOINTS.length
+                        ];
+                      return `${activeDriverVehicle.regNumber} • ${
+                        isTamil ? wp.locationNameTa : wp.locationNameEn
+                      } (${wp.speedKmh} km/h)`;
+                    })()
+                  : isTamil
+                    ? 'நகரும் கார் அனிமேஷன் & நேரடி ஓடோமீட்டர் சோதனை'
+                    : 'Test moving cab icon, heading rotation & glowing route'}
+              </div>
+            </div>
+            <button
+              type="button"
+              className={demoSimActive ? 'mt-btn-outline mt-btn-danger' : 'mt-btn-gold'}
+              style={{ width: 'auto', minHeight: 38, padding: '6px 12px', fontSize: 11.5 }}
+              data-testid="demo-live-ride-toggle"
+              onClick={handleToggleDemoSimulation}
+            >
+              {demoSimActive ? <Square size={13} /> : <Play size={13} />}
+              <span>
+                {demoSimActive
+                  ? isTamil
+                    ? 'நிறுத்து (Stop Demo)'
+                    : 'Stop Demo'
+                  : 'Demo Live Ride Simulation'}
+              </span>
+            </button>
+          </div>
+        )}
 
         {/* Horizontal Clickable Vehicle Chips */}
         <div className="mt-hscroll" style={{ marginTop: 10 }} data-testid="radar-vehicle-chips">
@@ -485,71 +715,130 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
           </div>
 
           {/* Matching Booking Strip + Live Trip Actions (Start / +25% / Complete) */}
-          {matchingBooking && (
-            <div
-              style={{
-                marginBottom: 10,
-                padding: 11,
-                borderRadius: 12,
-                background: 'rgba(3,11,38,0.78)',
-                border: '1px solid rgba(255,193,7,0.45)'
-              }}
-              data-testid="live-matching-booking-strip"
-            >
-              <div style={{ fontWeight: 800, fontSize: 12.5, color: 'var(--mt-gold)', marginBottom: 4 }}>
-                TRIP {matchingBooking.bookingRef}: {matchingBooking.pickupLocation} → {matchingBooking.dropLocation}
-              </div>
-              <div className="mt-row" style={{ fontSize: 11.5, marginBottom: 6 }}>
-                <span className="mt-muted">Progress: {matchingBooking.progressPercent}%</span>
-                <span className="mt-cyan-text">ETA {matchingBooking.etaMinutes} mins</span>
-              </div>
-              <div className="mt-progress-track" style={{ marginBottom: 10 }}>
-                <div
-                  className="mt-progress-fill"
-                  style={{ width: `${Math.min(100, Math.max(0, matchingBooking.progressPercent))}%` }}
-                />
-              </div>
-
-              <div className="mt-chips-wrap">
-                {matchingBooking.status === 'ASSIGNED' && (
-                  <button
-                    type="button"
-                    className="mt-btn-gold"
-                    style={{ width: 'auto', minHeight: 40, padding: '8px 14px', fontSize: 12 }}
-                    data-testid="live-start-trip-btn"
-                    onClick={() => void onStartTrip(matchingBooking)}
+          {matchingBooking && (() => {
+            const matchPay = parseAdvancePaymentInfo(
+              matchingBooking,
+              resolvedPaymentConfig,
+              resolvedVerifications
+            );
+            const matchBalance =
+              matchPay.status === 'PAID'
+                ? matchPay.balanceAfterRideInr
+                : effectiveFareInr(matchingBooking);
+            return (
+              <div
+                style={{
+                  marginBottom: 10,
+                  padding: 11,
+                  borderRadius: 12,
+                  background: 'rgba(3,11,38,0.78)',
+                  border: '1px solid rgba(255,193,7,0.45)'
+                }}
+                data-testid="live-matching-booking-strip"
+              >
+                <div className="mt-row" style={{ alignItems: 'flex-start', gap: 6, marginBottom: 4 }}>
+                  <div style={{ fontWeight: 800, fontSize: 12.5, color: 'var(--mt-gold)' }}>
+                    TRIP {matchingBooking.bookingRef}: {matchingBooking.pickupLocation} → {matchingBooking.dropLocation}
+                  </div>
+                  <span
+                    className={`mt-badge ${matchPay.status === 'PAID' ? 'mt-badge-green' : 'mt-badge-amber'}`}
+                    style={{ fontSize: 10 }}
+                    data-testid="live-trip-payment-badge"
                   >
-                    {strings.startTripCta}
-                  </button>
-                )}
-                {matchingBooking.status === 'ACTIVE' && (
-                  <>
+                    {matchPay.status === 'PAID' ? 'ADVANCE PAID ✔' : 'PAYMENT PENDING'}
+                  </span>
+                </div>
+                <div className="mt-row" style={{ fontSize: 11, marginBottom: 6 }}>
+                  <span className="mt-muted">
+                    {isTamil ? 'முன்பணம்:' : 'Advance:'} {formatInr(matchPay.advanceAmountInr)} •{' '}
+                    {isTamil ? 'மீதி:' : 'Balance:'} {formatInr(matchBalance)}
+                  </span>
+                  {matchPay.utrRef && <span className="mt-cyan-text">UTR {matchPay.utrRef}</span>}
+                </div>
+                {resolvedPaymentConfig.requireAdvanceBeforeRide &&
+                  matchPay.status === 'PENDING' &&
+                  matchingBooking.status === 'ASSIGNED' && (
+                    <div
+                      className="mt-banner mt-banner-amber"
+                      style={{ marginBottom: 8, padding: '6px 9px', fontSize: 11 }}
+                      data-testid="live-advance-warning"
+                    >
+                      <span>
+                        {isTamil
+                          ? `பயணம் தொடங்கும் முன் ${formatInr(matchPay.advanceAmountInr)} முன்பணம் நிலுவையில் உள்ளது.`
+                          : `Pre-ride advance of ${formatInr(matchPay.advanceAmountInr)} is pending verification.`}
+                      </span>
+                    </div>
+                  )}
+                <div className="mt-row" style={{ fontSize: 11.5, marginBottom: 6 }}>
+                  <span className="mt-muted">Progress: {matchingBooking.progressPercent}%</span>
+                  <span className="mt-cyan-text">ETA {matchingBooking.etaMinutes} mins</span>
+                </div>
+                <div className="mt-progress-track" style={{ marginBottom: 10 }}>
+                  <div
+                    className="mt-progress-fill"
+                    style={{ width: `${Math.min(100, Math.max(0, matchingBooking.progressPercent))}%` }}
+                  />
+                </div>
+
+                <div className="mt-chips-wrap">
+                  {matchPay.status === 'PENDING' && (
                     <button
                       type="button"
-                      className="mt-btn-outline"
-                      data-testid="live-progress-plus25-btn"
-                      onClick={() => {
-                        const nextPct = Math.min(95, matchingBooking.progressPercent + 25);
-                        const nextEta = Math.max(2, Math.round((100 - nextPct) / 3));
-                        void onUpdateTripProgress(matchingBooking, nextPct, nextEta);
-                      }}
+                      className="mt-btn-outline mt-btn-green"
+                      style={{ width: 'auto', minHeight: 38, padding: '6px 12px', fontSize: 11.5 }}
+                      data-testid="live-verify-advance-btn"
+                      onClick={() =>
+                        onVerifyBookingAdvance?.(
+                          matchingBooking.bookingRef,
+                          matchPay.advanceAmountInr,
+                          matchPay.utrRef
+                        )
+                      }
                     >
-                      +25% PROGRESS
+                      <span>{isTamil ? 'முன்பணம் உறுதி' : 'Verify Advance'}</span>
                     </button>
+                  )}
+                  {matchingBooking.status === 'ASSIGNED' && (
                     <button
                       type="button"
                       className="mt-btn-gold"
                       style={{ width: 'auto', minHeight: 40, padding: '8px 14px', fontSize: 12 }}
-                      data-testid="live-complete-trip-btn"
-                      onClick={() => void onCompleteTrip(matchingBooking, effectiveFareInr(matchingBooking))}
+                      data-testid="live-start-trip-btn"
+                      onClick={() => void onStartTrip(matchingBooking)}
                     >
-                      COMPLETE
+                      {strings.startTripCta}
                     </button>
-                  </>
-                )}
+                  )}
+                  {matchingBooking.status === 'ACTIVE' && (
+                    <>
+                      <button
+                        type="button"
+                        className="mt-btn-outline"
+                        data-testid="live-progress-plus25-btn"
+                        onClick={() => {
+                          const nextPct = Math.min(95, matchingBooking.progressPercent + 25);
+                          const nextEta = Math.max(2, Math.round((100 - nextPct) / 3));
+                          void onUpdateTripProgress(matchingBooking, nextPct, nextEta);
+                        }}
+                      >
+                        +25% PROGRESS
+                      </button>
+                      <button
+                        type="button"
+                        className="mt-btn-gold"
+                        style={{ width: 'auto', minHeight: 40, padding: '8px 14px', fontSize: 12 }}
+                        data-testid="live-complete-trip-btn"
+                        onClick={() => void onCompleteTrip(matchingBooking, effectiveFareInr(matchingBooking))}
+                      >
+                        COMPLETE
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div className="mt-grid-2">
             <a href={`tel:${selectedVehicle.driverMobile}`} className="mt-btn-outline mt-btn-green">
@@ -774,6 +1063,8 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
           booking={invoiceBooking}
           tariffs={tariffs}
           tollgateConfig={tollgateConfig}
+          paymentConfig={resolvedPaymentConfig}
+          paymentVerifications={resolvedVerifications}
           strings={strings}
           onClose={() => setInvoiceBooking(null)}
         />

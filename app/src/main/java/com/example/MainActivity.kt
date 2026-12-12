@@ -39,6 +39,7 @@ import com.example.data.MaxTrackDataSource
 import com.example.data.MaxTrackRepository
 import com.example.data.model.CorporateAccountRecord
 import com.example.data.model.FleetExpenseEntry
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.RebookRoutePreset
 import com.example.data.model.TaxiMasterTelemetry
 import com.example.data.model.TaxiServiceEntry
@@ -106,8 +107,9 @@ fun MaxTrackAppRoot(
     val appStrings = remember(language) { stringsFor(language) }
     var showSplash by remember { mutableStateOf(startOnSplash) }
 
-    // Monitor real Android network connectivity for offline banner & auto-reconnect sync
+    // Load persisted Owner Payment & QR config plus monitor real Android network connectivity
     LaunchedEffect(context) {
+        runCatching { OwnerPaymentMasterStore.init(context) }
         runCatching {
             NetworkStatusMonitor(context).observeOnline().collect { online ->
                 viewModel.updateNetworkStatus(online)
@@ -144,6 +146,8 @@ fun MaxTrackMainShell(
     val profilesState by viewModel.profilesState.collectAsStateWithLifecycle()
     val expansionConfig by viewModel.expansionConfig.collectAsStateWithLifecycle()
     val tollgateConfig by viewModel.tollgateConfig.collectAsStateWithLifecycle()
+    val paymentConfig by viewModel.paymentConfig.collectAsStateWithLifecycle()
+    val paymentVerifications by viewModel.paymentVerifications.collectAsStateWithLifecycle()
     val vehicleTelemetryMap by viewModel.vehicleTelemetryMap.collectAsStateWithLifecycle()
     val summary by viewModel.fleetSummary.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmittingBooking.collectAsStateWithLifecycle()
@@ -334,7 +338,12 @@ fun MaxTrackMainShell(
                                     onNotify = { viewModel.postStatusBanner(it) },
                                     rebookPreset = rebookPreset,
                                     onConsumeRebookPreset = { rebookPreset = null },
-                                    tollgateConfig = tollgateConfig
+                                    tollgateConfig = tollgateConfig,
+                                    paymentConfig = paymentConfig,
+                                    paymentVerifications = paymentVerifications,
+                                    onVerifyBookingAdvance = { ref, adv, utr ->
+                                        viewModel.verifyBookingAdvance(context, ref, adv, utr)
+                                    }
                                 )
 
                                 MainNavTab.LIVE_TRACK -> LiveTrackScreen(
@@ -342,6 +351,11 @@ fun MaxTrackMainShell(
                                     bookings = bookings,
                                     tariffs = tariffs,
                                     tollgateConfig = tollgateConfig,
+                                    paymentConfig = paymentConfig,
+                                    paymentVerifications = paymentVerifications,
+                                    onVerifyBookingAdvance = { ref, adv, utr ->
+                                        viewModel.verifyBookingAdvance(context, ref, adv, utr)
+                                    },
                                     telemetryMap = vehicleTelemetryMap,
                                     selectedDriverVehicleId = selectedDriverVehicleId,
                                     focusedBookingId = focusedTrackBookingId,
@@ -353,13 +367,18 @@ fun MaxTrackMainShell(
                                     },
                                     onCompleteTrip = { bk, fare -> viewModel.completeTrip(bk, fare) },
                                     onStartDriverShift = { veh, odo -> viewModel.startDriverShift(veh, odo) },
-                                    onEndDriverShift = { vid -> viewModel.endDriverShift(vid) }
+                                    onEndDriverShift = { vid -> viewModel.endDriverShift(vid) },
+                                    onRecordGpsFix = { vid, fix -> viewModel.recordGpsFix(vid, fix) },
+                                    onPushDriverGps = { veh, lat, lng, spd, ts ->
+                                        viewModel.pushDriverLiveGps(veh, lat, lng, spd, ts)
+                                    }
                                 )
 
                                 MainNavTab.TOUR -> TourPackagesScreen(
                                     packages = tourPackages,
                                     tariffs = tariffs,
                                     tollgateConfig = tollgateConfig,
+                                    paymentConfig = paymentConfig,
                                     onBookTour = { pickup, drop, pax ->
                                         rebookPreset = RebookRoutePreset(pickup, drop, pax)
                                         viewModel.selectTab(MainNavTab.BOOK)
@@ -382,6 +401,12 @@ fun MaxTrackMainShell(
                                     expansionConfig = expansionConfig,
                                     tollgateConfig = tollgateConfig,
                                     onSaveTollgateConfig = { viewModel.updateTollgateConfig(it) },
+                                    paymentConfig = paymentConfig,
+                                    paymentVerifications = paymentVerifications,
+                                    onSavePaymentConfig = { viewModel.updatePaymentConfig(context, it) },
+                                    onVerifyBookingAdvance = { ref, adv, utr ->
+                                        viewModel.verifyBookingAdvance(context, ref, adv, utr)
+                                    },
                                     tourPackages = tourPackages,
                                     expenses = expenses,
                                     corporateAccounts = corporateAccounts,
@@ -389,6 +414,10 @@ fun MaxTrackMainShell(
                                     vehicleTelemetryMap = vehicleTelemetryMap,
                                     onStartDriverShift = { veh, odo -> viewModel.startDriverShift(veh, odo) },
                                     onEndDriverShift = { vid -> viewModel.endDriverShift(vid) },
+                                    onRecordGpsFix = { vid, fix -> viewModel.recordGpsFix(vid, fix) },
+                                    onPushDriverGps = { veh, lat, lng, spd, ts ->
+                                        viewModel.pushDriverLiveGps(veh, lat, lng, spd, ts)
+                                    },
                                     onUpdateManualClosingOdometer = { vid, closing ->
                                         viewModel.updateManualClosingOdometer(vid, closing)
                                     },

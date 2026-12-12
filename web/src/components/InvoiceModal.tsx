@@ -16,18 +16,29 @@ import {
   TollgateRemoteConfig
 } from '../utils/tollgateAnalyzer';
 import { extractHillChargeInr, isHillDestination } from '../utils/tourAndTariffEngine';
+import {
+  BookingPaymentVerificationRecord,
+  getActiveOwnerPaymentConfig,
+  loadBookingPaymentVerifications,
+  OwnerPaymentMasterConfig,
+  parseAdvancePaymentInfo
+} from '../utils/ownerPaymentMaster';
 
 interface InvoiceModalProps {
   booking: Booking;
   tariffs?: TariffPlan[];
   tollgateConfig?: TollgateRemoteConfig;
+  paymentConfig?: OwnerPaymentMasterConfig;
+  paymentVerifications?: Record<string, BookingPaymentVerificationRecord>;
   strings: AppStrings;
   onClose: () => void;
 }
 
 export function buildInvoiceText(
   booking: Booking,
-  tollgateConfig?: TollgateRemoteConfig
+  tollgateConfig?: TollgateRemoteConfig,
+  paymentConfig?: OwnerPaymentMasterConfig,
+  paymentVerifications?: Record<string, BookingPaymentVerificationRecord>
 ): string {
   const totalFare = effectiveFareInr(booking);
   const isRound = /ROUND_TRIP|ROUND TRIP|RETURN/i.test(booking.notes);
@@ -43,6 +54,15 @@ export function buildInvoiceText(
   const remaining = Math.max(0, totalFare - tollPortion);
   const basePortion = Math.floor(remaining * 0.85);
   const allowancePortion = remaining - basePortion;
+  const payInfo = parseAdvancePaymentInfo(
+    booking,
+    paymentConfig ?? getActiveOwnerPaymentConfig(),
+    paymentVerifications ?? loadBookingPaymentVerifications()
+  );
+  const advStatusLabel =
+    payInfo.status === 'PAID'
+      ? `ADVANCE PAID ✔ (${formatInr(payInfo.advanceAmountInr)}${payInfo.utrRef ? ` • UTR ${payInfo.utrRef}` : ''})`
+      : `PAYMENT PENDING (${formatInr(payInfo.advanceAmountInr)} Advance)`;
   return [
     'MAX TRACK CALL TAXI & CAB SERVICE',
     'NEXT GENERATION MOBILITY • DINDIGUL',
@@ -61,6 +81,8 @@ export function buildInvoiceText(
     `Driver Allowance       : ${formatInr(allowancePortion)}`,
     `${tollAnalysis.lineItemLabelTa}: ${formatInr(tollPortion)}`,
     `TOTAL PAYABLE          : ${formatInr(totalFare)}`,
+    `Advance Payment        : ${advStatusLabel}`,
+    `Balance Due            : ${formatInr(payInfo.status === 'PAID' ? payInfo.balanceAfterRideInr : totalFare)}`,
     '----------------------------------------',
     'MAX TRACK CALL TAXI & CAB SERVICE • Dindigul 624001',
     '24x7 Desk: 0451-2 888 777 | 7094888777',
@@ -72,12 +94,20 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   booking,
   tariffs = [],
   tollgateConfig,
+  paymentConfig,
+  paymentVerifications,
   strings,
   onClose
 }) => {
   const [shareNote, setShareNote] = useState<string | null>(null);
   const isTa = strings.language === 'ta';
   const totalFare = effectiveFareInr(booking);
+  const payInfo = parseAdvancePaymentInfo(
+    booking,
+    paymentConfig ?? getActiveOwnerPaymentConfig(),
+    paymentVerifications ?? loadBookingPaymentVerifications()
+  );
+  const balanceDue = payInfo.status === 'PAID' ? payInfo.balanceAfterRideInr : totalFare;
   const matchedTariff = tariffs.find((t) => t.category === booking.vehicleCategory);
   const appliedPerKm =
     booking.tripType === 'LOCAL'
@@ -104,7 +134,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
   const basePortion = Math.max(0, afterToll - allowancePortion);
 
   const handleShare = async () => {
-    const text = buildInvoiceText(booking, tollgateConfig);
+    const text = buildInvoiceText(booking, tollgateConfig, paymentConfig, paymentVerifications);
     try {
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({
@@ -244,6 +274,28 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             <span style={{ fontWeight: 800, fontSize: 22, color: 'var(--mt-gold)' }}>
               {formatInr(totalFare)}
             </span>
+          </div>
+          <div className="mt-row" data-testid="invoice-advance-line">
+            <span className="mt-muted">
+              {payInfo.status === 'PAID'
+                ? isTa
+                  ? `முன்பணம் (ADVANCE PAID ✔${payInfo.utrRef ? ` • UTR ${payInfo.utrRef}` : ''})`
+                  : `Advance (ADVANCE PAID ✔${payInfo.utrRef ? ` • UTR ${payInfo.utrRef}` : ''})`
+                : isTa
+                  ? 'முன்பணம் (PAYMENT PENDING)'
+                  : 'Advance (PAYMENT PENDING)'}
+            </span>
+            <strong style={{ color: payInfo.status === 'PAID' ? 'var(--mt-green)' : 'var(--mt-amber)' }}>
+              {payInfo.status === 'PAID' ? `-${formatInr(payInfo.advanceAmountInr)}` : formatInr(payInfo.advanceAmountInr)}
+            </strong>
+          </div>
+          <div className="mt-row" data-testid="invoice-balance-line">
+            <span style={{ fontWeight: 700 }}>
+              {isTa ? 'பயண முடிவில் மீதித் தொகை (Balance Due)' : 'Balance Due After Ride'}
+            </span>
+            <strong style={{ color: 'var(--mt-cyan)', fontSize: 15 }}>
+              {formatInr(balanceDue)}
+            </strong>
           </div>
         </div>
 

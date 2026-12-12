@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Booking
+import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.CorporateAccountRecord
 import com.example.data.model.DocAlertSeverity
 import com.example.data.model.ExpenseCategory
@@ -65,6 +66,8 @@ import com.example.data.model.FleetExpenseEntry
 import com.example.ui.viewmodel.FleetSummaryMetrics
 import com.example.data.model.FleetTier
 import com.example.data.model.FleetVehicle
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.TariffPlan
 import com.example.data.model.TaxiMasterTelemetry
 import com.example.data.model.TollgateAnalyzer
@@ -121,6 +124,10 @@ fun FleetCommandCenterScreen(
     expansionConfig: FleetExpansionConfig,
     tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
     onSaveTollgateConfig: (TollgateRemoteConfig) -> Unit = { TollgateAnalyzer.updateActiveConfig(it) },
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap(),
+    onSavePaymentConfig: (OwnerPaymentMasterConfig) -> Unit = { OwnerPaymentMasterStore.updateInMemoryConfig(it) },
+    onVerifyBookingAdvance: (String, Int, String) -> Unit = { _, _, _ -> },
     tourPackages: List<TourPackageDefinition>,
     expenses: List<FleetExpenseEntry>,
     corporateAccounts: List<CorporateAccountRecord>,
@@ -128,6 +135,8 @@ fun FleetCommandCenterScreen(
     vehicleTelemetryMap: Map<String, VehicleShiftTelemetry> = emptyMap(),
     onStartDriverShift: (FleetVehicle, Int) -> Unit = { _, _ -> },
     onEndDriverShift: (String) -> Unit = {},
+    onRecordGpsFix: (String, com.example.data.model.GpsFixSample) -> Unit = { _, _ -> },
+    onPushDriverGps: (FleetVehicle, Double, Double, Long, Long) -> Unit = { _, _, _, _, _ -> },
     onUpdateManualClosingOdometer: (String, Int) -> Unit = { _, _ -> },
     onVerifyShiftAudit: (String) -> Unit = {},
     onFlagShiftDiscrepancy: (String, String?) -> Unit = { _, _ -> },
@@ -254,6 +263,9 @@ fun FleetCommandCenterScreen(
                                 vehicles = vehicles,
                                 bookings = bookings,
                                 expansionConfig = expansionConfig,
+                                paymentConfig = paymentConfig,
+                                paymentVerifications = paymentVerifications,
+                                onVerifyBookingAdvance = onVerifyBookingAdvance,
                                 onAssignBooking = onAssignBooking,
                                 onStartTrip = onStartTrip,
                                 onCompleteTrip = onCompleteTrip,
@@ -271,6 +283,9 @@ fun FleetCommandCenterScreen(
                                 vehicles = vehicles,
                                 tariffs = tariffs,
                                 profiles = profiles,
+                                paymentConfig = paymentConfig,
+                                paymentVerifications = paymentVerifications,
+                                onVerifyBookingAdvance = onVerifyBookingAdvance,
                                 selectedDriverVehicleId = selectedDriverVehicleId,
                                 onSelectDriverVehicle = onSelectDriverVehicle,
                                 onCancelBooking = onCancelBooking,
@@ -289,6 +304,9 @@ fun FleetCommandCenterScreen(
                     bookings = bookings,
                     tariffs = tariffs,
                     tollgateConfig = tollgateConfig,
+                    paymentConfig = paymentConfig,
+                    paymentVerifications = paymentVerifications,
+                    onVerifyBookingAdvance = onVerifyBookingAdvance,
                     telemetryMap = vehicleTelemetryMap,
                     showFleetRadarList = true,
                     selectedDriverVehicleId = selectedDriverVehicleId,
@@ -299,7 +317,9 @@ fun FleetCommandCenterScreen(
                     onAdvanceTripProgress = onAdvanceTripProgress,
                     onCompleteTrip = onCompleteTrip,
                     onStartDriverShift = onStartDriverShift,
-                    onEndDriverShift = onEndDriverShift
+                    onEndDriverShift = onEndDriverShift,
+                    onRecordGpsFix = onRecordGpsFix,
+                    onPushDriverGps = onPushDriverGps
                 )
 
                 else -> Box(
@@ -325,6 +345,8 @@ fun FleetCommandCenterScreen(
                                 expansionConfig = expansionConfig,
                                 tollgateConfig = tollgateConfig,
                                 onSaveTollgateConfig = onSaveTollgateConfig,
+                                paymentConfig = paymentConfig,
+                                onSavePaymentConfig = onSavePaymentConfig,
                                 onUpdateTariff = onUpdateTariff,
                                 onToggleVehicleDuty = onToggleVehicleDuty,
                                 onUpdateFleetExpansion = onUpdateFleetExpansion

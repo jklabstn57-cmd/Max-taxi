@@ -967,15 +967,20 @@ textarea {
   }
 }
 
-/* OpenStreetMap Leaflet Dark Theme & Glowing Markers */
+/* OpenStreetMap Leaflet Dark Theme, Satellite Toggle & Rapido-Style Glowing Markers */
 .mt-osm-container {
   width: 100%;
-  height: 255px;
+  height: 270px;
   border-radius: 14px;
-  border: 1px solid rgba(0, 229, 255, 0.38);
+  border: 1px solid rgba(0, 229, 255, 0.42);
   background: radial-gradient(circle at center, #0a2472 0%, #030b26 100%);
   overflow: hidden;
   z-index: 1;
+}
+
+/* Dark-navy CSS filter applied strictly to keyless OpenStreetMap Street tile layer */
+.mt-osm-street-tiles {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(95%);
 }
 
 .mt-osm-container .leaflet-control-attribution {
@@ -989,22 +994,79 @@ textarea {
   color: #00e5ff !important;
 }
 
+.mt-osm-layer-toggle {
+  position: absolute;
+  bottom: 24px;
+  left: 8px;
+  z-index: 520;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 10px;
+  background: rgba(3, 11, 38, 0.92);
+  border: 1px solid rgba(255, 193, 7, 0.55);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.mt-osm-layer-btn {
+  border: none;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  background: transparent;
+  color: #cbd5e1;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.mt-osm-layer-btn.active {
+  background: linear-gradient(135deg, #ffc107, #ff9800);
+  color: #030b26;
+}
+
 .mt-osm-pin-wrap {
   background: transparent !important;
   border: none !important;
+}
+
+.leaflet-marker-icon.mt-osm-pin-wrap {
+  transition: transform 0.9s linear;
+}
+
+.mt-osm-cab-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+}
+
+.mt-osm-cab-arrow {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(3, 11, 38, 0.94);
+  border: 1.8px solid var(--cab-accent, #00e5ff);
+  box-shadow: 0 0 12px var(--cab-accent, #00e5ff);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.6s ease;
 }
 
 .mt-osm-cab-marker {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 7px;
-  border-radius: 10px;
-  background: rgba(4, 16, 48, 0.94);
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: rgba(4, 16, 48, 0.95);
   border: 1.5px solid var(--cab-accent, #00e5ff);
-  box-shadow: 0 0 12px var(--cab-accent, #00e5ff);
+  box-shadow: 0 0 10px var(--cab-accent, #00e5ff);
   color: #ffffff;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -1012,12 +1074,12 @@ textarea {
 .mt-osm-cab-marker.selected {
   color: #ffc107;
   border-width: 2px;
-  transform: scale(1.08);
+  transform: scale(1.06);
 }
 
 .mt-osm-cab-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
 }

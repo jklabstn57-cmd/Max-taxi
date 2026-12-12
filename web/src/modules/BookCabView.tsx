@@ -69,6 +69,15 @@ import {
   SlotVehicleOffer,
   TripRouteMode
 } from '../utils/slotAvailability';
+import { MerchantQrCard } from '../components/MerchantQrCard';
+import {
+  BookingPaymentVerificationRecord,
+  buildAdvancePaymentTag,
+  computeAdvanceBreakdown,
+  getActiveOwnerPaymentConfig,
+  OwnerPaymentMasterConfig,
+  parseAdvancePaymentInfo
+} from '../utils/ownerPaymentMaster';
 import {
   analyzeRouteTollgates,
   getActiveTollgateConfig,
@@ -81,6 +90,8 @@ interface BookCabViewProps {
   vehicles: FleetVehicle[];
   existingBookings: Booking[];
   tollgateConfig?: TollgateRemoteConfig;
+  paymentConfig?: OwnerPaymentMasterConfig;
+  paymentVerifications?: Record<string, BookingPaymentVerificationRecord>;
   availableCabsCount: number;
   rebookPreset?: {
     pickup: string;
@@ -91,6 +102,7 @@ interface BookCabViewProps {
   onConsumeRebookPreset?: () => void;
   onCreateBooking: (payload: CreateBookingPayload) => Promise<string>;
   onAssignBookingVehicle: (booking: Booking, vehicle: FleetVehicle) => Promise<void>;
+  onVerifyBookingAdvance?: (bookingRef: string, advanceAmountInr: number, utrRef?: string) => void;
   onNavigateTrips: () => void;
   onNavigateTrack: (bookingId?: string) => void;
   onNavigateTour?: () => void;
@@ -147,11 +159,14 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
   vehicles,
   existingBookings,
   tollgateConfig,
+  paymentConfig,
+  paymentVerifications,
   availableCabsCount: _availableCabsCount,
   rebookPreset,
   onConsumeRebookPreset,
   onCreateBooking,
   onAssignBookingVehicle,
+  onVerifyBookingAdvance,
   onNavigateTrips,
   onNavigateTrack,
   onNavigateTour,
@@ -159,6 +174,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
   onNotify
 }) => {
   const effectiveTollConfig = tollgateConfig ?? getActiveTollgateConfig();
+  const effectivePaymentConfig = paymentConfig ?? getActiveOwnerPaymentConfig();
   const isTa = strings.language === 'ta';
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
@@ -207,6 +223,8 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
   const [otpError, setOtpError] = useState<string | null>(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [advancePaidToggle, setAdvancePaidToggle] = useState(false);
+  const [utrRefInput, setUtrRefInput] = useState('');
   const [confirmedState, setConfirmedState] = useState<ConfirmedDispatchState | null>(null);
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
 
@@ -223,6 +241,8 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       setRouteMode(rebookPreset.routeMode);
     }
     setSelectedQuickTile(null);
+    setAdvancePaidToggle(false);
+    setUtrRefInput('');
     setConfirmedState(null);
     setStep(1);
     onConsumeRebookPreset?.();
@@ -336,6 +356,11 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       ? selectedOffer.acFareInr
       : selectedOffer.nonAcFareInr
     : 0;
+
+  const advanceBreakdown = useMemo(
+    () => computeAdvanceBreakdown(selectedFinalFareInr, effectivePaymentConfig),
+    [selectedFinalFareInr, effectivePaymentConfig]
+  );
 
   const isOtpVerified = otpSent && enteredOtp.trim().length === 4 && enteredOtp.trim() === generatedOtp;
 
@@ -803,12 +828,18 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
 
     setSubmitting(true);
     try {
+      const paymentTag = buildAdvancePaymentTag({
+        paid: advancePaidToggle,
+        advanceAmountInr: advanceBreakdown.advanceAmountInr,
+        utrRef: utrRefInput
+      });
       const notes = buildBookingWizardNotes({
         routeMode,
         acVariant: selectedAcVariant,
         durationMinutes: slotResult.duration.totalMinutes,
         selectedModel: selectedOffer.vehicle.modelName,
         otpVerified: true,
+        paymentTag,
         extraNotes: hasSightseeingHalt ? 'Sightseeing/Temple halt' : undefined
       });
 
@@ -829,6 +860,9 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       };
 
       const ref = await onCreateBooking(payload);
+      if (advancePaidToggle) {
+        onVerifyBookingAdvance?.(ref, advanceBreakdown.advanceAmountInr, utrRefInput);
+      }
 
       // Build immediate booking object matching Firestore doc id (`bkg_${ref.toLowerCase()}`)
       const createdBooking: Booking = {
@@ -900,6 +934,8 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     setOtpError(null);
     setStepError(null);
     setAiCarAdvice(null);
+    setAdvancePaidToggle(false);
+    setUtrRefInput('');
     setStep(1);
   };
 
@@ -910,6 +946,15 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       confirmedState.booking
     );
   }, [confirmedState, existingBookings]);
+
+  const confirmedPaymentInfo = useMemo(() => {
+    if (!liveConfirmedBooking) return null;
+    return parseAdvancePaymentInfo(
+      liveConfirmedBooking,
+      effectivePaymentConfig,
+      paymentVerifications
+    );
+  }, [liveConfirmedBooking, effectivePaymentConfig, paymentVerifications]);
 
   return (
     <div className="mt-wizard-shell" data-testid="book-cab-wizard">
@@ -1782,7 +1827,11 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       {/* PAGE 3: CLEAN CONFIRMATION, INLINE OTP & 60s AUTO-FALLBACK DISPATCH  */}
       {/* ==================================================================== */}
       {step === 3 && !confirmedState && selectedOffer && (
-        <div className="mt-wizard-stage" data-testid="wizard-step-3">
+        <div
+          className="mt-wizard-stage"
+          style={{ overflowY: 'auto' }}
+          data-testid="wizard-step-3"
+        >
           {/* Booking Summary Card */}
           <div className="mt-wizard-card mt-wizard-card-gold" style={{ flexShrink: 0 }}>
             <div className="mt-row" style={{ marginBottom: 6 }}>
@@ -1963,6 +2012,145 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
             </div>
           </div>
 
+          {/* 99% Automated Advance Payment & Company QR Card */}
+          <div
+            className="mt-wizard-card mt-wizard-card-gold"
+            style={{ flexShrink: 0, display: 'grid', gap: 9 }}
+            data-testid="step3-advance-qr-card"
+          >
+            <div className="mt-row">
+              <span style={{ fontSize: 11.5, fontWeight: 900, color: '#ffc107', letterSpacing: 0.4 }}>
+                {isTa
+                  ? `பயண முன்பணம் & நிறுவன QR (${advanceBreakdown.advancePercent}%)`
+                  : `ADVANCE PAYMENT & COMPANY QR (${advanceBreakdown.advancePercent}%)`}
+              </span>
+              <span
+                className={`mt-badge ${advancePaidToggle ? 'mt-badge-green' : 'mt-badge-amber'}`}
+                data-testid="step3-advance-status-badge"
+              >
+                {advancePaidToggle
+                  ? isTa
+                    ? 'ADVANCE PAID ✔'
+                    : 'ADVANCE PAID ✔'
+                  : isTa
+                    ? 'PAYMENT PENDING'
+                    : 'PAYMENT PENDING'}
+              </span>
+            </div>
+
+            <div className="mt-grid-3" style={{ gap: 6 }}>
+              <div
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 9,
+                  background: 'rgba(3,11,38,0.75)',
+                  border: '1px solid rgba(255,255,255,0.1)'
+                }}
+              >
+                <div style={{ fontSize: 9.5, color: '#a7bce2' }}>
+                  {isTa ? 'மொத்த கட்டணம்' : 'Total Fare'}
+                </div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#ffffff' }}>
+                  {formatInr(advanceBreakdown.totalFareInr)}
+                </div>
+              </div>
+              <div
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 9,
+                  background: 'rgba(255,193,7,0.12)',
+                  border: '1px solid rgba(255,193,7,0.5)'
+                }}
+              >
+                <div style={{ fontSize: 9.5, color: '#ffe082' }}>
+                  {isTa ? `முன்பணம் (${advanceBreakdown.advancePercent}%)` : `Advance (${advanceBreakdown.advancePercent}%)`}
+                </div>
+                <div
+                  style={{ fontSize: 13.5, fontWeight: 900, color: '#ffc107' }}
+                  data-testid="step3-advance-amount"
+                >
+                  {formatInr(advanceBreakdown.advanceAmountInr)}
+                </div>
+              </div>
+              <div
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 9,
+                  background: 'rgba(0,229,255,0.08)',
+                  border: '1px solid rgba(0,229,255,0.35)'
+                }}
+              >
+                <div style={{ fontSize: 9.5, color: '#9deeff' }}>
+                  {isTa ? 'முடிவில் மீதி' : 'Balance Due'}
+                </div>
+                <div
+                  style={{ fontSize: 13, fontWeight: 800, color: '#00e5ff' }}
+                  data-testid="step3-balance-amount"
+                >
+                  {formatInr(advanceBreakdown.balanceAfterRideInr)}
+                </div>
+              </div>
+            </div>
+
+            <MerchantQrCard
+              config={effectivePaymentConfig}
+              amountInr={advanceBreakdown.advanceAmountInr}
+              isTa={isTa}
+              compact
+            />
+
+            <div style={{ display: 'grid', gap: 6 }}>
+              <input
+                type="text"
+                className="mt-wizard-input-sm"
+                value={utrRefInput}
+                onChange={(e) => setUtrRefInput(e.target.value)}
+                placeholder={
+                  isTa
+                    ? 'UPI UTR / பரிவர்த்தனை எண் (விருப்பம் — எ.கா: 412890123456)'
+                    : 'UPI UTR / Transaction Ref (Optional — e.g. 412890123456)'
+                }
+                aria-label={isTa ? 'UPI UTR எண்' : 'UPI UTR Reference'}
+                data-testid="utr-ref-input"
+              />
+              <button
+                type="button"
+                className={advancePaidToggle ? 'mt-pill-btn mt-pill-gold' : 'mt-btn-outline'}
+                style={{
+                  width: '100%',
+                  minHeight: 42,
+                  justifyContent: 'center',
+                  borderColor: advancePaidToggle ? '#00e676' : 'rgba(255, 193, 7, 0.55)',
+                  background: advancePaidToggle ? 'rgba(0, 230, 118, 0.16)' : undefined,
+                  color: advancePaidToggle ? '#00e676' : '#ffe082',
+                  fontWeight: 800,
+                  fontSize: 12
+                }}
+                onClick={() => setAdvancePaidToggle((prev) => !prev)}
+                data-testid="mark-advance-paid-toggle"
+              >
+                <CheckCircle2 size={15} />
+                <span>
+                  {advancePaidToggle
+                    ? isTa
+                      ? 'முன்பணம் செலுத்திவிட்டேன் ✔ (உறுதி)'
+                      : 'Advance Paid ✔ (Confirmed)'
+                    : isTa
+                      ? `முன்பணம் செலுத்திவிட்டேன் (${formatInr(advanceBreakdown.advanceAmountInr)})`
+                      : `Mark Advance Paid (${formatInr(advanceBreakdown.advanceAmountInr)})`}
+                </span>
+              </button>
+              {effectivePaymentConfig.requireAdvanceBeforeRide && !advancePaidToggle && (
+                <div style={{ fontSize: 10.5, color: '#ffca28', lineHeight: 1.35 }}>
+                  ⚠{' '}
+                  {isTa
+                    ? 'பயணம் தொடங்கும் முன் முன்பணத்தை QR மூலம் செலுத்தி ஓட்டுநரிடம் உறுதிப்படுத்தவும் (இப்போது முன்பதிவு தொடரலாம்).'
+                    : 'Advance is due before ride start via QR (you can confirm booking now and pay/verify before pickup).'}
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Pinned Page 3 Footer */}
           <div className="mt-wizard-footer">
             <button
@@ -2057,6 +2245,79 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                 </a>
               </div>
             </div>
+
+            {confirmedPaymentInfo && (
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  background:
+                    confirmedPaymentInfo.status === 'PAID'
+                      ? 'rgba(0, 230, 118, 0.12)'
+                      : 'rgba(255, 202, 40, 0.12)',
+                  border:
+                    confirmedPaymentInfo.status === 'PAID'
+                      ? '1px solid rgba(0, 230, 118, 0.5)'
+                      : '1px solid rgba(255, 202, 40, 0.5)',
+                  display: 'grid',
+                  gap: 6
+                }}
+                data-testid="confirmed-payment-status-box"
+              >
+                <div className="mt-row">
+                  <span
+                    className={`mt-badge ${
+                      confirmedPaymentInfo.status === 'PAID' ? 'mt-badge-green' : 'mt-badge-amber'
+                    }`}
+                    data-testid="confirmed-payment-badge"
+                  >
+                    {confirmedPaymentInfo.status === 'PAID'
+                      ? isTa
+                        ? `ADVANCE PAID ✔ (${formatInr(confirmedPaymentInfo.advanceAmountInr)})`
+                        : `ADVANCE PAID ✔ (${formatInr(confirmedPaymentInfo.advanceAmountInr)})`
+                      : isTa
+                        ? `PAYMENT PENDING (${formatInr(confirmedPaymentInfo.advanceAmountInr)} நிலுவை)`
+                        : `PAYMENT PENDING (${formatInr(confirmedPaymentInfo.advanceAmountInr)} Due)`}
+                  </span>
+                  <span style={{ fontSize: 11, color: '#cfe0ff', fontWeight: 700 }}>
+                    {isTa ? 'மீதி: ' : 'Balance: '}
+                    {formatInr(confirmedPaymentInfo.balanceAfterRideInr)}
+                  </span>
+                </div>
+                {confirmedPaymentInfo.utrRef && (
+                  <div style={{ fontSize: 10.5, color: '#9deeff' }}>
+                    UTR / Ref: <strong>{confirmedPaymentInfo.utrRef}</strong>
+                  </div>
+                )}
+                {confirmedPaymentInfo.status === 'PENDING' && (
+                  <div className="mt-row" style={{ gap: 6 }}>
+                    <span style={{ fontSize: 10.5, color: '#ffe082', flex: 1 }}>
+                      {isTa
+                        ? 'பயணம் தொடங்கும் முன் நிறுவன QR மூலம் முன்பணம் செலுத்தவும்'
+                        : 'Pay advance via Company QR before ride starts'}
+                    </span>
+                    {onVerifyBookingAdvance && (
+                      <button
+                        type="button"
+                        className="mt-pill-btn mt-pill-gold"
+                        style={{ minHeight: 32, fontSize: 10.5, padding: '4px 10px' }}
+                        onClick={() =>
+                          onVerifyBookingAdvance(
+                            confirmedState.booking.bookingRef,
+                            confirmedPaymentInfo.advanceAmountInr
+                          )
+                        }
+                        data-testid="confirmed-verify-advance-btn"
+                      >
+                        <CheckCircle2 size={12} />
+                        <span>{isTa ? 'முன்பணம் உறுதி' : 'Confirm Paid'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Live Owner & Driver Dispatch Alert + 60-Second Auto-Fallback Rule */}

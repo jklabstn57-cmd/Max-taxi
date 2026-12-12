@@ -25,18 +25,28 @@ import {
   DriverOdometerMeta,
   PaymentMode
 } from '../utils/myTripsAnalytics';
+import {
+  BookingPaymentVerificationRecord,
+  getActiveOwnerPaymentConfig,
+  loadBookingPaymentVerifications,
+  OwnerPaymentMasterConfig,
+  parseAdvancePaymentInfo
+} from '../utils/ownerPaymentMaster';
 
 interface DriverTripsPanelProps {
   strings: AppStrings;
   vehicles: FleetVehicle[];
   bookings: Booking[];
   tariffs: TariffPlan[];
+  paymentConfig?: OwnerPaymentMasterConfig;
+  paymentVerifications?: Record<string, BookingPaymentVerificationRecord>;
   selectedDriverVehicleId: string;
   onSelectDriverVehicle: (vehicleId: string) => void;
   odometerMap: Record<string, DriverOdometerMeta>;
   onUpdateOdometer: (bookingId: string, meta: DriverOdometerMeta) => void;
   onStartTrip?: (booking: Booking) => Promise<void>;
   onCompleteTrip?: (booking: Booking, finalFareInr: number) => Promise<void>;
+  onVerifyBookingAdvance?: (bookingRef: string, advanceAmountInr: number, utrRef?: string) => void;
   onOpenInvoice: (booking: Booking) => void;
 }
 
@@ -45,15 +55,20 @@ export const DriverTripsPanel: React.FC<DriverTripsPanelProps> = ({
   vehicles,
   bookings,
   tariffs,
+  paymentConfig,
+  paymentVerifications,
   selectedDriverVehicleId,
   onSelectDriverVehicle,
   odometerMap,
   onUpdateOdometer,
   onStartTrip,
   onCompleteTrip,
+  onVerifyBookingAdvance,
   onOpenInvoice
 }) => {
   const isTa = strings.language === 'ta';
+  const resolvedPaymentConfig = paymentConfig ?? getActiveOwnerPaymentConfig();
+  const resolvedVerifications = paymentVerifications ?? loadBookingPaymentVerifications();
 
   // Auto-select a driver with an active/assigned trip if current selection is missing
   const activeDriverVehicle = useMemo(() => {
@@ -249,7 +264,17 @@ export const DriverTripsPanel: React.FC<DriverTripsPanelProps> = ({
           )}
         </div>
 
-        {activeTrip ? (
+        {activeTrip ? (() => {
+          const activePay = parseAdvancePaymentInfo(
+            activeTrip,
+            resolvedPaymentConfig,
+            resolvedVerifications
+          );
+          const activeBalance =
+            activePay.status === 'PAID'
+              ? activePay.balanceAfterRideInr
+              : effectiveFareInr(activeTrip);
+          return (
           <div style={{ display: 'grid', gap: 10 }}>
             <div>
               <div style={{ fontWeight: 800, fontSize: 14, color: '#ffffff' }}>
@@ -258,6 +283,47 @@ export const DriverTripsPanel: React.FC<DriverTripsPanelProps> = ({
               <div className="mt-muted" style={{ fontSize: 11.5, marginTop: 2 }}>
                 {activeTrip.bookingRef} • {activeTrip.customerName} ({activeTrip.customerMobile}) • {activeTrip.pickupTime}
               </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 6 }}>
+                <span
+                  className={`mt-badge ${activePay.status === 'PAID' ? 'mt-badge-green' : 'mt-badge-amber'}`}
+                  data-testid="driver-duty-payment-badge"
+                >
+                  {activePay.status === 'PAID'
+                    ? `ADVANCE PAID ✔ (${formatInr(activePay.advanceAmountInr)})`
+                    : `PAYMENT PENDING (${formatInr(activePay.advanceAmountInr)})`}
+                </span>
+                <span style={{ fontSize: 11.5, color: '#00e5ff', fontWeight: 700 }}>
+                  {isTa ? 'மீதி:' : 'Balance:'} {formatInr(activeBalance)}
+                </span>
+                {activePay.status === 'PENDING' && (
+                  <button
+                    type="button"
+                    className="mt-chip"
+                    style={{ fontSize: 10.5, padding: '3px 8px', borderColor: 'rgba(0,230,118,0.6)', color: '#00e676' }}
+                    data-testid="driver-verify-advance-btn"
+                    onClick={() =>
+                      onVerifyBookingAdvance?.(
+                        activeTrip.bookingRef,
+                        activePay.advanceAmountInr,
+                        activePay.utrRef
+                      )
+                    }
+                  >
+                    {isTa ? 'முன்பணம் உறுதி' : 'Verify Advance'}
+                  </button>
+                )}
+              </div>
+              {resolvedPaymentConfig.requireAdvanceBeforeRide &&
+                activePay.status === 'PENDING' &&
+                activeTrip.status === 'ASSIGNED' && (
+                  <div className="mt-banner mt-banner-amber" style={{ marginTop: 6, marginBottom: 0, fontSize: 11, padding: '6px 9px' }}>
+                    <span>
+                      {isTa
+                        ? `பயணம் தொடங்கும் முன் ${formatInr(activePay.advanceAmountInr)} முன்பணம் நிலுவையில் உள்ளது.`
+                        : `Pre-ride advance of ${formatInr(activePay.advanceAmountInr)} pending verification.`}
+                    </span>
+                  </div>
+                )}
             </div>
 
             <div className="mt-grid-2" style={{ gap: 8 }}>
@@ -346,7 +412,8 @@ export const DriverTripsPanel: React.FC<DriverTripsPanelProps> = ({
               </button>
             )}
           </div>
-        ) : (
+          );
+        })() : (
           <div style={{ padding: '10px 4px', color: '#a7bce2', fontSize: 12.5 }}>
             <CheckCircle2 size={18} color="#00e676" style={{ verticalAlign: 'middle', marginRight: 6 }} />
             {isTa

@@ -56,14 +56,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Booking
+import com.example.data.model.BookingAdvanceStatus
+import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.BookingStatus
 import com.example.data.model.DriverOdometerMeta
 import com.example.data.model.FleetVehicle
 import com.example.data.model.MyTripsAnalytics
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterEngine
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.PaymentMode
 import com.example.data.model.TariffPlan
 import com.example.data.model.TripType
 import com.example.data.model.VehicleAvailability
+import androidx.compose.material3.OutlinedButton
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldGradientButton
 import com.example.ui.components.StatusBadge
@@ -89,6 +95,9 @@ fun DriverTripsSection(
     vehicles: List<FleetVehicle>,
     bookings: List<Booking>,
     tariffs: List<TariffPlan>,
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap(),
+    onVerifyBookingAdvance: (String, Int, String) -> Unit = { _, _, _ -> },
     selectedDriverVehicleId: String,
     onSelectDriverVehicle: (String) -> Unit,
     odometerMap: Map<String, DriverOdometerMeta>,
@@ -335,6 +344,15 @@ fun DriverTripsSection(
             Spacer(Modifier.height(10.dp))
 
             if (activeTrip != null) {
+                val activePay = remember(activeTrip, paymentConfig, paymentVerifications) {
+                    OwnerPaymentMasterEngine.parseAdvancePaymentInfo(
+                        booking = activeTrip,
+                        config = paymentConfig,
+                        verifications = paymentVerifications
+                    )
+                }
+                val isPaid = activePay.status == BookingAdvanceStatus.PAID
+                val activeBalance = if (isPaid) activePay.balanceAfterRideInr else activeTrip.effectiveFareInr().toInt()
                 Text(
                     text = "${activeTrip.pickupLocation} ➔ ${activeTrip.dropLocation}",
                     style = MaterialTheme.typography.titleSmall.copy(
@@ -349,6 +367,57 @@ fun DriverTripsSection(
                     text = "${activeTrip.bookingRef} • ${activeTrip.customerName} (${activeTrip.customerMobile}) • ${activeTrip.pickupTime}",
                     style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
                 )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StatusBadge(
+                        label = if (isPaid) "ADVANCE PAID ✔ (₹${activePay.advanceAmountInr})" else "PAYMENT PENDING (₹${activePay.advanceAmountInr})",
+                        color = if (isPaid) StatusGreen else StatusAmber,
+                        backgroundColor = if (isPaid) StatusGreenBg else StatusAmberBg,
+                        modifier = Modifier.testTag("driver_duty_payment_badge")
+                    )
+                    Text(
+                        text = "${if (isTa) "மீதி:" else "Bal:"} ₹$activeBalance",
+                        style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan, fontSize = 11.sp)
+                    )
+                }
+                if (!isPaid) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onVerifyBookingAdvance(
+                                activeTrip.bookingRef,
+                                activePay.advanceAmountInr,
+                                activePay.utrRef
+                            )
+                        },
+                        border = BorderStroke(1.dp, StatusGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("driver_verify_advance_btn")
+                    ) {
+                        Text(
+                            text = if (isTa) "முன்பணம் உறுதி (Verify Advance)" else "Verify Advance (₹${activePay.advanceAmountInr})",
+                            color = StatusGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (paymentConfig.requireAdvanceBeforeRide && activeTrip.resolvedStatus() == BookingStatus.ASSIGNED) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (isTa) {
+                                "பயணம் தொடங்கும் முன் ₹${activePay.advanceAmountInr} முன்பணம் நிலுவையில் உள்ளது."
+                            } else {
+                                "Pre-ride advance of ₹${activePay.advanceAmountInr} pending verification."
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(color = StatusAmber, fontSize = 10.5.sp)
+                        )
+                    }
+                }
 
                 Spacer(Modifier.height(10.dp))
 

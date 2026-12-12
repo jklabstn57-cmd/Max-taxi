@@ -97,11 +97,15 @@ import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.foundation.verticalScroll
 import com.example.data.model.AcVariant
 import com.example.data.model.Booking
+import com.example.data.model.BookingPaymentVerification
 import com.example.data.model.BookingStatus
 import com.example.data.model.BookingValidator
 import com.example.data.model.DestinationCategory
 import com.example.data.model.DestinationDirectory
 import com.example.data.model.FleetVehicle
+import com.example.data.model.OwnerPaymentMasterConfig
+import com.example.data.model.OwnerPaymentMasterEngine
+import com.example.data.model.OwnerPaymentMasterStore
 import com.example.data.model.QuickDestinationTile
 import com.example.data.model.RebookRoutePreset
 import com.example.data.model.SlotAvailabilityEngine
@@ -181,7 +185,10 @@ fun BookCabScreen(
     onNotify: (String) -> Unit,
     rebookPreset: RebookRoutePreset? = null,
     onConsumeRebookPreset: () -> Unit = {},
-    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig()
+    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
+    paymentConfig: OwnerPaymentMasterConfig = OwnerPaymentMasterStore.activeConfigFlow.value,
+    paymentVerifications: Map<String, BookingPaymentVerification> = emptyMap(),
+    onVerifyBookingAdvance: (bookingRef: String, advanceAmountInr: Int, utrRef: String) -> Unit = { _, _, _ -> }
 ) {
     val strings = LocalAppStrings.current
     val isTa = strings.language == AppLanguage.TA
@@ -229,6 +236,8 @@ fun BookCabScreen(
     var enteredOtp by remember { mutableStateOf("") }
     var otpError by remember { mutableStateOf<String?>(null) }
     var stepError by remember { mutableStateOf<String?>(null) }
+    var advancePaidToggle by remember { mutableStateOf(false) }
+    var utrRefInput by remember { mutableStateOf("") }
     var confirmedState by remember { mutableStateOf<ConfirmedDispatchUiState?>(null) }
     var showWhatsAppDialog by remember { mutableStateOf(false) }
 
@@ -237,6 +246,8 @@ fun BookCabScreen(
             pickupLocation = rebookPreset.pickup
             dropLocation = rebookPreset.drop
             passengerCount = rebookPreset.passengers.coerceIn(1, 16)
+            advancePaidToggle = false
+            utrRefInput = ""
             confirmedState = null
             currentStep = 1
             onConsumeRebookPreset()
@@ -629,9 +640,18 @@ fun BookCabScreen(
             Box(modifier = Modifier.weight(1f)) {
                 val activeConfirmed = confirmedState
                 if (activeConfirmed != null) {
+                    val liveConfirmedBooking = existingBookings.firstOrNull {
+                        it.bookingRef == activeConfirmed.booking.bookingRef
+                    } ?: activeConfirmed.booking
                     BookCabConfirmedDispatchContent(
                         isTa = isTa,
                         state = activeConfirmed,
+                        liveBooking = liveConfirmedBooking,
+                        paymentConfig = paymentConfig,
+                        paymentVerifications = paymentVerifications,
+                        onVerifyAdvance = { ref, advAmt ->
+                            onVerifyBookingAdvance(ref, advAmt, "")
+                        },
                         onAcceptDispatch = {
                             confirmedState = activeConfirmed.copy(dispatchStatus = DispatchAlertStatus.ACCEPTED)
                             onNotify("Driver ${activeConfirmed.assignedVehicle.driverName} (${activeConfirmed.assignedVehicle.regNumber}) accepted dispatch!")
@@ -648,6 +668,8 @@ fun BookCabScreen(
                             otpError = null
                             stepError = null
                             aiCarAdvice = null
+                            advancePaidToggle = false
+                            utrRefInput = ""
                             currentStep = 1
                         },
                         onOpenFleet = onNavigateToFleet
@@ -782,6 +804,12 @@ fun BookCabScreen(
                             )
 
                             else -> if (selectedOffer != null) {
+                                val step3AdvanceBreakdown = remember(selectedFinalFare, paymentConfig) {
+                                    OwnerPaymentMasterEngine.computeAdvanceBreakdown(
+                                        selectedFinalFare.toInt(),
+                                        paymentConfig
+                                    )
+                                }
                                 BookCabStep3ConfirmContent(
                                     isTa = isTa,
                                     pickupLocation = pickupLocation,
@@ -795,6 +823,12 @@ fun BookCabScreen(
                                     selectedOffer = selectedOffer,
                                     selectedAcVariant = selectedAcVariant,
                                     finalFareInr = selectedFinalFare,
+                                    paymentConfig = paymentConfig,
+                                    advanceBreakdown = step3AdvanceBreakdown,
+                                    advancePaidToggle = advancePaidToggle,
+                                    onToggleAdvancePaid = { advancePaidToggle = !advancePaidToggle },
+                                    utrRefInput = utrRefInput,
+                                    onUtrRefChange = { utrRefInput = it },
                                     customerName = customerName,
                                     onCustomerNameChange = { customerName = it },
                                     customerMobile = customerMobile,
@@ -850,13 +884,19 @@ fun BookCabScreen(
                                             stepError = validation.message
                                             return@BookCabStep3ConfirmContent
                                         }
+                                        val paymentTag = OwnerPaymentMasterEngine.buildAdvancePaymentTag(
+                                            paid = advancePaidToggle,
+                                            advanceAmountInr = step3AdvanceBreakdown.advanceAmountInr,
+                                            utrRef = utrRefInput
+                                        )
                                         val notes = SlotAvailabilityEngine.buildWizardNotes(
                                             routeMode = routeMode,
                                             acVariant = selectedAcVariant,
                                             durationMinutes = slotResult.duration.totalMinutes,
                                             selectedModel = selectedOffer.vehicle.modelName,
                                             otpVerified = true,
-                                            extraNotes = if (hasSightseeingHalt) "Sightseeing/Temple halt" else ""
+                                            extraNotes = if (hasSightseeingHalt) "Sightseeing/Temple halt" else "",
+                                            paymentTag = paymentTag
                                         )
                                         onCreateBooking(
                                             finalName,
@@ -874,6 +914,13 @@ fun BookCabScreen(
                                             selectedFinalFare,
                                             selectedOffer.vehicle
                                         ) { refCode ->
+                                            if (advancePaidToggle) {
+                                                onVerifyBookingAdvance(
+                                                    refCode,
+                                                    step3AdvanceBreakdown.advanceAmountInr,
+                                                    utrRefInput
+                                                )
+                                            }
                                             val confirmedBooking = Booking(
                                                 id = "bkg_${refCode.lowercase()}",
                                                 workspaceId = selectedOffer.vehicle.workspaceId,

@@ -7,27 +7,43 @@ import android.graphics.Color as AndroidColor
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -40,19 +56,52 @@ import com.example.location.LiveGpsReading
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.MaxGold
 import com.example.ui.theme.MidnightNavy
+import com.example.ui.theme.TextOffWhite
 import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import java.io.File
+import kotlin.math.abs
+
+enum class MapLayerMode {
+    STREET,
+    SATELLITE
+}
+
+object MaxTrackMapTileSources {
+    const val ESRI_WORLD_IMAGERY_BASE_URL =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/"
+
+    fun buildEsriSatelliteUrl(zoom: Int, x: Int, y: Int): String =
+        "$ESRI_WORLD_IMAGERY_BASE_URL$zoom/$y/$x"
+
+    val esriWorldImageryTileSource: OnlineTileSourceBase = object : OnlineTileSourceBase(
+        "EsriWorldImagery",
+        0,
+        19,
+        256,
+        ".jpg",
+        arrayOf(ESRI_WORLD_IMAGERY_BASE_URL)
+    ) {
+        override fun getTileURLString(pMapTileIndex: Long): String {
+            val zoom = MapTileIndex.getZoom(pMapTileIndex)
+            val x = MapTileIndex.getX(pMapTileIndex)
+            val y = MapTileIndex.getY(pMapTileIndex)
+            return buildEsriSatelliteUrl(zoom, x, y)
+        }
+    }
+}
 
 /**
- * Zero-cost OpenStreetMap live GPS map powered by osmdroid with a custom dark-navy/cyan
- * matrix filter centered on Dindigul (10.3673° N, 77.9803° E).
- * Uses app-private cacheDir for tile caching (zero storage permissions required).
+ * Zero-cost OpenStreetMap & Esri Satellite live GPS map powered by osmdroid.
+ * Street mode uses keyless OSM Standard tiles with a dark-navy CSS-equivalent color matrix;
+ * Satellite mode uses keyless Esri World Imagery without dark inversion.
  */
 @Composable
 fun OsmLiveMapView(
@@ -61,10 +110,14 @@ fun OsmLiveMapView(
     activeBooking: Booking?,
     liveDeviceGps: LiveGpsReading?,
     onSelectVehicle: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bearingByVehicleId: Map<String, Float> = emptyMap(),
+    trailPoints: List<Pair<Double, Double>> = emptyList(),
+    isTamil: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var layerMode by remember { mutableStateOf(MapLayerMode.STREET) }
 
     // Configure osmdroid tile cache strictly inside app-private cacheDir (Play Policy safe)
     remember(context) {
@@ -114,10 +167,31 @@ fun OsmLiveMapView(
             factory = { mapView },
             modifier = Modifier.fillMaxSize(),
             update = { view ->
+                val targetSource = if (layerMode == MapLayerMode.SATELLITE) {
+                    MaxTrackMapTileSources.esriWorldImageryTileSource
+                } else {
+                    TileSourceFactory.MAPNIK
+                }
+                if (view.tileProvider.tileSource.name() != targetSource.name()) {
+                    view.setTileSource(targetSource)
+                }
+                view.overlayManager.tilesOverlay.setColorFilter(
+                    if (layerMode == MapLayerMode.STREET) darkTileFilter else null
+                )
+
                 view.overlays.clear()
 
-                // 1. Active trip polyline (Pickup -> Live Vehicle -> Drop)
                 val selectedVeh = vehicles.firstOrNull { it.id == selectedVehicleId }
+
+                // 1. Live GPS breadcrumb glowing cyan-gold route polyline
+                if (trailPoints.size >= 2) {
+                    addGlowingRoutePolyline(
+                        view = view,
+                        points = trailPoints.map { (lat, lng) -> GeoPoint(lat, lng) }
+                    )
+                }
+
+                // 2. Active trip polyline (Pickup -> Live Vehicle -> Drop)
                 if (activeBooking != null) {
                     val pickupCoords = resolveLocationCoords(activeBooking.pickupLocation)
                     val dropCoords = resolveLocationCoords(activeBooking.dropLocation)
@@ -128,15 +202,8 @@ fun OsmLiveMapView(
                         }
                         add(GeoPoint(dropCoords.first, dropCoords.second))
                     }
-                    val polyline = Polyline(view).apply {
-                        setPoints(routePoints)
-                        outlinePaint.color = AndroidColor.parseColor("#FFC107")
-                        outlinePaint.strokeWidth = 7f
-                        outlinePaint.isAntiAlias = true
-                    }
-                    view.overlays.add(polyline)
+                    addGlowingRoutePolyline(view = view, points = routePoints)
 
-                    // Pickup & Drop endpoint dots
                     view.overlays.add(
                         Marker(view).apply {
                             position = GeoPoint(pickupCoords.first, pickupCoords.second)
@@ -155,7 +222,7 @@ fun OsmLiveMapView(
                     )
                 }
 
-                // 2. Live user/device GPS pulsing dot
+                // 3. Live user/device GPS pulsing dot
                 if (liveDeviceGps != null) {
                     val gpsMarker = Marker(view).apply {
                         position = GeoPoint(liveDeviceGps.latitude, liveDeviceGps.longitude)
@@ -166,7 +233,7 @@ fun OsmLiveMapView(
                     view.overlays.add(gpsMarker)
                 }
 
-                // 3. TN57 Vehicle glowing car markers
+                // 4. Rapido-style rotating TN57 vehicle navigation markers
                 vehicles.forEach { vehicle ->
                     val isSelected = vehicle.id == selectedVehicleId
                     val isOnTrip = vehicle.resolvedAvailability() == VehicleAvailability.ON_TRIP
@@ -177,12 +244,19 @@ fun OsmLiveMapView(
                         else -> AndroidColor.parseColor("#00E676")
                     }
                     val shortTag = vehicle.regNumber.takeLast(4).trim()
+                    val bearing = bearingByVehicleId[vehicle.id] ?: 0f
                     val marker = Marker(view).apply {
                         position = GeoPoint(vehicle.latitude, vehicle.longitude)
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         title = "${vehicle.regNumber} • ${vehicle.driverName}"
                         snippet = "${vehicle.currentLocationName} (${vehicle.speedKmh} km/h)"
-                        icon = createVehicleMarkerDrawable(context, markerColor, shortTag, isSelected)
+                        icon = createVehicleMarkerDrawable(
+                            context = context,
+                            accentColor = markerColor,
+                            regSuffix = shortTag,
+                            isSelected = isSelected,
+                            bearingDegrees = bearing
+                        )
                         setOnMarkerClickListener { _, _ ->
                             onSelectVehicle(vehicle.id)
                             true
@@ -191,13 +265,13 @@ fun OsmLiveMapView(
                     view.overlays.add(marker)
                 }
 
-                // Gently center when a vehicle is newly focused
+                // Follow selected cab smoothly during live GPS streaming or demo simulation
                 if (selectedVeh != null) {
                     val target = GeoPoint(selectedVeh.latitude, selectedVeh.longitude)
                     val cur = view.mapCenter
-                    val dLat = kotlin.math.abs(cur.latitude - target.latitude)
-                    val dLng = kotlin.math.abs(cur.longitude - target.longitude)
-                    if (dLat > 0.35 || dLng > 0.35) {
+                    val dLat = abs(cur.latitude - target.latitude)
+                    val dLng = abs(cur.longitude - target.longitude)
+                    if (selectedVeh.gpsActive || trailPoints.isNotEmpty() || dLat > 0.35 || dLng > 0.35) {
                         view.controller.animateTo(target)
                     }
                 }
@@ -233,7 +307,93 @@ fun OsmLiveMapView(
                 )
             }
         }
+
+        // Keyless Street vs Satellite Toggle Pill on Map Corner
+        Surface(
+            color = MidnightNavy.copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.6f)),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(8.dp)
+                .testTag("osm_layer_toggle")
+        ) {
+            Row(
+                modifier = Modifier.padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Layers,
+                    contentDescription = null,
+                    tint = ElectricCyan,
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .size(13.dp)
+                )
+                Spacer(Modifier.width(2.dp))
+                LayerTogglePillButton(
+                    label = if (isTamil) "ரோடு வியூ (Street)" else "Street View",
+                    selected = layerMode == MapLayerMode.STREET,
+                    testTag = "osm_layer_street_btn",
+                    onClick = { layerMode = MapLayerMode.STREET }
+                )
+                LayerTogglePillButton(
+                    label = if (isTamil) "சாட்டிலைட் (Satellite)" else "Satellite",
+                    selected = layerMode == MapLayerMode.SATELLITE,
+                    testTag = "osm_layer_satellite_btn",
+                    onClick = { layerMode = MapLayerMode.SATELLITE }
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun LayerTogglePillButton(
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = if (selected) MaxGold else Color.Transparent,
+        shape = RoundedCornerShape(7.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Text(
+            text = label,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = if (selected) MidnightNavy else TextOffWhite,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+        )
+    }
+}
+
+private fun addGlowingRoutePolyline(view: MapView, points: List<GeoPoint>) {
+    if (points.size < 2) return
+    val halo = Polyline(view).apply {
+        setPoints(points)
+        outlinePaint.color = AndroidColor.argb(105, 0, 229, 255)
+        outlinePaint.strokeWidth = 14f
+        outlinePaint.strokeCap = Paint.Cap.ROUND
+        outlinePaint.strokeJoin = Paint.Join.ROUND
+        outlinePaint.isAntiAlias = true
+    }
+    val core = Polyline(view).apply {
+        setPoints(points)
+        outlinePaint.color = AndroidColor.parseColor("#FFC107")
+        outlinePaint.strokeWidth = 6f
+        outlinePaint.strokeCap = Paint.Cap.ROUND
+        outlinePaint.strokeJoin = Paint.Join.ROUND
+        outlinePaint.isAntiAlias = true
+    }
+    view.overlays.add(halo)
+    view.overlays.add(core)
 }
 
 private fun resolveLocationCoords(locationName: String): Pair<Double, Double> {
@@ -244,22 +404,21 @@ private fun resolveLocationCoords(locationName: String): Pair<Double, Double> {
     if (preset != null) return preset.latitude to preset.longitude
     val lower = locationName.lowercase()
     return when {
-        "palani" in lower || "பழனி" in lower -> 10.4494 to 77.5209
+        "palani" in lower || "பழனி" in lower -> 10.4500 to 77.5161
         "kodai" in lower || "கொடைக்கானல்" in lower -> 10.2381 to 77.4892
         "madurai" in lower || "மதுரை" in lower -> 9.8345 to 78.0934
         "trichy" in lower || "திருச்சி" in lower -> 10.7654 to 78.7097
-        "oddanchatram" in lower || "ஒட்டன்சத்திரம்" in lower -> 10.4839 to 77.7524
+        "oddanchatram" in lower || "ஒட்டன்சத்திரம்" in lower -> 10.4833 to 77.7500
         "batlagundu" in lower || "வத்தலகுண்டு" in lower -> 10.1636 to 77.7595
         "gandhigram" in lower || "காந்திகிராமம்" in lower -> 10.2785 to 77.9345
         "psna" in lower -> 10.4220 to 77.9020
         "railway" in lower || "junction" in lower -> 10.3549 to 77.9835
-        "rockfort" in lower || "மலைக்கோட்டை" in lower -> 10.3608 to 77.9616
+        "rockfort" in lower || "மலைக்கோட்டை" in lower -> 10.3624 to 77.9695
         else -> DindigulLocations.CENTER_LAT to DindigulLocations.CENTER_LNG
     }
 }
 
 private fun buildMaxTrackDarkTileFilter(): ColorMatrixColorFilter {
-    // Invert light OSM tiles and tint toward MAX TRACK Midnight Navy + Electric Cyan
     val inverseMatrix = ColorMatrix(
         floatArrayOf(
             -0.82f, 0f, 0f, 0f, 222f,
@@ -275,65 +434,87 @@ private fun createVehicleMarkerDrawable(
     context: Context,
     accentColor: Int,
     regSuffix: String,
-    isSelected: Boolean
+    isSelected: Boolean,
+    bearingDegrees: Float = 0f
 ): BitmapDrawable {
     val density = context.resources.displayMetrics.density
-    val widthPx = ((if (isSelected) 66f else 54f) * density).toInt()
-    val heightPx = ((if (isSelected) 42f else 34f) * density).toInt()
+    val widthPx = ((if (isSelected) 66f else 56f) * density).toInt()
+    val heightPx = ((if (isSelected) 52f else 44f) * density).toInt()
     val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
 
-    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = accentColor
-        alpha = if (isSelected) 95 else 60
+    // Top rotating directional navigation arrow (Rapido-style bearing indicator)
+    val arrowCx = widthPx / 2f
+    val arrowCy = 13f * density
+    val arrowRadius = 10.5f * density
+    val arrowCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.parseColor("#041030")
     }
-    canvas.drawRoundRect(
-        2f,
-        2f,
-        widthPx - 2f,
-        heightPx - 2f,
-        14f * density,
-        14f * density,
-        glowPaint
-    )
+    val arrowBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+    }
+    canvas.drawCircle(arrowCx, arrowCy, arrowRadius, arrowCirclePaint)
+    canvas.drawCircle(arrowCx, arrowCy, arrowRadius, arrowBorderPaint)
 
+    canvas.save()
+    canvas.rotate(bearingDegrees, arrowCx, arrowCy)
+    val arrowFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = accentColor
+        style = Paint.Style.FILL
+    }
+    val arrowPath = Path().apply {
+        moveTo(arrowCx, arrowCy - 6.5f * density)
+        lineTo(arrowCx - 4.8f * density, arrowCy + 4.5f * density)
+        lineTo(arrowCx, arrowCy + 2.2f * density)
+        lineTo(arrowCx + 4.8f * density, arrowCy + 4.5f * density)
+        close()
+    }
+    canvas.drawPath(arrowPath, arrowFill)
+    canvas.restore()
+
+    // Bottom reg-number pill
+    val pillTop = 25f * density
+    val pillBottom = heightPx - 2f * density
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AndroidColor.parseColor("#041030")
     }
     canvas.drawRoundRect(
         4f * density,
-        4f * density,
+        pillTop,
         widthPx - 4f * density,
-        heightPx - 4f * density,
-        10f * density,
-        10f * density,
+        pillBottom,
+        7f * density,
+        7f * density,
         bgPaint
     )
 
     val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = accentColor
         style = Paint.Style.STROKE
-        strokeWidth = (if (isSelected) 2.2f else 1.5f) * density
+        strokeWidth = (if (isSelected) 2f else 1.4f) * density
     }
     canvas.drawRoundRect(
         4f * density,
-        4f * density,
+        pillTop,
         widthPx - 4f * density,
-        heightPx - 4f * density,
-        10f * density,
-        10f * density,
+        pillBottom,
+        7f * density,
+        7f * density,
         strokePaint
     )
 
     val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
-    canvas.drawCircle(12f * density, heightPx / 2f, 3.6f * density, dotPaint)
+    val pillMidY = (pillTop + pillBottom) / 2f
+    canvas.drawCircle(11f * density, pillMidY, 3f * density, dotPaint)
 
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = if (isSelected) AndroidColor.parseColor("#FFC107") else AndroidColor.WHITE
-        textSize = (if (isSelected) 11f else 9.5f) * density
+        textSize = (if (isSelected) 10f else 9f) * density
         typeface = Typeface.DEFAULT_BOLD
     }
-    canvas.drawText(regSuffix, 19f * density, heightPx / 2f + 4f * density, textPaint)
+    canvas.drawText(regSuffix, 17f * density, pillMidY + 3.5f * density, textPaint)
 
     return BitmapDrawable(context.resources, bitmap)
 }

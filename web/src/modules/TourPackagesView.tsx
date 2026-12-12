@@ -26,6 +26,11 @@ import {
   TariffPlan,
   VehicleSeatCategory
 } from '../types/maxtrack';
+import {
+  computeAdvanceBreakdown,
+  getActiveOwnerPaymentConfig,
+  OwnerPaymentMasterConfig
+} from '../utils/ownerPaymentMaster';
 import { getActiveTollgateConfig, TollgateRemoteConfig } from '../utils/tollgateAnalyzer';
 import {
   extractHillChargeInr,
@@ -36,6 +41,7 @@ interface TourPackagesViewProps {
   packages: TourPackageDefinition[];
   tariffs: TariffPlan[];
   tollgateConfig?: TollgateRemoteConfig;
+  paymentConfig?: OwnerPaymentMasterConfig;
   strings: AppStrings;
   onBookTour: (params: {
     pickup: string;
@@ -63,10 +69,12 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
   packages,
   tariffs,
   tollgateConfig,
+  paymentConfig,
   strings,
   onBookTour
 }) => {
   const effectiveTollConfig = tollgateConfig ?? getActiveTollgateConfig();
+  const effectivePaymentConfig = paymentConfig ?? getActiveOwnerPaymentConfig();
   const isTa = strings.language === 'ta';
   const [selectedCategory, setSelectedCategory] = useState<VehicleSeatCategory>('SEATER_4');
   const [activeDirCat, setActiveDirCat] = useState<DestinationCategory>('ALL');
@@ -173,10 +181,10 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
             marginBottom: 10
           }}
         >
-          <span style={{ color: '#a7bce2' }}>
+          <span style={{ color: '#a7bce2' }} data-testid="tour-live-tariff-strip">
             {isTa
-              ? `நேரடி கட்டணம்: ₹${liveRate}/கி.மீ • பட்டா ₹${liveBatta} • மலை ₹${liveHill} • டோல் ${effectiveTollConfig.autoIncludeToll ? `+${effectiveTollConfig.tollBufferPercent}%` : 'OFF'}`
-              : `Owner Live Tariff: ₹${liveRate}/km • Batta ₹${liveBatta} • Hill ₹${liveHill} • Toll ${effectiveTollConfig.autoIncludeToll ? `+${effectiveTollConfig.tollBufferPercent}%` : 'OFF'}`}
+              ? `நேரடி கட்டணம்: ₹${liveRate}/கி.மீ • பட்டா ₹${liveBatta} • மலை ₹${liveHill} • டோல் ${effectiveTollConfig.autoIncludeToll ? `+${effectiveTollConfig.tollBufferPercent}%` : 'OFF'} • முன்பணம் ${effectivePaymentConfig.advancePercent}%`
+              : `Owner Live Tariff: ₹${liveRate}/km • Batta ₹${liveBatta} • Hill ₹${liveHill} • Toll ${effectiveTollConfig.autoIncludeToll ? `+${effectiveTollConfig.tollBufferPercent}%` : 'OFF'} • Advance ${effectivePaymentConfig.advancePercent}%`}
           </span>
           <Sparkles size={13} color="#ffc107" />
         </div>
@@ -311,6 +319,7 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
               packages,
               effectiveTollConfig
             );
+            const advanceInfo = computeAdvanceBreakdown(liveFare, effectivePaymentConfig);
             const categoryBadgeTa =
               dest.category === 'TEMPLES'
                 ? 'ஆன்மீகம்'
@@ -443,6 +452,14 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
                         data-testid={`tour-price-${dest.id}`}
                       >
                         {formatInr(liveFare)}
+                      </div>
+                      <div
+                        style={{ fontSize: 9.5, color: '#00e5ff', fontWeight: 700, marginTop: 1 }}
+                        data-testid={`tour-advance-${dest.id}`}
+                      >
+                        {isTa
+                          ? `முன்பணம் (${advanceInfo.advancePercent}%): ${formatInr(advanceInfo.advanceAmountInr)}`
+                          : `Advance (${advanceInfo.advancePercent}%): ${formatInr(advanceInfo.advanceAmountInr)}`}
                       </div>
                     </div>
 

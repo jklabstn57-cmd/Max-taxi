@@ -49,6 +49,14 @@ import {
   TollgateRemoteConfig
 } from './utils/tollgateAnalyzer';
 import {
+  BookingPaymentVerificationRecord,
+  loadBookingPaymentVerifications,
+  loadOwnerPaymentConfig,
+  OwnerPaymentMasterConfig,
+  saveBookingPaymentVerification,
+  saveOwnerPaymentConfig
+} from './utils/ownerPaymentMaster';
+import {
   buildDefaultTaxiTelemetry,
   CorporateAccountRecord,
   DEFAULT_TOUR_PACKAGES,
@@ -113,6 +121,12 @@ export const App: React.FC<MaxTrackAppProps> = ({
   const [tollgateConfig, setTollgateConfig] = useState<TollgateRemoteConfig>(() =>
     loadTollgateConfig()
   );
+  const [paymentMasterConfig, setPaymentMasterConfig] = useState<OwnerPaymentMasterConfig>(() =>
+    loadOwnerPaymentConfig()
+  );
+  const [paymentVerifications, setPaymentVerifications] = useState<
+    Record<string, BookingPaymentVerificationRecord>
+  >(() => loadBookingPaymentVerifications());
 
   const [focusedBookingId, setFocusedBookingId] = useState<string | null>(null);
   const [rebookPreset, setRebookPreset] = useState<{
@@ -258,6 +272,35 @@ export const App: React.FC<MaxTrackAppProps> = ({
       language === 'ta'
         ? `டோல்கேட் ரிமோட் கண்ட்ரோல் சேமிக்கப்பட்டது (+${saved.tollBufferPercent}% பஃபர்) — அனைத்து பக்கங்களிலும் புதுப்பிக்கப்பட்டது!`
         : `Tollgate Remote Control synced (+${saved.tollBufferPercent}% buffer) across My Trip, Tour, AI & Invoices.`
+    );
+  };
+
+  const handleSavePaymentMasterConfig = (nextConfig: Partial<OwnerPaymentMasterConfig>) => {
+    const saved = saveOwnerPaymentConfig(nextConfig);
+    setPaymentMasterConfig(saved);
+    showToast(
+      language === 'ta'
+        ? `முன்பணம் (${saved.advancePercent}%) & நிறுவன UPI QR அனைத்து பக்கங்களிலும் புதுப்பிக்கப்பட்டது!`
+        : `Advance rule (${saved.advancePercent}%) & Company QR synced across Booking, Tours, Live Track & Invoices!`
+    );
+  };
+
+  const handleVerifyBookingAdvance = (
+    bookingRef: string,
+    advanceAmountInr: number,
+    utrRef?: string
+  ) => {
+    const next = saveBookingPaymentVerification(bookingRef, {
+      status: 'PAID',
+      advanceAmountInr,
+      utrRef: utrRef?.trim() || '',
+      verifiedAtIso: new Date().toISOString()
+    });
+    setPaymentVerifications(next);
+    showToast(
+      language === 'ta'
+        ? `${bookingRef} முன்பணம் (₹${advanceAmountInr}) பெறப்பட்டது உறுதி செய்யப்பட்டது!`
+        : `Advance payment ₹${advanceAmountInr} marked PAID for ${bookingRef}.`
     );
   };
 
@@ -453,6 +496,8 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 vehicles={vehicles}
                 existingBookings={bookings}
                 tollgateConfig={tollgateConfig}
+                paymentConfig={paymentMasterConfig}
+                paymentVerifications={paymentVerifications}
                 availableCabsCount={summary.availableVehicles}
                 rebookPreset={rebookPreset}
                 onConsumeRebookPreset={() => setRebookPreset(null)}
@@ -464,6 +509,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 onAssignBookingVehicle={async (booking, vehicle) => {
                   await repository.assignBookingToVehicle(booking, vehicle, expansionConfig);
                 }}
+                onVerifyBookingAdvance={handleVerifyBookingAdvance}
                 onNavigateTrips={() => setActiveTab('track')}
                 onNavigateTrack={(bookingId) => {
                   if (bookingId) setFocusedBookingId(bookingId);
@@ -482,6 +528,9 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 bookings={bookings}
                 tariffs={tariffs}
                 tollgateConfig={tollgateConfig}
+                paymentConfig={paymentMasterConfig}
+                paymentVerifications={paymentVerifications}
+                onVerifyBookingAdvance={handleVerifyBookingAdvance}
                 telemetryMap={vehicleTelemetryMap}
                 strings={strings}
                 focusedBookingId={focusedBookingId}
@@ -526,6 +575,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 packages={tourPackages}
                 tariffs={tariffs}
                 tollgateConfig={tollgateConfig}
+                paymentConfig={paymentMasterConfig}
                 strings={strings}
                 onBookTour={({ pickup, drop, passengers, routeMode }) => {
                   setRebookPreset({ pickup, drop, passengers, routeMode });
@@ -554,9 +604,13 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 taxiTelemetry={taxiTelemetry}
                 vehicleTelemetryMap={vehicleTelemetryMap}
                 tollgateConfig={tollgateConfig}
+                paymentConfig={paymentMasterConfig}
+                paymentVerifications={paymentVerifications}
                 selectedDriverVehicleId={selectedDriverVehicleId}
                 strings={strings}
                 onSaveTollgateConfig={handleSaveTollgateConfig}
+                onSavePaymentConfig={handleSavePaymentMasterConfig}
+                onVerifyBookingAdvance={handleVerifyBookingAdvance}
                 onStartDriverShift={handleStartDriverShift}
                 onEndDriverShift={handleEndDriverShift}
                 onRecordGpsFix={handleRecordGpsFix}
