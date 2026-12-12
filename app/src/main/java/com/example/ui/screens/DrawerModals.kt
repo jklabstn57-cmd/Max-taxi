@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gavel
@@ -34,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -65,6 +67,7 @@ import com.example.data.model.FleetVehicle
 import com.example.data.model.TariffPlan
 import com.example.data.model.UserRole
 import com.example.ui.components.DeveloperPartnerFooter
+import com.example.ui.components.FareAdvisorDialog
 import com.example.ui.components.GlassCard
 import com.example.ui.components.MaxTrackWordmark
 import com.example.ui.components.dialPhoneNumber
@@ -302,7 +305,9 @@ fun EditableTariffDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var editingTariff by remember { mutableStateOf<TariffPlan?>(null) }
+    var showFareAdvisor by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -348,6 +353,20 @@ fun EditableTariffDialog(
                         TariffStatLine("Madurai Airport Flat", "₹${plan.airportFlatFareInr}")
                     }
                 }
+
+                OutlinedButton(
+                    onClick = { showFareAdvisor = true },
+                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.75f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("tariff_open_fare_advisor_button")
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaxGold, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.aiFareAdvisorCta, color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
         },
         confirmButton = {
@@ -356,6 +375,13 @@ fun EditableTariffDialog(
             }
         }
     )
+
+    if (showFareAdvisor) {
+        FareAdvisorDialog(
+            tariffs = tariffs,
+            onDismiss = { showFareAdvisor = false }
+        )
+    }
 
     if (editingTariff != null) {
         val t = editingTariff!!

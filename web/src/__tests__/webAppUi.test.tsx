@@ -222,4 +222,50 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     await user.click(screen.getByTestId('start-browser-gps-button'));
     expect(await screen.findByTestId('browser-gps-error')).toHaveTextContent(/permission denied/i);
   });
+
+  it('verifies Android parity features: swap route, Driver Duty modal, Invoice breakdown, Reports ledger, Contact office map, and 5-clause Terms', async () => {
+    const user = userEvent.setup();
+    const fake = new FakeMaxTrackDataSource();
+    render(<App dataSource={fake} startOnSplash={false} />);
+
+    // Swap pickup & drop locations
+    const pickupInput = screen.getByTestId('pickup-location-input') as HTMLInputElement;
+    const dropInput = screen.getByTestId('drop-location-input') as HTMLInputElement;
+    await user.type(dropInput, 'Palani Murugan Temple');
+    expect(pickupInput.value).toBe('Dindigul Bus Stand');
+    await user.click(screen.getByTestId('swap-locations-button'));
+    expect(pickupInput.value).toBe('Palani Murugan Temple');
+    expect(dropInput.value).toBe('Dindigul Bus Stand');
+
+    // Create a booking and verify Invoice breakdown + Fleet Reports Ledger
+    await user.type(screen.getByTestId('customer-name-input'), 'Muthuvel P');
+    await user.type(screen.getByTestId('customer-mobile-input'), '9842177665');
+    await user.click(screen.getByTestId('book-cab-now-button'));
+    const refText = (await screen.findByTestId('confirmed-booking-ref')).textContent || '';
+    await user.click(screen.getByText('DISPATCH QUEUE'));
+
+    // Reports tab -> clickable Bookings Ledger opens Invoice with fare breakdown
+    await user.click(screen.getByTestId('fleet-section-reports'));
+    await user.click(screen.getByTestId(`ledger-booking-${refText}`));
+    expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('Base & Distance Charge');
+    expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('TOTAL PAYABLE');
+    await user.click(screen.getByTestId('invoice-close-button'));
+
+    // Side Drawer -> inline duty card + Driver Duty Manager Modal + 5-clause Terms
+    await user.click(screen.getByTestId('header-menu-button'));
+    expect(screen.getByTestId('drawer-driver-duty-card')).toBeInTheDocument();
+    await user.click(screen.getByTestId('drawer-duty-btn'));
+    expect(screen.getByTestId('driver-duty-modal')).toBeInTheDocument();
+    await user.click(screen.getByTestId('driver-duty-close-button'));
+
+    await user.click(screen.getByTestId('header-menu-button'));
+    await user.click(screen.getByTestId('drawer-terms-btn'));
+    expect(screen.getByTestId('terms-modal')).toHaveTextContent('5. Safety & GPS');
+    await user.click(screen.getByText('UNDERSTOOD'));
+
+    // Contact -> LIVE 24x7 badge & stylized Office Map Card
+    await user.click(screen.getByTestId('nav-tab-contact'));
+    expect(screen.getByTestId('contact-office-map-card')).toBeInTheDocument();
+    expect(screen.getByText('LIVE 24x7')).toBeInTheDocument();
+  });
 });

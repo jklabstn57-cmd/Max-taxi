@@ -1,13 +1,22 @@
 import React, { useMemo, useState } from 'react';
-import { FileText, Navigation, PhoneCall, XCircle } from 'lucide-react';
+import { CarTaxiFront, FileText, MessageCircle, Navigation, PhoneCall, XCircle } from 'lucide-react';
 import { InvoiceModal } from '../components/InvoiceModal';
+import { WhatsAppDispatchModal } from '../components/WhatsAppDispatchModal';
 import { AppStrings } from '../i18n/strings';
-import { Booking, effectiveFareInr, formatInr, SEAT_CATEGORY_META } from '../types/maxtrack';
+import {
+  Booking,
+  effectiveFareInr,
+  FleetVehicle,
+  formatInr,
+  SEAT_CATEGORY_META,
+  TRIP_TYPE_META
+} from '../types/maxtrack';
 
 type TripFilter = 'ALL' | 'UPCOMING' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 
 interface MyTripsViewProps {
   bookings: Booking[];
+  vehicles?: FleetVehicle[];
   strings: AppStrings;
   onTrackBooking: (booking: Booking) => void;
   onCancelBooking: (booking: Booking) => Promise<void>;
@@ -16,6 +25,7 @@ interface MyTripsViewProps {
 
 export const MyTripsView: React.FC<MyTripsViewProps> = ({
   bookings,
+  vehicles = [],
   strings,
   onTrackBooking,
   onCancelBooking,
@@ -23,6 +33,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
 }) => {
   const [filter, setFilter] = useState<TripFilter>('ALL');
   const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
+  const [whatsAppBooking, setWhatsAppBooking] = useState<Booking | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
@@ -50,15 +61,12 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
   return (
     <section data-testid="my-trips-screen">
       <div className="mt-card mt-card-gold">
-        <div className="mt-row">
-          <div>
-            <div className="mt-section-label">{strings.tripsHeaderSubtitle}</div>
-            <h1 className="mt-heading" style={{ marginBottom: 0 }}>{strings.tripsHeaderTitle}</h1>
-          </div>
-          <span className="mt-badge mt-badge-cyan">{bookings.length}</span>
-        </div>
+        <div className="mt-section-label">{strings.tripsHeaderSubtitle}</div>
+        <h1 className="mt-heading" style={{ marginBottom: 10 }}>
+          {strings.tripsHeaderTitle} ({bookings.length})
+        </h1>
 
-        <div className="mt-chips-wrap" style={{ marginTop: 12 }}>
+        <div className="mt-hscroll">
           {(
             [
               { id: 'ALL', label: strings.filterAll },
@@ -72,6 +80,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
               key={f.id}
               type="button"
               className={`mt-chip ${filter === f.id ? 'active' : ''}`}
+              style={{ flexShrink: 0 }}
               data-testid={`trips-filter-${f.id.toLowerCase()}`}
               onClick={() => setFilter(f.id)}
             >
@@ -97,63 +106,139 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
           const canCancel = booking.status === 'PENDING' || booking.status === 'ASSIGNED';
           return (
             <article key={booking.id} className="mt-card" data-testid={`trip-card-${booking.bookingRef}`}>
-              <div className="mt-row" style={{ marginBottom: 8 }}>
+              <div className="mt-row" style={{ marginBottom: 10 }}>
                 <div>
                   <div style={{ fontWeight: 800, color: 'var(--mt-gold)', fontSize: 15 }}>
                     {booking.bookingRef}
                   </div>
                   <div className="mt-muted" style={{ fontSize: 11.5 }}>
-                    {booking.journeyDate} • {booking.pickupTime} • {booking.tripType}
+                    {TRIP_TYPE_META[booking.tripType].displayName} • {SEAT_CATEGORY_META[booking.vehicleCategory].displayName}
                   </div>
                 </div>
                 <span className={`mt-badge ${st.cls}`}>{st.label}</span>
               </div>
 
-              <div style={{ display: 'grid', gap: 4, fontSize: 13, marginBottom: 10 }}>
-                <div>
-                  <span style={{ color: '#00E676', fontWeight: 800 }}>FROM: </span>
-                  <span>{booking.pickupLocation}</span>
+              {/* Vertical Green -> Cyan -> Gold route connector + Fare */}
+              <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 10 }}>
+                <div style={{ display: 'flex', gap: 10, flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      paddingTop: 5
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: '50%',
+                        background: '#00E676',
+                        display: 'block'
+                      }}
+                    />
+                    <span
+                      style={{
+                        width: 2,
+                        height: 20,
+                        background: 'rgba(0, 229, 255, 0.5)',
+                        display: 'block'
+                      }}
+                    />
+                    <span
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: '50%',
+                        background: '#FFC107',
+                        display: 'block'
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gap: 6, fontSize: 13.5, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, color: '#ffffff' }}>{booking.pickupLocation}</div>
+                    <div style={{ fontWeight: 700, color: 'var(--mt-offwhite)' }}>{booking.dropLocation}</div>
+                  </div>
                 </div>
-                <div>
-                  <span style={{ color: '#FFC107', fontWeight: 800 }}>TO: </span>
-                  <span>{booking.dropLocation}</span>
+
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontWeight: 800, fontSize: 17, color: 'var(--mt-gold)' }}>
+                    {formatInr(effectiveFareInr(booking))}
+                  </div>
+                  <div className="mt-muted" style={{ fontSize: 11 }}>
+                    {Math.floor(booking.estimatedDistanceKm)} km
+                  </div>
                 </div>
               </div>
 
-              <div
-                style={{
-                  padding: '9px 11px',
-                  borderRadius: 12,
-                  background: 'rgba(3,11,38,0.68)',
-                  border: '1px solid rgba(0,229,255,0.2)',
-                  marginBottom: 10,
-                  fontSize: 12.5
-                }}
-              >
-                <div className="mt-row">
-                  <span>
-                    {booking.customerName} ({booking.customerMobile})
-                  </span>
-                  <strong style={{ color: 'var(--mt-gold)', fontSize: 15 }}>
-                    {formatInr(effectiveFareInr(booking))}
-                  </strong>
-                </div>
-                <div className="mt-muted" style={{ fontSize: 11.5, marginTop: 4 }}>
-                  {SEAT_CATEGORY_META[booking.vehicleCategory].displayName} •{' '}
-                  {booking.assignedVehicleReg
-                    ? `${booking.assignedVehicleReg} • Driver: ${booking.assignedDriverName}`
-                    : 'Awaiting Fleet Dispatch assignment'}
-                </div>
+              <div className="mt-row" style={{ fontSize: 12, color: 'var(--mt-silver)', marginBottom: 10 }}>
+                <span>{booking.journeyDate} • {booking.pickupTime}</span>
+                <span>{booking.customerName} ({booking.passengerCount} Pax)</span>
               </div>
+
+              {/* Active Trip Progress Bar */}
+              {booking.status === 'ACTIVE' && (
+                <div style={{ marginBottom: 10 }} data-testid={`trip-progress-${booking.bookingRef}`}>
+                  <div className="mt-row" style={{ fontSize: 11.5, marginBottom: 5 }}>
+                    <strong className="mt-gold-text">Trip Progress: {booking.progressPercent}%</strong>
+                    <span className="mt-cyan-text">ETA {booking.etaMinutes} mins</span>
+                  </div>
+                  <div className="mt-progress-track">
+                    <div
+                      className="mt-progress-fill"
+                      style={{ width: `${Math.min(100, Math.max(0, booking.progressPercent))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Assigned Vehicle Card */}
+              {booking.assignedVehicleReg && (
+                <div
+                  className="mt-row"
+                  style={{
+                    padding: '9px 11px',
+                    borderRadius: 12,
+                    background: 'rgba(3,11,38,0.72)',
+                    border: '1px solid rgba(0,229,255,0.28)',
+                    marginBottom: 10
+                  }}
+                >
+                  <div className="mt-row-start" style={{ gap: 10, minWidth: 0 }}>
+                    <CarTaxiFront size={20} color="#00E5FF" style={{ flexShrink: 0 }} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 800, fontSize: 13.5, color: '#ffffff' }}>
+                        {booking.assignedVehicleReg}
+                      </div>
+                      <div className="mt-muted" style={{ fontSize: 11.5 }}>
+                        {booking.assignedDriverName} • {booking.assignedDriverMobile}
+                      </div>
+                    </div>
+                  </div>
+                  {booking.assignedDriverMobile && (
+                    <a
+                      href={`tel:${booking.assignedDriverMobile}`}
+                      aria-label={`Call driver ${booking.assignedDriverName}`}
+                      style={{
+                        width: 38,
+                        height: 38,
+                        borderRadius: '50%',
+                        background: 'var(--mt-green)',
+                        color: '#030B26',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                    >
+                      <PhoneCall size={17} />
+                    </a>
+                  )}
+                </div>
+              )}
 
               <div className="mt-chips-wrap">
-                {booking.assignedDriverMobile && (
-                  <a href={`tel:${booking.assignedDriverMobile}`} className="mt-btn-outline mt-btn-green">
-                    <PhoneCall size={14} />
-                    <span>{strings.callDriverCta}</span>
-                  </a>
-                )}
-
                 {(booking.status === 'ASSIGNED' || booking.status === 'ACTIVE') && (
                   <button
                     type="button"
@@ -174,6 +259,18 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
                   <FileText size={14} />
                   <span>{strings.invoiceCta}</span>
                 </button>
+
+                {booking.status !== 'CANCELLED' && (
+                  <button
+                    type="button"
+                    className="mt-btn-outline mt-btn-whatsapp"
+                    data-testid={`trip-whatsapp-${booking.bookingRef}`}
+                    onClick={() => setWhatsAppBooking(booking)}
+                  >
+                    <MessageCircle size={14} />
+                    <span>{strings.whatsappCardCta}</span>
+                  </button>
+                )}
 
                 {canCancel && (
                   <button
@@ -203,6 +300,15 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
           booking={invoiceBooking}
           strings={strings}
           onClose={() => setInvoiceBooking(null)}
+        />
+      )}
+
+      {whatsAppBooking && (
+        <WhatsAppDispatchModal
+          booking={whatsAppBooking}
+          vehicles={vehicles}
+          strings={strings}
+          onClose={() => setWhatsAppBooking(null)}
         />
       )}
     </section>

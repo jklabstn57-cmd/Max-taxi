@@ -1,9 +1,11 @@
 import React from 'react';
 import { Download, Globe, MapPin, Menu, PhoneCall, User } from 'lucide-react';
 import { AppStrings } from '../i18n/strings';
+import { USER_ROLE_DISPLAY, UserRole } from '../types/maxtrack';
 
 interface GlobalHeaderProps {
   strings: AppStrings;
+  activeRole: UserRole;
   isStandaloneInstalled: boolean;
   canPromptInstall: boolean;
   onOpenMenu: () => void;
@@ -14,6 +16,7 @@ interface GlobalHeaderProps {
 
 export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   strings,
+  activeRole,
   isStandaloneInstalled,
   canPromptInstall,
   onOpenMenu,
@@ -65,7 +68,8 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
             type="button"
             className="mt-icon-btn"
             style={{ borderColor: 'var(--mt-border-gold)', color: 'var(--mt-gold)' }}
-            aria-label="User Profiles"
+            aria-label={`User Profiles (${USER_ROLE_DISPLAY[activeRole]})`}
+            title={`User Profiles (${USER_ROLE_DISPLAY[activeRole]})`}
             data-testid="header-profile-button"
             onClick={onOpenProfiles}
           >
@@ -77,7 +81,7 @@ export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
       <div className="mt-subbar">
         <span className="mt-location-chip" data-testid="header-location">
           <MapPin size={13} color="#FFC107" />
-          <span>{strings.locationShort}, TN</span>
+          <span>{strings.locationShort}</span>
         </span>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

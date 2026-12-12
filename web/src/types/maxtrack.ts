@@ -37,6 +37,73 @@ export const SEAT_CATEGORY_META: Record<
   }
 };
 
+export const TRIP_TYPE_META: Record<TripType, { displayName: string; shortLabel: string }> = {
+  LOCAL: { displayName: 'Local Trip', shortLabel: 'Local' },
+  OUTSTATION: { displayName: 'Outstation Trip', shortLabel: 'Outstation' },
+  AIRPORT: { displayName: 'Airport Transfer', shortLabel: 'Airport' }
+};
+
+export const BOOKING_STATUS_DISPLAY: Record<BookingStatus, string> = {
+  PENDING: 'Pending Dispatch',
+  ASSIGNED: 'Cab Assigned',
+  ACTIVE: 'On Trip',
+  COMPLETED: 'Completed',
+  CANCELLED: 'Cancelled'
+};
+
+export const FLEET_CATEGORY_META: Record<FleetCategory, { displayName: string; defaultSeats: number }> = {
+  SEDAN: { displayName: 'Sedan', defaultSeats: 4 },
+  SUV_INNOVA: { displayName: 'SUV / Innova', defaultSeats: 7 },
+  TEMPO_TRAVELLER: { displayName: 'Tempo Traveller', defaultSeats: 14 }
+};
+
+export const FLEET_TIER_DISPLAY: Record<FleetTier, string> = {
+  OWN: 'Own Fleet',
+  PARTNER: 'Partner Fleet',
+  INDEPENDENT: 'Independent Fleet'
+};
+
+export const VEHICLE_AVAILABILITY_DISPLAY: Record<VehicleAvailability, string> = {
+  AVAILABLE: 'Available',
+  ON_TRIP: 'On Trip',
+  MAINTENANCE: 'Service',
+  OFFLINE: 'Off Duty'
+};
+
+export const USER_ROLE_DISPLAY: Record<UserRole, string> = {
+  CUSTOMER: 'Customer',
+  DRIVER: 'Driver',
+  MANAGER: 'Manager',
+  OWNER: 'Owner'
+};
+
+export function format24hTo12h(time24: string): string {
+  const [hStr, mStr] = time24.split(':');
+  const hour24 = Number(hStr);
+  const minute = Number(mStr);
+  if (Number.isNaN(hour24) || Number.isNaN(minute)) return '09:30 AM';
+  const amPm = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${String(hour12).padStart(2, '0')}:${String(minute).padStart(2, '0')} ${amPm}`;
+}
+
+export function format12hTo24h(time12: string): string {
+  const match = time12.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return '09:30';
+  let hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const period = match[3].toUpperCase();
+  if (period === 'PM' && hour < 12) hour += 12;
+  if (period === 'AM' && hour === 12) hour = 0;
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+export function currentPickupTime12h(now: Date = new Date()): string {
+  const h = String(now.getHours()).padStart(2, '0');
+  const m = String(now.getMinutes()).padStart(2, '0');
+  return format24hTo12h(`${h}:${m}`);
+}
+
 export interface Booking {
   id: string;
   workspaceId: string;
@@ -321,7 +388,7 @@ export function validateVehicleAssignment(
     return {
       valid: false,
       code: 'FLEET_TIER_DISABLED',
-      message: `${vehicle.fleetTier} fleet tier is currently disabled in Fleet Expansion.`
+      message: `${FLEET_TIER_DISPLAY[vehicle.fleetTier]} is currently disabled in Master Remote Control.`
     };
   }
   if (!vehicle.onDuty) {
@@ -335,7 +402,7 @@ export function validateVehicleAssignment(
     return {
       valid: false,
       code: 'VEHICLE_UNAVAILABLE',
-      message: `Vehicle ${vehicle.regNumber} is currently ${vehicle.availabilityStatus}.`
+      message: `Vehicle ${vehicle.regNumber} is currently ${VEHICLE_AVAILABILITY_DISPLAY[vehicle.availabilityStatus]}.`
     };
   }
   return { valid: true };
@@ -460,11 +527,11 @@ export function computeFleetSummary(
 ): FleetSummaryMetrics {
   return {
     totalVehicles: vehicles.length,
-    availableVehicles: vehicles.filter((v) => v.availabilityStatus === 'AVAILABLE').length,
+    availableVehicles: vehicles.filter((v) => v.availabilityStatus === 'AVAILABLE' && v.onDuty).length,
     vehiclesOnTrip: vehicles.filter((v) => v.availabilityStatus === 'ON_TRIP').length,
     driversOnDuty: vehicles.filter((v) => v.onDuty).length,
     pendingBookings: bookings.filter((b) => b.status === 'PENDING').length,
-    activeTrips: bookings.filter((b) => b.status === 'ACTIVE').length,
+    activeTrips: bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'ASSIGNED').length,
     completedTrips: bookings.filter((b) => b.status === 'COMPLETED').length,
     serviceAlerts: vehicles.filter((v) => v.serviceAlert || v.availabilityStatus === 'MAINTENANCE').length,
     totalFleetRevenueInr: vehicles.reduce((acc, v) => acc + (v.totalRevenueInr || 0), 0),

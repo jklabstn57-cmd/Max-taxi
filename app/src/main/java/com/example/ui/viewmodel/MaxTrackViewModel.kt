@@ -207,6 +207,10 @@ class MaxTrackViewModel(
         }
     }
 
+    fun postStatusBanner(message: String) {
+        _statusBanner.value = message
+    }
+
     fun clearBanner() {
         _statusBanner.value = null
     }

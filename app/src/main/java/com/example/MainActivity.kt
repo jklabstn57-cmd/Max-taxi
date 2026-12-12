@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.configureAppCheck
 import com.example.data.MaxTrackDataSource
 import com.example.data.MaxTrackRepository
 import com.example.location.NetworkStatusMonitor
@@ -71,6 +72,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -297,11 +299,13 @@ fun MaxTrackMainShell(
                                         )
                                     },
                                     onNavigateToTrips = { viewModel.selectTab(MainNavTab.MY_TRIPS) },
-                                    onNavigateToFleet = { viewModel.selectTab(MainNavTab.FLEET) }
+                                    onNavigateToFleet = { viewModel.selectTab(MainNavTab.FLEET) },
+                                    onNotify = { viewModel.postStatusBanner(it) }
                                 )
 
                                 MainNavTab.MY_TRIPS -> MyTripsScreen(
                                     bookings = bookings,
+                                    vehicles = vehicles,
                                     onCancelBooking = { viewModel.cancelBooking(it) },
                                     onTrackTrip = { booking ->
                                         viewModel.focusBookingOnLiveTrack(booking.id)

@@ -28,8 +28,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.DirectionsCar
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -56,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +72,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ai.FleetAiInsights
+import com.example.ai.MaxTrackAiService
 import com.example.data.model.Booking
 import com.example.data.model.BookingStatus
 import com.example.data.model.FleetCategory
@@ -79,6 +85,7 @@ import com.example.data.model.VehicleAvailability
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldGradientButton
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.WhatsAppDispatchDialog
 import com.example.ui.components.dialPhoneNumber
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
@@ -99,6 +106,7 @@ import com.example.ui.theme.TextOffWhite
 import com.example.ui.theme.TextPureWhite
 import com.example.ui.theme.TextSilverBlue
 import com.example.ui.viewmodel.FleetSummaryMetrics
+import kotlinx.coroutines.launch
 
 private enum class FleetSection {
     DISPATCH, VEHICLES, CONTROL, REPORTS;
@@ -173,6 +181,7 @@ fun FleetDashboardScreen(
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val scope = rememberCoroutineScope()
     var activeSection by remember { mutableStateOf(FleetSection.DISPATCH) }
     var searchQuery by remember { mutableStateOf("") }
     var vehicleFilter by remember { mutableStateOf(VehicleCategoryFilter.ALL) }
@@ -183,6 +192,9 @@ fun FleetDashboardScreen(
     var vehicleToEditDetails by remember { mutableStateOf<FleetVehicle?>(null) }
     var showAddVehicleModal by remember { mutableStateOf(false) }
     var invoiceBooking by remember { mutableStateOf<Booking?>(null) }
+    var whatsAppBooking by remember { mutableStateOf<Booking?>(null) }
+    var aiInsights by remember { mutableStateOf<FleetAiInsights?>(null) }
+    var aiInsightsLoading by remember { mutableStateOf(false) }
 
     val dispatchBookings = remember(bookings) {
         bookings.filter {
@@ -330,6 +342,7 @@ fun FleetDashboardScreen(
                                 onAssignClick = { bookingToAssign = booking },
                                 onStartTripClick = { onStartTrip(booking) },
                                 onCompleteTripClick = { bookingToComplete = booking },
+                                onWhatsAppClick = { whatsAppBooking = booking },
                                 onCancelClick = { onCancelBooking(booking) }
                             )
                         }
@@ -569,6 +582,144 @@ fun FleetDashboardScreen(
                                     shareOperationalReport(context, summary, vehicles, bookings, completedTripSum)
                                 }
                             )
+                        }
+                    }
+
+                    // Owner Fleet & Revenue AI Business Insights Card
+                    item {
+                        GlassCard(
+                            goldAccent = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("fleet_ai_insights_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaxGold, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = strings.aiBusinessInsightsTitle,
+                                            style = MaterialTheme.typography.labelLarge.copy(color = MaxGold)
+                                        )
+                                        Text(
+                                            text = strings.aiBusinessInsightsSubtitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 11.sp)
+                                        )
+                                    }
+                                }
+                                aiInsights?.let { ins ->
+                                    StatusBadge(ins.generatedAt, ElectricCyan, StatusCyanBg)
+                                }
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        aiInsightsLoading = true
+                                        aiInsights = MaxTrackAiService.generateFleetInsights(
+                                            vehicles = vehicles,
+                                            bookings = bookings,
+                                            language = strings.language
+                                        )
+                                        aiInsightsLoading = false
+                                    }
+                                },
+                                enabled = !aiInsightsLoading,
+                                border = BorderStroke(1.2.dp, ElectricCyan),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("generate_ai_insights_button")
+                            ) {
+                                Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = MaxGold, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (aiInsightsLoading) strings.aiThinkingLabel else strings.aiGenerateInsightsCta,
+                                    color = ElectricCyan,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            aiInsights?.let { ins ->
+                                Spacer(Modifier.height(12.dp))
+                                Surface(
+                                    color = MidnightNavy.copy(alpha = 0.85f),
+                                    border = BorderStroke(0.9.dp, MaxGold.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        StatusBadge(ins.engineLabel, ElectricCyan, StatusCyanBg)
+                                        Text(
+                                            text = ins.executiveSummary,
+                                            style = MaterialTheme.typography.bodySmall.copy(color = TextPureWhite, lineHeight = 18.sp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(Modifier.height(10.dp))
+                                Text("TOP EARNING CABS", style = MaterialTheme.typography.labelSmall.copy(color = MaxGold))
+                                ins.topEarners.forEach { earner ->
+                                    DocRow("${earner.regNumber} (${earner.driverName})", "₹${earner.revenueInr}")
+                                }
+
+                                if (ins.topRoutes.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("MOST BOOKED ROUTES", style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan))
+                                    ins.topRoutes.forEach { route ->
+                                        DocRow(route.route, "${route.count} trips")
+                                    }
+                                }
+
+                                if (ins.idlePriorityCabs.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("IDLE ON-DUTY PRIORITY CABS", style = MaterialTheme.typography.labelSmall.copy(color = StatusGreen))
+                                    ins.idlePriorityCabs.forEach { cab ->
+                                        DocRow("${cab.regNumber} (${cab.location})", "${cab.trips} trips")
+                                    }
+                                }
+
+                                if (ins.serviceDueAlerts.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("SERVICE / COMPLIANCE ALERTS", style = MaterialTheme.typography.labelSmall.copy(color = StatusAmber))
+                                    ins.serviceDueAlerts.forEach { al ->
+                                        DocRow(al.regNumber, al.reason, alert = true)
+                                    }
+                                }
+
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    color = StatusGreenBg,
+                                    border = BorderStroke(0.8.dp, StatusGreen.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text("RECOMMENDED ACTIONS", style = MaterialTheme.typography.labelSmall.copy(color = StatusGreen))
+                                        ins.actionRecommendations.forEach { rec ->
+                                            Text(
+                                                text = "• $rec",
+                                                style = MaterialTheme.typography.bodySmall.copy(color = TextPureWhite, fontSize = 11.5.sp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -867,6 +1018,14 @@ fun FleetDashboardScreen(
         PrintableInvoiceDialog(
             booking = invoiceBooking!!,
             onDismiss = { invoiceBooking = null }
+        )
+    }
+
+    if (whatsAppBooking != null) {
+        WhatsAppDispatchDialog(
+            booking = whatsAppBooking!!,
+            vehicles = vehicles,
+            onDismiss = { whatsAppBooking = null }
         )
     }
 }
@@ -1170,6 +1329,7 @@ private fun DispatchBookingCard(
     onAssignClick: () -> Unit,
     onStartTripClick: () -> Unit,
     onCompleteTripClick: () -> Unit,
+    onWhatsAppClick: () -> Unit,
     onCancelClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -1265,6 +1425,21 @@ private fun DispatchBookingCard(
                     Text(strings.cancelCta, color = StatusRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onWhatsAppClick,
+            border = BorderStroke(1.dp, Color(0xFF25D366)),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("dispatch_whatsapp_${booking.bookingRef}")
+        ) {
+            Icon(Icons.Rounded.Chat, contentDescription = strings.whatsappCardCta, tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(strings.whatsappCardCta, color = Color(0xFF25D366), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

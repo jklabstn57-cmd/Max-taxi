@@ -8,12 +8,14 @@ import {
   Satellite
 } from 'lucide-react';
 import { useBrowserGeolocation } from '../hooks/useGeolocation';
+import { OsmLiveMap } from '../components/OsmLiveMap';
 import { AppStrings } from '../i18n/strings';
 import {
   Booking,
-  DINDIGUL_CENTER,
+  effectiveFareInr,
   FleetVehicle,
-  nearestLandmarkName
+  nearestLandmarkName,
+  VEHICLE_AVAILABILITY_DISPLAY
 } from '../types/maxtrack';
 
 interface LiveTrackViewProps {
@@ -21,6 +23,8 @@ interface LiveTrackViewProps {
   bookings: Booking[];
   strings: AppStrings;
   focusedBookingId: string | null;
+  selectedDriverVehicleId: string;
+  onSelectDriverVehicle: (vehicleId: string) => void;
   onUpdateVehicleGps: (params: {
     vehicleId: string;
     latitude: number;
@@ -32,38 +36,44 @@ interface LiveTrackViewProps {
   }) => Promise<void>;
   onMarkGpsInactive: (vehicleId: string) => Promise<void>;
   onToggleVehicleDuty: (vehicle: FleetVehicle, onDuty: boolean) => Promise<void>;
+  onStartTrip: (booking: Booking) => Promise<void>;
   onUpdateTripProgress: (booking: Booking, progress: number, eta: number) => Promise<void>;
+  onCompleteTrip: (booking: Booking, finalFareInr: number) => Promise<void>;
 }
 
 type TrackRoleMode = 'MANAGER' | 'CUSTOMER';
 type CabFilter = 'ALL' | 'AVAILABLE' | 'ON_TRIP';
-
-function projectToRadar(lat: number, lng: number): { x: number; y: number } {
-  // Project Dindigul region (~10.10..10.55 N, 77.45..78.15 E) cleanly inside 320x200 SVG
-  const dx = (lng - DINDIGUL_CENTER.lng) * 280;
-  const dy = (DINDIGUL_CENTER.lat - lat) * 320;
-  const x = Math.max(18, Math.min(302, 160 + dx));
-  const y = Math.max(18, Math.min(182, 100 + dy));
-  return { x, y };
-}
 
 export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
   vehicles,
   bookings,
   strings,
   focusedBookingId,
+  selectedDriverVehicleId,
+  onSelectDriverVehicle,
   onUpdateVehicleGps,
   onMarkGpsInactive,
   onToggleVehicleDuty,
-  onUpdateTripProgress
+  onStartTrip,
+  onUpdateTripProgress,
+  onCompleteTrip
 }) => {
   const [roleMode, setRoleMode] = useState<TrackRoleMode>(focusedBookingId ? 'CUSTOMER' : 'MANAGER');
   const [cabFilter, setCabFilter] = useState<CabFilter>('ALL');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
-  const [driverVehicleId, setDriverVehicleId] = useState<string>('');
   const [gpsStatusMsg, setGpsStatusMsg] = useState<string | null>(null);
 
   const geo = useBrowserGeolocation();
+
+  const availableCount = useMemo(
+    () => vehicles.filter((v) => v.availabilityStatus === 'AVAILABLE' && v.onDuty).length,
+    [vehicles]
+  );
+
+  const onTripCount = useMemo(
+    () => vehicles.filter((v) => v.availabilityStatus === 'ON_TRIP').length,
+    [vehicles]
+  );
 
   const activeBookings = useMemo(
     () => bookings.filter((b) => b.status === 'ACTIVE' || b.status === 'ASSIGNED'),
@@ -79,11 +89,12 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
   }, [focusedBookingId, bookings, activeBookings]);
 
   const filteredVehicles = useMemo(() => {
-    return vehicles.filter((v) => {
-      if (cabFilter === 'AVAILABLE') return v.availabilityStatus === 'AVAILABLE';
+    const base = vehicles.filter((v) => {
+      if (cabFilter === 'AVAILABLE') return v.availabilityStatus === 'AVAILABLE' && v.onDuty;
       if (cabFilter === 'ON_TRIP') return v.availabilityStatus === 'ON_TRIP';
-      return true;
+      return v.onDuty || v.availabilityStatus === 'ON_TRIP';
     });
+    return base.length > 0 ? base : vehicles;
   }, [vehicles, cabFilter]);
 
   const selectedVehicle = useMemo(() => {
@@ -92,15 +103,29 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
     }
     return (
       filteredVehicles.find((v) => v.id === selectedVehicleId) ??
+      filteredVehicles.find((v) => v.gpsActive) ??
+      filteredVehicles.find((v) => v.availabilityStatus === 'ON_TRIP') ??
       filteredVehicles[0] ??
       vehicles[0] ??
       null
     );
   }, [roleMode, customerTrip, vehicles, filteredVehicles, selectedVehicleId]);
 
+  const matchingBooking = useMemo(() => {
+    if (roleMode === 'CUSTOMER' && customerTrip) return customerTrip;
+    if (!selectedVehicle) return null;
+    return (
+      bookings.find(
+        (b) =>
+          (b.assignedVehicleId === selectedVehicle.id || b.bookingRef === selectedVehicle.currentTripRef) &&
+          (b.status === 'ACTIVE' || b.status === 'ASSIGNED')
+      ) ?? null
+    );
+  }, [roleMode, customerTrip, selectedVehicle, bookings]);
+
   const activeDriverVehicle = useMemo(
-    () => vehicles.find((v) => v.id === driverVehicleId) ?? vehicles[0] ?? null,
-    [vehicles, driverVehicleId]
+    () => vehicles.find((v) => v.id === selectedDriverVehicleId) ?? vehicles[0] ?? null,
+    [vehicles, selectedDriverVehicleId]
   );
 
   const handleStartBrowserGps = () => {
@@ -133,11 +158,25 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
     }
   };
 
+  const mapVehicles = roleMode === 'CUSTOMER' && selectedVehicle ? [selectedVehicle] : filteredVehicles;
+  const liveUserGps = geo.fix
+    ? { latitude: geo.fix.latitude, longitude: geo.fix.longitude, speedKmh: geo.fix.speedKmh }
+    : null;
+
   return (
     <section data-testid="live-track-screen">
+      {/* Header with Live Available & On Trip Badges */}
       <div className="mt-card mt-card-gold">
-        <div className="mt-section-label">{strings.liveHeaderSubtitle}</div>
-        <h1 className="mt-heading" style={{ marginBottom: 10 }}>{strings.liveHeaderTitle}</h1>
+        <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 10 }}>
+          <div>
+            <div className="mt-section-label">{strings.liveHeaderSubtitle}</div>
+            <h1 className="mt-heading" style={{ marginBottom: 0 }}>{strings.liveHeaderTitle}</h1>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+            <span className="mt-badge mt-badge-green">{availableCount} Available</span>
+            <span className="mt-badge mt-badge-red">{onTripCount} On Trip</span>
+          </div>
+        </div>
 
         <div className="mt-seg-row mt-seg-2" style={{ marginBottom: 8 }}>
           <button
@@ -180,63 +219,35 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
         )}
       </div>
 
-      {/* Tactical Dindigul Coordinate Radar (Plots real Firestore coordinates; never simulates movement) */}
+      {/* Real Zero-Cost Dark OpenStreetMap Live GPS Map */}
       <div className="mt-card">
-        <div className="mt-row" style={{ marginBottom: 8 }}>
-          <span className="mt-section-label" style={{ marginBottom: 0 }}>
-            DINDIGUL CORRIDOR RADAR (NH 44 • SH 35 • NH 83)
-          </span>
-          <span
-            className={`mt-badge ${selectedVehicle?.gpsActive ? 'mt-badge-green' : 'mt-badge-amber'}`}
-            data-testid="selected-vehicle-gps-badge"
-          >
-            <Satellite size={12} />
-            <span>{selectedVehicle?.gpsActive ? strings.gpsLiveBadge : strings.gpsStandbyBadge}</span>
-          </span>
-        </div>
+        <OsmLiveMap
+          vehicles={mapVehicles}
+          selectedVehicleId={selectedVehicle?.id}
+          activeBooking={matchingBooking}
+          liveUserGps={liveUserGps}
+          onSelectVehicle={(id) => setSelectedVehicleId(id)}
+        />
 
-        <svg
-          viewBox="0 0 320 200"
-          role="img"
-          aria-label="Dindigul Fleet GPS Map"
-          style={{
-            width: '100%',
-            height: 205,
-            borderRadius: 14,
-            background: 'radial-gradient(circle at center, #0a2472 0%, #030b26 100%)',
-            border: '1px solid rgba(0,229,255,0.35)'
-          }}
-        >
-          {/* Grid rings */}
-          <circle cx="160" cy="100" r="35" fill="none" stroke="rgba(0,229,255,0.16)" strokeWidth="1" />
-          <circle cx="160" cy="100" r="70" fill="none" stroke="rgba(0,229,255,0.14)" strokeWidth="1" />
-          <circle cx="160" cy="100" r="105" fill="none" stroke="rgba(0,229,255,0.1)" strokeWidth="1" />
-          {/* Highways */}
-          <line x1="15" y1="95" x2="305" y2="105" stroke="rgba(0,229,255,0.28)" strokeDasharray="5 4" strokeWidth="1.5" />
-          <line x1="160" y1="12" x2="160" y2="188" stroke="rgba(255,193,7,0.28)" strokeDasharray="5 4" strokeWidth="1.5" />
-          <text x="165" y="24" fill="#FFC107" fontSize="8" fontWeight="700">NH 44 Karur</text>
-          <text x="165" y="190" fill="#FFC107" fontSize="8" fontWeight="700">NH 44 Madurai</text>
-          <text x="14" y="89" fill="#00E5FF" fontSize="8" fontWeight="700">Palani / Kodai</text>
-          <text x="242" y="99" fill="#00E5FF" fontSize="8" fontWeight="700">NH 83 Trichy</text>
-
-          {(roleMode === 'CUSTOMER' && selectedVehicle ? [selectedVehicle] : filteredVehicles).map((v) => {
-            const pt = projectToRadar(v.latitude, v.longitude);
+        {/* Horizontal Clickable Vehicle Chips */}
+        <div className="mt-hscroll" style={{ marginTop: 10 }} data-testid="radar-vehicle-chips">
+          {mapVehicles.map((v) => {
             const isSel = selectedVehicle?.id === v.id;
-            const fill = v.availabilityStatus === 'ON_TRIP' ? '#FF5252' : v.availabilityStatus === 'AVAILABLE' ? '#00E676' : '#FFCA28';
+            const dotColor = v.availabilityStatus === 'ON_TRIP' ? '#FF5252' : v.availabilityStatus === 'AVAILABLE' ? '#00E676' : '#FFCA28';
             return (
-              <g
+              <button
                 key={v.id}
-                style={{ cursor: 'pointer' }}
+                type="button"
+                className={`mt-chip ${isSel ? 'active' : ''}`}
+                style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}
                 onClick={() => setSelectedVehicleId(v.id)}
               >
-                {isSel && (
-                  <circle cx={pt.x} cy={pt.y} r="11" fill="rgba(255,193,7,0.22)" stroke="#FFC107" strokeWidth="1.5" />
-                )}
-                <circle cx={pt.x} cy={pt.y} r={isSel ? 5.5 : 4} fill={fill} stroke="#030B26" strokeWidth="1.2" />
-              </g>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: dotColor, display: 'inline-block' }} />
+                <span>{v.regNumber}</span>
+              </button>
             );
           })}
-        </svg>
+        </div>
 
         {selectedVehicle && !selectedVehicle.gpsActive && (
           <div className="mt-banner mt-banner-amber" style={{ marginTop: 10, marginBottom: 0 }} data-testid="gps-no-fix-notice">
@@ -245,69 +256,148 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
         )}
       </div>
 
-      {/* Selected Vehicle / Customer Trip Telemetry */}
+      {/* Selected Vehicle Telemetry Card */}
       {selectedVehicle && (
         <div className="mt-card">
-          <div className="mt-row" style={{ marginBottom: 6 }}>
+          <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 10 }}>
             <div>
               <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--mt-gold)' }}>
-                {selectedVehicle.regNumber} • {selectedVehicle.modelName}
+                {selectedVehicle.regNumber}
               </div>
               <div className="mt-muted" style={{ fontSize: 12 }}>
-                Driver: {selectedVehicle.driverName} • {selectedVehicle.currentLocationName}
+                {selectedVehicle.modelName} • Driver: {selectedVehicle.driverName}
               </div>
             </div>
-            <span className={`mt-badge ${selectedVehicle.availabilityStatus === 'ON_TRIP' ? 'mt-badge-red' : 'mt-badge-green'}`}>
-              {selectedVehicle.availabilityStatus}
-            </span>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+              <span
+                className={`mt-badge ${selectedVehicle.gpsActive ? 'mt-badge-green' : 'mt-badge-amber'}`}
+                data-testid="selected-vehicle-gps-badge"
+              >
+                <Satellite size={11} />
+                <span>{selectedVehicle.gpsActive ? strings.gpsLiveBadge : strings.gpsStandbyBadge}</span>
+              </span>
+              <span
+                className={`mt-badge ${
+                  selectedVehicle.availabilityStatus === 'ON_TRIP'
+                    ? 'mt-badge-red'
+                    : selectedVehicle.availabilityStatus === 'AVAILABLE'
+                      ? 'mt-badge-green'
+                      : 'mt-badge-amber'
+                }`}
+              >
+                {VEHICLE_AVAILABILITY_DISPLAY[selectedVehicle.availabilityStatus]}
+              </span>
+            </div>
           </div>
 
-          <div className="mt-grid-2" style={{ fontSize: 12.5, marginBottom: 10 }}>
+          {/* 2 Telemetry Boxes: SPEED & ETA */}
+          <div className="mt-grid-2" style={{ marginBottom: 10 }}>
+            <div className="mt-kpi">
+              <div className="mt-kpi-label" style={{ marginTop: 0, marginBottom: 3 }}>SPEED</div>
+              <div className="mt-kpi-value mt-cyan-text" style={{ fontSize: 17 }}>
+                {selectedVehicle.gpsActive ? `${selectedVehicle.speedKmh} km/h` : '0 km/h'}
+              </div>
+            </div>
+            <div className="mt-kpi">
+              <div className="mt-kpi-label" style={{ marginTop: 0, marginBottom: 3 }}>ETA</div>
+              <div className="mt-kpi-value mt-gold-text" style={{ fontSize: 17 }}>
+                {matchingBooking ? `${matchingBooking.etaMinutes} mins` : 'Standby'}
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '9px 11px',
+              borderRadius: 12,
+              background: 'rgba(3,11,38,0.68)',
+              border: '1px solid rgba(0,229,255,0.22)',
+              display: 'grid',
+              gap: 4,
+              fontSize: 12,
+              marginBottom: 10
+            }}
+          >
             <div>
-              <span className="mt-muted">Coordinates: </span>
-              <strong data-testid="selected-vehicle-coords">
-                {selectedVehicle.latitude.toFixed(4)}, {selectedVehicle.longitude.toFixed(4)}
-              </strong>
+              <span className="mt-muted">LOCATION: </span>
+              <strong>{selectedVehicle.currentLocationName}</strong>
             </div>
             <div>
-              <span className="mt-muted">Speed: </span>
-              <strong>{selectedVehicle.gpsActive ? `${selectedVehicle.speedKmh} km/h` : '0 km/h (No Fix)'}</strong>
-            </div>
-            <div>
-              <span className="mt-muted">Route: </span>
+              <span className="mt-muted">ROAD / ROUTE: </span>
               <span>{selectedVehicle.routeName}</span>
             </div>
             <div>
-              <span className="mt-muted">Active Ref: </span>
-              <span>{selectedVehicle.currentTripRef || 'Standby'}</span>
+              <span className="mt-muted">COORDS: </span>
+              <strong data-testid="selected-vehicle-coords">
+                {selectedVehicle.latitude.toFixed(4)}°N, {selectedVehicle.longitude.toFixed(4)}°E
+              </strong>
             </div>
           </div>
 
-          {customerTrip && roleMode === 'CUSTOMER' && (
-            <div style={{ marginBottom: 10, padding: 10, borderRadius: 12, background: 'rgba(3,11,38,0.7)', border: '1px solid rgba(255,193,7,0.35)' }}>
-              <div className="mt-row" style={{ fontSize: 12.5, marginBottom: 6 }}>
-                <strong>Trip {customerTrip.bookingRef}</strong>
-                <span className="mt-gold-text">
-                  ETA: {customerTrip.etaMinutes} min • {customerTrip.progressPercent}%
-                </span>
+          {/* Matching Booking Strip + Live Trip Actions (Start / +25% / Complete) */}
+          {matchingBooking && (
+            <div
+              style={{
+                marginBottom: 10,
+                padding: 11,
+                borderRadius: 12,
+                background: 'rgba(3,11,38,0.78)',
+                border: '1px solid rgba(255,193,7,0.45)'
+              }}
+              data-testid="live-matching-booking-strip"
+            >
+              <div style={{ fontWeight: 800, fontSize: 12.5, color: 'var(--mt-gold)', marginBottom: 4 }}>
+                TRIP {matchingBooking.bookingRef}: {matchingBooking.pickupLocation} → {matchingBooking.dropLocation}
               </div>
-              <div className="mt-muted" style={{ fontSize: 12 }}>
-                {customerTrip.pickupLocation} → {customerTrip.dropLocation}
+              <div className="mt-row" style={{ fontSize: 11.5, marginBottom: 6 }}>
+                <span className="mt-muted">Progress: {matchingBooking.progressPercent}%</span>
+                <span className="mt-cyan-text">ETA {matchingBooking.etaMinutes} mins</span>
               </div>
-              {customerTrip.status === 'ACTIVE' && (
-                <div className="mt-chips-wrap" style={{ marginTop: 8 }}>
-                  {[25, 50, 75, 95].map((pct) => (
+              <div className="mt-progress-track" style={{ marginBottom: 10 }}>
+                <div
+                  className="mt-progress-fill"
+                  style={{ width: `${Math.min(100, Math.max(0, matchingBooking.progressPercent))}%` }}
+                />
+              </div>
+
+              <div className="mt-chips-wrap">
+                {matchingBooking.status === 'ASSIGNED' && (
+                  <button
+                    type="button"
+                    className="mt-btn-gold"
+                    style={{ width: 'auto', minHeight: 40, padding: '8px 14px', fontSize: 12 }}
+                    data-testid="live-start-trip-btn"
+                    onClick={() => void onStartTrip(matchingBooking)}
+                  >
+                    {strings.startTripCta}
+                  </button>
+                )}
+                {matchingBooking.status === 'ACTIVE' && (
+                  <>
                     <button
-                      key={pct}
                       type="button"
-                      className="mt-chip"
-                      onClick={() => void onUpdateTripProgress(customerTrip, pct, Math.max(3, Math.round((100 - pct) / 3)))}
+                      className="mt-btn-outline"
+                      data-testid="live-progress-plus25-btn"
+                      onClick={() => {
+                        const nextPct = Math.min(95, matchingBooking.progressPercent + 25);
+                        const nextEta = Math.max(2, Math.round((100 - nextPct) / 3));
+                        void onUpdateTripProgress(matchingBooking, nextPct, nextEta);
+                      }}
                     >
-                      Set {pct}%
+                      +25% PROGRESS
                     </button>
-                  ))}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      className="mt-btn-gold"
+                      style={{ width: 'auto', minHeight: 40, padding: '8px 14px', fontSize: 12 }}
+                      data-testid="live-complete-trip-btn"
+                      onClick={() => void onCompleteTrip(matchingBooking, effectiveFareInr(matchingBooking))}
+                    >
+                      COMPLETE
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           )}
 
@@ -330,7 +420,7 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
         </div>
       )}
 
-      {/* Driver Genuine Browser Geolocation Panel */}
+      {/* Driver Genuine Browser Geolocation & Duty Control Panel */}
       <div className="mt-card mt-card-gold">
         <div className="mt-row-start" style={{ marginBottom: 6 }}>
           <Radio size={18} color="#FFC107" />
@@ -346,13 +436,27 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
 
         {activeDriverVehicle && (
           <>
+            <div className="mt-hscroll" style={{ marginBottom: 10 }}>
+              {vehicles.slice(0, 8).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`mt-chip ${v.id === activeDriverVehicle.id ? 'active' : ''}`}
+                  style={{ flexShrink: 0 }}
+                  onClick={() => onSelectDriverVehicle(v.id)}
+                >
+                  {v.regNumber}
+                </button>
+              ))}
+            </div>
+
             <div className="mt-field">
               <label className="mt-label" htmlFor="driver-vehicle-select">Select Driver Vehicle</label>
               <select
                 id="driver-vehicle-select"
                 className="mt-select"
                 value={activeDriverVehicle.id}
-                onChange={(e) => setDriverVehicleId(e.target.value)}
+                onChange={(e) => onSelectDriverVehicle(e.target.value)}
               >
                 {vehicles.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -363,7 +467,20 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
             </div>
 
             <div className="mt-row" style={{ marginBottom: 12 }}>
-              <span style={{ fontSize: 13, fontWeight: 700 }}>Driver Duty Status</span>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>
+                  {activeDriverVehicle.driverName} ({activeDriverVehicle.regNumber})
+                </div>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: activeDriverVehicle.onDuty ? 'var(--mt-green)' : 'var(--mt-silver)'
+                  }}
+                >
+                  {activeDriverVehicle.onDuty ? 'ON DUTY • Dispatchable' : 'OFF DUTY'}
+                </div>
+              </div>
               <label className="mt-switch">
                 <input
                   type="checkbox"

@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Print
@@ -55,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -63,10 +65,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Booking
 import com.example.data.model.BookingStatus
+import com.example.data.model.FleetVehicle
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldGradientButton
 import com.example.ui.components.MaxTrackWordmark
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.WhatsAppDispatchDialog
 import com.example.ui.components.dialPhoneNumber
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
@@ -100,6 +104,7 @@ private enum class TripFilterTab {
 @Composable
 fun MyTripsScreen(
     bookings: List<Booking>,
+    vehicles: List<FleetVehicle> = emptyList(),
     onCancelBooking: (Booking) -> Unit,
     onTrackTrip: (Booking) -> Unit,
     onBookNewClick: () -> Unit
@@ -108,6 +113,7 @@ fun MyTripsScreen(
     val strings = LocalAppStrings.current
     var selectedFilter by remember { mutableStateOf(TripFilterTab.ALL) }
     var invoiceBooking by remember { mutableStateOf<Booking?>(null) }
+    var whatsAppBooking by remember { mutableStateOf<Booking?>(null) }
 
     val filteredBookings = remember(bookings, selectedFilter) {
         when (selectedFilter) {
@@ -233,6 +239,7 @@ fun MyTripsScreen(
                             onCallDriver = { mobile -> dialPhoneNumber(context, mobile) },
                             onTrack = { onTrackTrip(booking) },
                             onViewInvoice = { invoiceBooking = booking },
+                            onWhatsAppCard = { whatsAppBooking = booking },
                             onCancel = { onCancelBooking(booking) }
                         )
                     }
@@ -247,6 +254,14 @@ fun MyTripsScreen(
             onDismiss = { invoiceBooking = null }
         )
     }
+
+    if (whatsAppBooking != null) {
+        WhatsAppDispatchDialog(
+            booking = whatsAppBooking!!,
+            vehicles = vehicles,
+            onDismiss = { whatsAppBooking = null }
+        )
+    }
 }
 
 @Composable
@@ -255,6 +270,7 @@ private fun TripCard(
     onCallDriver: (String) -> Unit,
     onTrack: () -> Unit,
     onViewInvoice: () -> Unit,
+    onWhatsAppCard: () -> Unit,
     onCancel: () -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -493,6 +509,23 @@ private fun TripCard(
                 ) {
                     Icon(Icons.Rounded.Cancel, contentDescription = strings.cancelCta, tint = StatusRed, modifier = Modifier.size(16.dp))
                 }
+            }
+        }
+
+        if (status != BookingStatus.CANCELLED) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onWhatsAppCard,
+                border = BorderStroke(1.dp, Color(0xFF25D366)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("trip_whatsapp_${booking.bookingRef}")
+            ) {
+                Icon(Icons.Rounded.Chat, contentDescription = strings.whatsappCardCta, tint = Color(0xFF25D366), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.whatsappCardCta, color = Color(0xFF25D366), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

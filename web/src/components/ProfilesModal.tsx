@@ -2,11 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { Camera, CheckCircle2, User, X } from 'lucide-react';
 import { SaveProfilePayload } from '../data/dataSource';
 import { AppStrings } from '../i18n/strings';
-import { UserProfileRecord, UserRole } from '../types/maxtrack';
+import { USER_ROLE_DISPLAY, UserProfileRecord, UserRole } from '../types/maxtrack';
 
 interface ProfilesModalProps {
   profiles: UserProfileRecord[];
+  initialRole: UserRole;
   strings: AppStrings;
+  onSelectRole: (role: UserRole) => void;
   onSave: (payload: SaveProfilePayload) => Promise<void>;
   onClose: () => void;
 }
@@ -15,11 +17,13 @@ const ROLES: UserRole[] = ['CUSTOMER', 'DRIVER', 'MANAGER', 'OWNER'];
 
 export const ProfilesModal: React.FC<ProfilesModalProps> = ({
   profiles,
+  initialRole,
   strings,
+  onSelectRole,
   onSave,
   onClose
 }) => {
-  const [selectedRole, setSelectedRole] = useState<UserRole>('CUSTOMER');
+  const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
   const current = profiles.find((p) => p.role === selectedRole);
 
   const [fullName, setFullName] = useState('');
@@ -29,6 +33,7 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
   const [badgeOrLicense, setBadgeOrLicense] = useState('');
   const [assignedVehicleReg, setAssignedVehicleReg] = useState('');
   const [photoUri, setPhotoUri] = useState('');
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -41,9 +46,33 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
     setBadgeOrLicense(current?.badgeOrLicense ?? '');
     setAssignedVehicleReg(current?.assignedVehicleReg ?? '');
     setPhotoUri(current?.photoUri ?? '');
+    setPhotoPreviewUrl(
+      current?.photoUri && (current.photoUri.startsWith('http') || current.photoUri.startsWith('data:'))
+        ? current.photoUri
+        : null
+    );
     setNotes(current?.notes ?? '');
     setFeedback(null);
-  }, [selectedRole, current?.id, current?.fullName, current?.phone, current?.email, current?.addressOrBranch, current?.badgeOrLicense, current?.assignedVehicleReg, current?.photoUri, current?.notes]);
+  }, [
+    selectedRole,
+    current?.id,
+    current?.fullName,
+    current?.phone,
+    current?.email,
+    current?.addressOrBranch,
+    current?.badgeOrLicense,
+    current?.assignedVehicleReg,
+    current?.photoUri,
+    current?.notes
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl && photoPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(photoPreviewUrl);
+      }
+    };
+  }, [photoPreviewUrl]);
 
   const roleLabel = (role: UserRole): string => {
     switch (role) {
@@ -58,10 +87,46 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
     }
   };
 
+  const phoneLabel =
+    selectedRole === 'CUSTOMER'
+      ? 'Mobile (Optional here — collected during booking)'
+      : 'Contact Mobile';
+
+  const addressLabel =
+    selectedRole === 'CUSTOMER'
+      ? 'Home / Pickup Area'
+      : selectedRole === 'DRIVER'
+        ? 'Primary Stand / Bay'
+        : selectedRole === 'MANAGER'
+          ? 'Dispatch Branch'
+          : 'Head Office Address';
+
+  const badgeLabel =
+    selectedRole === 'CUSTOMER'
+      ? 'Rider Preference / Tier'
+      : selectedRole === 'DRIVER'
+        ? 'TN57 Driving License / Badge No.'
+        : selectedRole === 'MANAGER'
+          ? 'Manager Employee ID'
+          : 'Proprietor / GST / Reg ID';
+
+  const vehicleScopeLabel =
+    selectedRole === 'DRIVER' ? 'Assigned Vehicle Reg (TN57)' : 'Managed Fleet Scope';
+
+  const handleRoleChange = (role: UserRole) => {
+    setSelectedRole(role);
+    onSelectRole(role);
+  };
+
   const handlePhotoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    // Keep photoUri within Firestore rule 500-char limit by storing clean reference or compressed URL
+    if (photoPreviewUrl && photoPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      setPhotoPreviewUrl(URL.createObjectURL(file));
+    }
     const objectLabel = `local-avatar://${file.name.slice(0, 80)}`;
     setPhotoUri(objectLabel);
     setFeedback({ type: 'ok', text: `Photo selected: ${file.name}` });
@@ -79,7 +144,7 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
         email,
         addressOrBranch,
         badgeOrLicense,
-        assignedVehicleReg,
+        assignedVehicleReg: selectedRole === 'CUSTOMER' ? '' : assignedVehicleReg,
         photoUri,
         notes
       });
@@ -97,12 +162,14 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
   return (
     <div className="mt-overlay" role="dialog" aria-modal="true" data-testid="user-profiles-dialog">
       <div className="mt-modal">
-        <div className="mt-row" style={{ marginBottom: 12 }}>
+        <div className="mt-row" style={{ marginBottom: 10 }}>
           <div>
-            <div className="mt-section-label">PHASE 1 OPERATIONAL ROLES</div>
-            <h2 className="mt-heading" style={{ margin: 0, fontSize: 18 }}>
+            <div className="mt-section-label" style={{ marginBottom: 2 }}>
               {strings.profilesTitle}
-            </h2>
+            </div>
+            <div className="mt-muted" style={{ fontSize: 12 }}>
+              Customer • Driver • Manager • Owner
+            </div>
           </div>
           <button type="button" className="mt-icon-btn" aria-label="Close profiles" onClick={onClose}>
             <X size={18} />
@@ -116,7 +183,7 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
               type="button"
               className={`mt-seg-btn ${selectedRole === r ? 'active' : ''}`}
               data-testid={`profile-role-tab-${r.toLowerCase()}`}
-              onClick={() => setSelectedRole(r)}
+              onClick={() => handleRoleChange(r)}
             >
               {roleLabel(r)}
             </button>
@@ -124,32 +191,45 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit}>
-          <div className="mt-row-start" style={{ marginBottom: 14 }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              textAlign: 'center',
+              gap: 8,
+              marginBottom: 14
+            }}
+          >
             <div
               style={{
-                width: 58,
-                height: 58,
+                width: 78,
+                height: 78,
                 borderRadius: '50%',
                 border: '2px solid var(--mt-gold)',
                 background: 'rgba(0, 229, 255, 0.14)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                flexShrink: 0
+                overflow: 'hidden'
               }}
             >
-              <User size={28} color="#FFC107" />
+              {photoPreviewUrl ? (
+                <img
+                  src={photoPreviewUrl}
+                  alt="Profile photo"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <User size={34} color="#FFC107" />
+              )}
             </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>{fullName || roleLabel(selectedRole)}</div>
-              <div className="mt-muted" style={{ fontSize: 11.5 }}>
-                {selectedRole === 'CUSTOMER'
-                  ? 'No login or OTP required in Phase 1. Phone is requested at booking.'
-                  : `${roleLabel(selectedRole)} profile synced to shared Firestore trial workspace.`}
-              </div>
+
+            <div className="mt-row-start" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
+              <span className="mt-badge mt-badge-green">{USER_ROLE_DISPLAY[selectedRole]}</span>
               <label
                 className="mt-pill-btn mt-pill-gold"
-                style={{ marginTop: 6, cursor: 'pointer', display: 'inline-flex' }}
+                style={{ cursor: 'pointer', display: 'inline-flex', minHeight: 32 }}
                 data-testid="profile-pick-photo-button"
               >
                 <Camera size={13} />
@@ -162,6 +242,11 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
                 />
               </label>
             </div>
+            {selectedRole === 'CUSTOMER' && (
+              <div className="mt-muted" style={{ fontSize: 11 }}>
+                No login or OTP required in Phase 1. Mobile is collected during cab booking.
+              </div>
+            )}
           </div>
 
           <div className="mt-field">
@@ -176,31 +261,30 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
             />
           </div>
 
-          <div className="mt-grid-2">
-            <div className="mt-field">
-              <label className="mt-label">Phone</label>
-              <input
-                className="mt-input"
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="10-digit mobile"
-              />
-            </div>
-            <div className="mt-field">
-              <label className="mt-label">Email</label>
-              <input
-                className="mt-input"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@maxtrack.in"
-              />
-            </div>
+          <div className="mt-field">
+            <label className="mt-label">{phoneLabel}</label>
+            <input
+              className="mt-input"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="10-digit mobile"
+            />
           </div>
 
           <div className="mt-field">
-            <label className="mt-label">Branch / Location</label>
+            <label className="mt-label">Email Address</label>
+            <input
+              className="mt-input"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@maxtrack.in"
+            />
+          </div>
+
+          <div className="mt-field">
+            <label className="mt-label">{addressLabel}</label>
             <input
               className="mt-input"
               value={addressOrBranch}
@@ -209,18 +293,19 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
             />
           </div>
 
-          <div className="mt-grid-2">
+          <div className="mt-field">
+            <label className="mt-label">{badgeLabel}</label>
+            <input
+              className="mt-input"
+              value={badgeOrLicense}
+              onChange={(e) => setBadgeOrLicense(e.target.value)}
+              placeholder="TN57 Badge / Role ID"
+            />
+          </div>
+
+          {selectedRole !== 'CUSTOMER' && (
             <div className="mt-field">
-              <label className="mt-label">Badge / License ID</label>
-              <input
-                className="mt-input"
-                value={badgeOrLicense}
-                onChange={(e) => setBadgeOrLicense(e.target.value)}
-                placeholder="TN57 Badge / Role ID"
-              />
-            </div>
-            <div className="mt-field">
-              <label className="mt-label">Assigned Vehicle / Scope</label>
+              <label className="mt-label">{vehicleScopeLabel}</label>
               <input
                 className="mt-input"
                 value={assignedVehicleReg}
@@ -228,10 +313,10 @@ export const ProfilesModal: React.FC<ProfilesModalProps> = ({
                 placeholder="TN 57 AC 7824"
               />
             </div>
-          </div>
+          )}
 
           <div className="mt-field">
-            <label className="mt-label">Notes</label>
+            <label className="mt-label">Operational Notes</label>
             <input
               className="mt-input"
               value={notes}

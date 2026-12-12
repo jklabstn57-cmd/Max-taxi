@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,13 +31,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocalTaxi
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
@@ -46,6 +56,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -60,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.ai.MaxTrackAiService
 import com.example.data.model.Booking
 import com.example.data.model.BookingValidator
 import com.example.data.model.DindigulLocations
@@ -83,9 +96,11 @@ import com.example.data.model.ValidationResult
 import com.example.data.model.VehicleSeatCategory
 import com.example.data.model.currentEpochDay
 import com.example.data.model.utcMillisToEpochDay
+import com.example.ui.components.FareAdvisorDialog
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldGradientButton
 import com.example.ui.components.StatusBadge
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricCyan
@@ -94,12 +109,14 @@ import com.example.ui.theme.GlassSurfaceElevated
 import com.example.ui.theme.MaxGold
 import com.example.ui.theme.MaxGoldDeep
 import com.example.ui.theme.MidnightNavy
+import com.example.ui.theme.StatusCyanBg
 import com.example.ui.theme.StatusGreen
 import com.example.ui.theme.StatusGreenBg
 import com.example.ui.theme.StatusRed
 import com.example.ui.theme.TextOffWhite
 import com.example.ui.theme.TextPureWhite
 import com.example.ui.theme.TextSilverBlue
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -129,9 +146,11 @@ fun BookCabScreen(
         onCreated: (String) -> Unit
     ) -> Unit,
     onNavigateToTrips: () -> Unit,
-    onNavigateToFleet: () -> Unit
+    onNavigateToFleet: () -> Unit,
+    onNotify: (String) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val scope = rememberCoroutineScope()
     val dateFormatter = remember {
         SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).apply {
             timeZone = TimeZone.getTimeZone("UTC")
@@ -161,6 +180,51 @@ fun BookCabScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var confirmedRef by remember { mutableStateOf<String?>(null) }
+
+    // AI Quick Book & Fare Advisor state
+    var aiExpanded by remember { mutableStateOf(false) }
+    var aiPrompt by remember { mutableStateOf("") }
+    var aiVoiceLang by remember { mutableStateOf(if (strings.language == AppLanguage.TA) "ta-IN" else "en-IN") }
+    var aiParsing by remember { mutableStateOf(false) }
+    var aiFeedback by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showFareAdvisor by remember { mutableStateOf(false) }
+
+    fun applyQuickBook(promptOverride: String? = null) {
+        val query = (promptOverride ?: aiPrompt).trim()
+        if (query.isEmpty()) return
+        scope.launch {
+            aiParsing = true
+            val parsed = MaxTrackAiService.parseQuickBook(query, strings.language)
+            pickupLocation = parsed.pickup
+            dropLocation = parsed.drop
+            tripType = parsed.tripType
+            journeyDate = parsed.journeyDateLabel
+            journeyDateEpochDay = parsed.journeyDateEpochDay
+            pickupTime = parsed.pickupTime
+            passengerCount = parsed.passengers
+            selectedCategory = parsed.vehicleCategory
+            notes = parsed.notes
+            validationError = null
+            aiFeedback = parsed.engineLabel to parsed.summaryText
+            onNotify(parsed.summaryText)
+            aiParsing = false
+        }
+    }
+
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                aiPrompt = spoken
+                applyQuickBook(spoken)
+            }
+        }
+    }
 
     val matchedTariff = remember(tariffs, selectedCategory) {
         tariffs.firstOrNull { it.resolvedCategory() == selectedCategory }
@@ -196,6 +260,192 @@ fun BookCabScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // 0. Collapsible AI Quick Book (Tamil / English + Voice)
+            GlassCard(goldAccent = true, contentPadding = PaddingValues(14.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clickable { aiExpanded = !aiExpanded }
+                        .testTag("ai_quick_book_toggle"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaxGold.copy(alpha = 0.2f))
+                                .border(1.dp, MaxGold.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = strings.aiQuickBookTitle,
+                                tint = MaxGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = strings.aiQuickBookTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    color = MaxGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            Text(
+                                text = if (strings.language == AppLanguage.TA) {
+                                    "தமிழ் / English தட்டச்சு அல்லது குரலில் சொல்லி நிரப்பவும்"
+                                } else {
+                                    "Type or speak in Tamil / Tanglish / English to auto-fill"
+                                },
+                                style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 11.sp)
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = if (aiExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (aiExpanded) "Collapse AI Quick Book" else "Expand AI Quick Book",
+                        tint = if (aiExpanded) ElectricCyan else MaxGold
+                    )
+                }
+
+                AnimatedVisibility(visible = aiExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val samples = remember {
+                            listOf(
+                                "பழனி 7S நாளை 6AM" to "நாளை காலை 6 மணிக்கு பழனிக்கு 7 சீட்டர் வேணும்",
+                                "Madurai Airport 5:30 AM" to "Madurai Airport tomorrow 5:30 AM 4 seater",
+                                "Kodaikanal Round Trip" to "Kodaikanal round trip tomorrow 7 AM 6 pax Innova"
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            samples.forEach { (chipLabel, samplePrompt) ->
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            aiPrompt = samplePrompt
+                                            applyQuickBook(samplePrompt)
+                                        },
+                                    color = MidnightNavy.copy(alpha = 0.78f),
+                                    border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = "✨ $chipLabel",
+                                        style = MaterialTheme.typography.labelSmall.copy(color = TextPureWhite, fontSize = 10.5.sp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = aiPrompt,
+                            onValueChange = { aiPrompt = it },
+                            placeholder = {
+                                Text(
+                                    text = strings.aiQuickBookPlaceholder,
+                                    style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
+                                )
+                            },
+                            minLines = 2,
+                            maxLines = 3,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ai_quick_book_input")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TargetTogglePill(
+                                    label = "தமிழ் Voice",
+                                    selected = aiVoiceLang == "ta-IN",
+                                    onClick = { aiVoiceLang = "ta-IN" }
+                                )
+                                TargetTogglePill(
+                                    label = "EN Voice",
+                                    selected = aiVoiceLang == "en-IN",
+                                    onClick = { aiVoiceLang = "en-IN" }
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                        )
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, aiVoiceLang)
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, strings.aiQuickBookTitle)
+                                    }
+                                    runCatching { speechLauncher.launch(intent) }
+                                        .onFailure {
+                                            onNotify("Voice recognizer unavailable on this device — type your request above.")
+                                        }
+                                },
+                                border = BorderStroke(1.dp, ElectricCyan),
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("ai_voice_button")
+                            ) {
+                                Icon(Icons.Rounded.Mic, contentDescription = strings.aiVoiceListenCta, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(strings.aiVoiceListenCta, color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        GoldGradientButton(
+                            text = if (aiParsing) strings.aiThinkingLabel else strings.aiQuickBookFillCta,
+                            icon = Icons.Rounded.AutoAwesome,
+                            loading = aiParsing,
+                            testTag = "ai_quick_book_fill_button",
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { applyQuickBook() }
+                        )
+
+                        aiFeedback?.let { (engine, summary) ->
+                            Surface(
+                                color = StatusCyanBg,
+                                border = BorderStroke(0.9.dp, ElectricCyan.copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("ai_quick_book_feedback")
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(engine, style = MaterialTheme.typography.labelSmall.copy(color = MaxGold, fontWeight = FontWeight.Bold))
+                                    Text(summary, style = MaterialTheme.typography.bodySmall.copy(color = TextPureWhite))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Hero Live Availability Banner
             GlassCard(goldAccent = true, contentPadding = PaddingValues(16.dp)) {
                 Row(
@@ -710,7 +960,33 @@ fun BookCabScreen(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
+
+                OutlinedButton(
+                    onClick = { showFareAdvisor = true },
+                    border = BorderStroke(1.2.dp, ElectricCyan.copy(alpha = 0.75f)),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_fare_advisor_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = strings.aiFareAdvisorCta,
+                        tint = MaxGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = strings.aiFareAdvisorCta,
+                        color = ElectricCyan,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
 
                 GoldGradientButton(
                     text = strings.bookCabNowCta,
@@ -901,6 +1177,24 @@ fun BookCabScreen(
                     Text(strings.openDispatchQueue, color = ElectricCyan)
                 }
             }
+        )
+    }
+
+    if (showFareAdvisor) {
+        FareAdvisorDialog(
+            tariffs = tariffs,
+            initialPickup = pickupLocation,
+            initialDrop = dropLocation.ifBlank { "Kodaikanal Hill Station" },
+            initialTripType = tripType,
+            initialCategory = selectedCategory,
+            onApplyRoute = { p, d, tType, cat ->
+                pickupLocation = p
+                dropLocation = d
+                tripType = tType
+                selectedCategory = cat
+                validationError = null
+            },
+            onDismiss = { showFareAdvisor = false }
         )
     }
 }

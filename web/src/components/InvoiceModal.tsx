@@ -1,7 +1,14 @@
 import React, { useState } from 'react';
 import { Printer, Share2, X } from 'lucide-react';
 import { AppStrings } from '../i18n/strings';
-import { Booking, effectiveFareInr, formatInr, SEAT_CATEGORY_META } from '../types/maxtrack';
+import {
+  BOOKING_STATUS_DISPLAY,
+  Booking,
+  SEAT_CATEGORY_META,
+  TRIP_TYPE_META,
+  effectiveFareInr,
+  formatInr
+} from '../types/maxtrack';
 
 interface InvoiceModalProps {
   booking: Booking;
@@ -10,31 +17,38 @@ interface InvoiceModalProps {
 }
 
 export function buildInvoiceText(booking: Booking): string {
-  const fare = effectiveFareInr(booking);
+  const totalFare = effectiveFareInr(booking);
+  const basePortion = Math.floor(totalFare * 0.82);
+  const allowancePortion = totalFare - basePortion;
   return [
     'MAX TRACK CALL TAXI & CAB SERVICE',
-    'NEXT GENERATION MOBILITY • DINDIGUL, TAMIL NADU',
-    '24x7 Helplines: 0451-2 888 777 / 7094888777 / 7603883344',
+    'NEXT GENERATION MOBILITY • DINDIGUL',
     '----------------------------------------',
     `Invoice / Ref : ${booking.bookingRef}`,
-    `Trip Status   : ${booking.status}`,
+    `Status        : ${BOOKING_STATUS_DISPLAY[booking.status]}`,
     `Customer      : ${booking.customerName} (${booking.customerMobile})`,
-    `Pickup        : ${booking.pickupLocation}`,
-    `Drop          : ${booking.dropLocation}`,
-    `Date & Time   : ${booking.journeyDate} at ${booking.pickupTime}`,
-    `Category      : ${SEAT_CATEGORY_META[booking.vehicleCategory].displayName} (${booking.tripType})`,
-    `Vehicle       : ${booking.assignedVehicleReg || 'Pending Assignment'}`,
-    `Driver        : ${booking.assignedDriverName || 'Pending'} ${booking.assignedDriverMobile ? `(${booking.assignedDriverMobile})` : ''}`,
-    `Est. Distance : ${booking.estimatedDistanceKm} km`,
-    `Total Fare    : ${formatInr(fare)}`,
+    `Route         : ${booking.pickupLocation} -> ${booking.dropLocation}`,
+    `Trip Type     : ${TRIP_TYPE_META[booking.tripType].displayName}`,
+    `Schedule      : ${booking.journeyDate} • ${booking.pickupTime}`,
+    `Vehicle       : ${booking.assignedVehicleReg || 'Pending Dispatch'} (${SEAT_CATEGORY_META[booking.vehicleCategory].displayName})`,
+    `Driver        : ${booking.assignedDriverName || 'To be assigned'} ${booking.assignedDriverMobile ? `(${booking.assignedDriverMobile})` : ''}`,
+    `Distance      : ${Math.floor(booking.estimatedDistanceKm)} km`,
     '----------------------------------------',
-    'Thank you for travelling with MAX TRACK, Dindigul.'
+    `Base & Distance Charge : ${formatInr(basePortion)}`,
+    `Toll / Driver Allowance: ${formatInr(allowancePortion)}`,
+    `TOTAL PAYABLE          : ${formatInr(totalFare)}`,
+    '----------------------------------------',
+    'MAX TRACK CALL TAXI & CAB SERVICE • Dindigul 624001',
+    '24x7 Desk: 0451-2 888 777 | 7094888777',
+    'Digital Partner: JK LABS TN57 (9600664552)'
   ].join('\n');
 }
 
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, strings, onClose }) => {
   const [shareNote, setShareNote] = useState<string | null>(null);
-  const fare = effectiveFareInr(booking);
+  const totalFare = effectiveFareInr(booking);
+  const basePortion = Math.floor(totalFare * 0.82);
+  const allowancePortion = totalFare - basePortion;
 
   const handleShare = async () => {
     const text = buildInvoiceText(booking);
@@ -52,7 +66,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, strings, on
         setShareNote('Invoice copied to clipboard.');
         return;
       }
-      setShareNote('Sharing is not supported on this browser; use Print / PDF.');
+      setShareNote('Sharing is not supported on this browser; use Print PDF.');
     } catch {
       setShareNote('Share cancelled.');
     }
@@ -63,12 +77,11 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, strings, on
       <div className="mt-modal mt-printable-invoice">
         <div className="mt-row" style={{ marginBottom: 12 }}>
           <div>
-            <div className="mt-section-label">TAX INVOICE / TRIP RECEIPT</div>
             <div style={{ fontFamily: "'Orbitron', sans-serif", fontWeight: 800, fontSize: 18 }}>
               <span className="mt-gold-text">MAX</span> TRACK
             </div>
-            <div className="mt-muted" style={{ fontSize: 11 }}>
-              NEXT GENERATION MOBILITY • DINDIGUL, TAMIL NADU
+            <div className="mt-cyan-text" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1.2 }}>
+              TRIP TAX INVOICE • DINDIGUL
             </div>
           </div>
           <button
@@ -92,12 +105,12 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, strings, on
           }}
         >
           <div className="mt-row">
-            <span className="mt-muted">Booking Ref</span>
+            <span className="mt-muted">Invoice / Ref</span>
             <strong style={{ color: 'var(--mt-gold)' }}>{booking.bookingRef}</strong>
           </div>
           <div className="mt-row">
             <span className="mt-muted">Status</span>
-            <strong>{booking.status}</strong>
+            <strong>{BOOKING_STATUS_DISPLAY[booking.status]}</strong>
           </div>
           <div className="mt-row">
             <span className="mt-muted">Customer</span>
@@ -116,70 +129,97 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, strings, on
             <span style={{ textAlign: 'right' }}>{booking.dropLocation}</span>
           </div>
           <div className="mt-row">
+            <span className="mt-muted">Trip Type</span>
+            <span>{TRIP_TYPE_META[booking.tripType].displayName}</span>
+          </div>
+          <div className="mt-row">
             <span className="mt-muted">Schedule</span>
             <span>
               {booking.journeyDate} • {booking.pickupTime}
             </span>
           </div>
           <div className="mt-row">
-            <span className="mt-muted">Category</span>
-            <span>
-              {SEAT_CATEGORY_META[booking.vehicleCategory].displayName} ({booking.tripType})
-            </span>
-          </div>
-          <div className="mt-row">
             <span className="mt-muted">Vehicle</span>
-            <span>{booking.assignedVehicleReg || 'Pending Dispatch'}</span>
+            <span>
+              {booking.assignedVehicleReg || 'Pending Dispatch'} ({SEAT_CATEGORY_META[booking.vehicleCategory].displayName})
+            </span>
           </div>
           <div className="mt-row">
             <span className="mt-muted">Driver</span>
             <span>
               {booking.assignedDriverName
                 ? `${booking.assignedDriverName} (${booking.assignedDriverMobile})`
-                : 'Pending Assignment'}
+                : 'To be assigned'}
             </span>
           </div>
           <div className="mt-row">
             <span className="mt-muted">Distance</span>
-            <span>{booking.estimatedDistanceKm} km</span>
+            <span>{Math.floor(booking.estimatedDistanceKm)} km</span>
           </div>
         </div>
 
-        <div className="mt-row" style={{ marginTop: 12, marginBottom: 14 }}>
-          <span style={{ fontWeight: 700, fontSize: 14 }}>
-            {booking.finalFareInr > 0 ? 'FINAL FARE' : 'ESTIMATED FARE'}
-          </span>
-          <span style={{ fontWeight: 800, fontSize: 22, color: 'var(--mt-gold)' }}>
-            {formatInr(fare)}
-          </span>
+        <div
+          style={{
+            borderBottom: '1px dashed rgba(0,229,255,0.4)',
+            padding: '10px 0',
+            display: 'grid',
+            gap: 6,
+            fontSize: 13
+          }}
+          data-testid="invoice-fare-breakdown"
+        >
+          <div className="mt-row">
+            <span className="mt-muted">Base &amp; Distance Charge</span>
+            <strong>{formatInr(basePortion)}</strong>
+          </div>
+          <div className="mt-row">
+            <span className="mt-muted">Toll / Driver Allowance</span>
+            <strong>{formatInr(allowancePortion)}</strong>
+          </div>
+          <div className="mt-row" style={{ marginTop: 4 }}>
+            <span style={{ fontWeight: 800, fontSize: 14 }}>TOTAL PAYABLE</span>
+            <span style={{ fontWeight: 800, fontSize: 22, color: 'var(--mt-gold)' }}>
+              {formatInr(totalFare)}
+            </span>
+          </div>
         </div>
 
-        <div className="mt-muted" style={{ fontSize: 11, marginBottom: 12 }}>
-          24x7 Support: 0451-2 888 777 • 7094888777 • 7603883344
+        <div className="mt-muted" style={{ fontSize: 11, marginTop: 10, marginBottom: 12, lineHeight: 1.5 }}>
+          <div>MAX TRACK CALL TAXI &amp; CAB SERVICE • Dindigul 624001</div>
+          <div>24x7 Desk: 0451-2 888 777 | 7094888777</div>
+          <div>Digital Partner: JK LABS TN57 (9600664552)</div>
         </div>
 
         {shareNote && (
           <div className="mt-banner mt-banner-cyan mt-no-print">{shareNote}</div>
         )}
 
-        <div className="mt-grid-2 mt-no-print">
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr', gap: 8 }} className="mt-no-print">
+          <button
+            type="button"
+            className="mt-btn-outline"
+            onClick={onClose}
+            data-testid="invoice-close-button"
+          >
+            {strings.closeCta}
+          </button>
           <button
             type="button"
             className="mt-btn-outline"
             data-testid="invoice-share-button"
             onClick={handleShare}
           >
-            <Share2 size={15} />
+            <Share2 size={14} />
             <span>{strings.shareCta}</span>
           </button>
           <button
             type="button"
             className="mt-btn-gold"
-            style={{ minHeight: 44 }}
+            style={{ minHeight: 44, padding: '8px 10px', fontSize: 12 }}
             data-testid="invoice-print-button"
             onClick={() => window.print()}
           >
-            <Printer size={15} />
+            <Printer size={14} />
             <span>{strings.printPdfCta}</span>
           </button>
         </div>

@@ -148,7 +148,24 @@ data class AppStrings(
     val drawerLanguage: String,
     val drawerAbout: String,
     val drawerTerms: String,
-    val drawerShare: String
+    val drawerShare: String,
+    // Smart AI & WhatsApp Dispatch Strings
+    val aiQuickBookTitle: String,
+    val aiQuickBookPlaceholder: String,
+    val aiQuickBookFillCta: String,
+    val aiVoiceListenCta: String,
+    val aiThinkingLabel: String,
+    val aiFareAdvisorCta: String,
+    val aiFareAdvisorTitle: String,
+    val aiFareAdvisorSubtitle: String,
+    val aiCalculateRouteCta: String,
+    val aiApplyToBookingCta: String,
+    val aiBusinessInsightsTitle: String,
+    val aiBusinessInsightsSubtitle: String,
+    val aiGenerateInsightsCta: String,
+    val whatsappCardCta: String,
+    val whatsappCardTitle: String,
+    val openWhatsAppCta: String
 )
 
 val EnglishStrings = AppStrings(
@@ -282,7 +299,23 @@ val EnglishStrings = AppStrings(
     drawerLanguage = "Language: English / தமிழ்",
     drawerAbout = "About MAX TRACK",
     drawerTerms = "Terms and Conditions",
-    drawerShare = "Share App"
+    drawerShare = "Share App",
+    aiQuickBookTitle = "✨ AI Quick Book (தமிழ் / English)",
+    aiQuickBookPlaceholder = "Type or speak: e.g., நாளை காலை 6 மணிக்கு பழனிக்கு 7 சீட்டர் வேணும் / Madurai Airport 5:30 AM",
+    aiQuickBookFillCta = "AUTO-FILL BOOKING",
+    aiVoiceListenCta = "VOICE",
+    aiThinkingLabel = "ANALYZING...",
+    aiFareAdvisorCta = "✨ Ask AI Fare & Route Advisor",
+    aiFareAdvisorTitle = "AI TRIP & FARE ADVISOR",
+    aiFareAdvisorSubtitle = "Dindigul live tariff math + toll & hill-permit estimator",
+    aiCalculateRouteCta = "CALCULATE ROUTE & FARE",
+    aiApplyToBookingCta = "APPLY TO BOOKING",
+    aiBusinessInsightsTitle = "✨ AI Business Insights",
+    aiBusinessInsightsSubtitle = "Live TN57 revenue, route demand, service & idle cab analysis",
+    aiGenerateInsightsCta = "GENERATE AI INSIGHTS",
+    whatsappCardCta = "WHATSAPP CARD",
+    whatsappCardTitle = "WHATSAPP DISPATCH / TRIP CARD",
+    openWhatsAppCta = "OPEN WHATSAPP"
 )
 
 val TamilStrings = AppStrings(
@@ -416,7 +449,23 @@ val TamilStrings = AppStrings(
     drawerLanguage = "மொழி: தமிழ் / English",
     drawerAbout = "MAX TRACK பற்றி",
     drawerTerms = "விதிமுறைகள் & நிபந்தனைகள்",
-    drawerShare = "செயலியை பகிர்"
+    drawerShare = "செயலியை பகிர்",
+    aiQuickBookTitle = "✨ AI விரைவு முன்பதிவு (தமிழ் / English)",
+    aiQuickBookPlaceholder = "உள்ளிடவும் / பேசவும்: எ.கா. நாளை காலை 6 மணிக்கு பழனிக்கு 7 சீட்டர் வேணும்",
+    aiQuickBookFillCta = "தானாக நிரப்பு",
+    aiVoiceListenCta = "குரல்",
+    aiThinkingLabel = "பகுப்பாய்வு...",
+    aiFareAdvisorCta = "✨ AI கட்டணம் & வழி ஆலோசகர்",
+    aiFareAdvisorTitle = "AI பயண கட்டண ஆலோசகர்",
+    aiFareAdvisorSubtitle = "திண்டுக்கல் நேரடி கட்டணம் + சுங்கம் & மலைப்பாதை அனுமதி மதிப்பீடு",
+    aiCalculateRouteCta = "கட்டணம் கணக்கிடு",
+    aiApplyToBookingCta = "முன்பதிவில் சேர்",
+    aiBusinessInsightsTitle = "✨ AI வணிக நுண்ணறிவு",
+    aiBusinessInsightsSubtitle = "நேரடி TN57 வருவாய், முக்கிய வழித்தடங்கள் & பராமரிப்பு ஆய்வு",
+    aiGenerateInsightsCta = "AI ஆய்வு உருவாக்கு",
+    whatsappCardCta = "வாட்ஸ்அப் கார்டு",
+    whatsappCardTitle = "வாட்ஸ்அப் பயண / டிஸ்பேட்ச் கார்டு",
+    openWhatsAppCta = "வாட்ஸ்அப்பில் அனுப்பு"
 )
 
 fun stringsFor(language: AppLanguage): AppStrings =

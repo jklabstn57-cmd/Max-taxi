@@ -2,6 +2,7 @@ export type AppLanguage = 'en' | 'ta';
 
 export interface AppStrings {
   language: AppLanguage;
+  languageFullName: string;
   toggleLabel: string;
   tagline: string;
   locationShort: string;
@@ -137,10 +138,29 @@ export interface AppStrings {
   drawerAbout: string;
   drawerTerms: string;
   drawerShare: string;
+  // Smart AI & WhatsApp Dispatch Strings
+  aiQuickBookTitle: string;
+  aiQuickBookPlaceholder: string;
+  aiQuickBookFillCta: string;
+  aiVoiceListenCta: string;
+  aiVoiceListening: string;
+  aiThinkingLabel: string;
+  aiFareAdvisorCta: string;
+  aiFareAdvisorTitle: string;
+  aiFareAdvisorSubtitle: string;
+  aiCalculateRouteCta: string;
+  aiApplyToBookingCta: string;
+  aiBusinessInsightsTitle: string;
+  aiBusinessInsightsSubtitle: string;
+  aiGenerateInsightsCta: string;
+  whatsappCardCta: string;
+  whatsappCardTitle: string;
+  openWhatsAppCta: string;
 }
 
 export const ENGLISH_STRINGS: AppStrings = {
   language: 'en',
+  languageFullName: 'English',
   toggleLabel: 'தமிழ்',
   tagline: 'NEXT GENERATION MOBILITY',
   locationShort: 'DINDIGUL',
@@ -148,7 +168,7 @@ export const ENGLISH_STRINGS: AppStrings = {
   installAppCta: 'Install App',
   installedBadge: 'PWA Active',
   offlineBanner: 'Offline Mode • Changes will sync automatically when network reconnects',
-  syncingBanner: 'Live Cloud Firestore Sync • Phase 1 Operational Trial',
+  syncingBanner: 'Syncing MAX TRACK Dindigul Cloud Fleet...',
   updateAvailableBanner: 'A new version of MAX TRACK is ready.',
   updateNowCta: 'UPDATE NOW',
   tabBook: 'BOOK',
@@ -180,7 +200,7 @@ export const ENGLISH_STRINGS: AppStrings = {
   estimatedFarePrefix: 'ESTIMATED FARE',
   bookCabNowCta: 'BOOK CAB NOW',
   bookingConfirmedTitle: 'CAB BOOKING CONFIRMED',
-  bookingConfirmedBody: 'Saved to Cloud Firestore and synced live to My Trips and Fleet Dispatch Queue.',
+  bookingConfirmedBody: 'Your booking is saved to Cloud Firestore and queued in Dindigul Dispatch.',
   bookingRefLabel: 'BOOKING REFERENCE',
   viewMyTrips: 'VIEW MY TRIPS',
   openDispatchQueue: 'DISPATCH QUEUE',
@@ -198,13 +218,13 @@ export const ENGLISH_STRINGS: AppStrings = {
   filterActive: 'Active',
   filterCompleted: 'Completed',
   filterCancelled: 'Cancelled',
-  noTripsTitle: 'No trips recorded yet',
-  noTripsSubtitle: 'Create a real Dindigul local, outstation, or airport booking to track status and print invoices.',
+  noTripsTitle: 'No trips found',
+  noTripsSubtitle: 'Book a Dindigul local, outstation, or airport cab to view trips and invoices here.',
   bookACabCta: 'BOOK A CAB',
   liveTrackCta: 'LIVE TRACK',
   invoiceCta: 'INVOICE',
   shareCta: 'SHARE',
-  printPdfCta: 'PRINT / PDF',
+  printPdfCta: 'PRINT PDF',
   closeCta: 'CLOSE',
   statusPending: 'Pending Dispatch',
   statusAssigned: 'Cab Assigned',
@@ -223,7 +243,7 @@ export const ENGLISH_STRINGS: AppStrings = {
   filterAvailCabs: 'Available',
   filterOnTripCabs: 'On Trip',
   gpsLiveBadge: 'GPS LIVE',
-  gpsStandbyBadge: 'GPS UNAVAILABLE',
+  gpsStandbyBadge: 'NO GPS FIX',
   gpsNoFixNotice: 'No live GPS fix yet. Depot / last known coordinate shown until genuine GPS updates arrive.',
   browserGpsLimitation: 'Browser geolocation updates while this tab is active in foreground. For continuous background driver tracking when screen is locked, use the MAX TRACK Android Native App.',
   driverGpsPanelTitle: 'BROWSER DRIVER GPS & DUTY CONTROL',
@@ -231,7 +251,7 @@ export const ENGLISH_STRINGS: AppStrings = {
   startBrowserGps: 'SHARE LIVE BROWSER GPS',
   stopBrowserGps: 'STOP GPS STREAM',
   callDriverCta: 'CALL DRIVER',
-  openMapsCta: 'GOOGLE MAPS',
+  openMapsCta: 'OPEN MAPS',
   contactHeroSubtitle: '24x7 CUSTOMER SUPPORT DESK',
   contactHeroTitle: 'Direct Dispatch Helplines',
   callNow: 'CALL',
@@ -267,7 +287,7 @@ export const ENGLISH_STRINGS: AppStrings = {
   roleManager: 'Manager',
   roleOwner: 'Owner',
   saveProfileCta: 'SAVE PROFILE',
-  selectPhotoCta: 'UPLOAD PHOTO',
+  selectPhotoCta: 'CHANGE PHOTO',
   drawerTariff: 'Tariff Details (Editable)',
   drawerDuty: 'Driver Duty Manager',
   drawerProfiles: 'User Profiles (4 Roles)',
@@ -275,11 +295,29 @@ export const ENGLISH_STRINGS: AppStrings = {
   drawerInstall: 'Install Web App (PWA)',
   drawerAbout: 'About MAX TRACK',
   drawerTerms: 'Terms and Conditions',
-  drawerShare: 'Share Web App'
+  drawerShare: 'Share App',
+  aiQuickBookTitle: '✨ AI Quick Book (தமிழ் / English)',
+  aiQuickBookPlaceholder: 'Type or speak: e.g., நாளை காலை 6 மணிக்கு பழனிக்கு 7 சீட்டர் வேணும் / Madurai Airport 5:30 AM',
+  aiQuickBookFillCta: 'AUTO-FILL BOOKING',
+  aiVoiceListenCta: 'SPEAK (தமிழ் / EN)',
+  aiVoiceListening: 'Listening...',
+  aiThinkingLabel: 'ANALYZING...',
+  aiFareAdvisorCta: '✨ Ask AI Fare & Route Advisor',
+  aiFareAdvisorTitle: 'AI TRIP & FARE ADVISOR',
+  aiFareAdvisorSubtitle: 'Dindigul live tariff math + toll & hill-permit estimator',
+  aiCalculateRouteCta: 'CALCULATE ROUTE & FARE',
+  aiApplyToBookingCta: 'APPLY TO BOOKING',
+  aiBusinessInsightsTitle: '✨ AI Business Insights',
+  aiBusinessInsightsSubtitle: 'Live TN57 revenue, route demand, service & idle cab analysis',
+  aiGenerateInsightsCta: 'GENERATE AI INSIGHTS',
+  whatsappCardCta: 'WHATSAPP CARD',
+  whatsappCardTitle: 'WHATSAPP DISPATCH / TRIP CARD',
+  openWhatsAppCta: 'OPEN WHATSAPP'
 };
 
 export const TAMIL_STRINGS: AppStrings = {
   language: 'ta',
+  languageFullName: 'தமிழ்',
   toggleLabel: 'EN',
   tagline: 'அடுத்த தலைமுறை பயண சேவை',
   locationShort: 'திண்டுக்கல்',
@@ -287,7 +325,7 @@ export const TAMIL_STRINGS: AppStrings = {
   installAppCta: 'நிறுவுக',
   installedBadge: 'PWA செயல்பாட்டில்',
   offlineBanner: 'இணையம் இல்லை • இணைப்பு வந்தவுடன் தகவல்கள் தானாக சேமிக்கப்படும்',
-  syncingBanner: 'நேரடி Firestore இணைப்பு • கட்டம் 1 செயல்பாட்டு சோதனை',
+  syncingBanner: 'MAX TRACK திண்டுக்கல் கிளவுட் இணைப்பு...',
   updateAvailableBanner: 'MAX TRACK புதிய பதிப்பு தயாராக உள்ளது.',
   updateNowCta: 'புதுப்பி',
   tabBook: 'முன்பதிவு',
@@ -319,12 +357,12 @@ export const TAMIL_STRINGS: AppStrings = {
   estimatedFarePrefix: 'உத்தேச கட்டணம்',
   bookCabNowCta: 'இப்போது முன்பதிவு செய்க',
   bookingConfirmedTitle: 'முன்பதிவு உறுதி செய்யப்பட்டது',
-  bookingConfirmedBody: 'Cloud Firestore-இல் சேமிக்கப்பட்டு பயணங்கள் மற்றும் வாகன ஒதுக்கீடு பிரிவில் இணைக்கப்பட்டது.',
+  bookingConfirmedBody: 'உங்கள் முன்பதிவு Cloud Firestore-இல் சேமிக்கப்பட்டு திண்டுக்கல் டிஸ்பேட்ச் வரிசையில் இணைக்கப்பட்டது.',
   bookingRefLabel: 'முன்பதிவு எண்',
   viewMyTrips: 'என் பயணங்கள்',
   openDispatchQueue: 'வாகன ஒதுக்கீடு',
   errNameRequired: 'வாடிக்கையாளர் பெயரை உள்ளிடவும் (குறைந்தது 2 எழுத்துகள்).',
-  errInvalidMobile: 'சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடவும்.',
+  errInvalidMobile: 'சரியான 10 இலக்க இந்திய மொபைல் எண்ணை உள்ளிடவும்.',
   errPickupRequired: 'ஏறும் இடத்தை உள்ளிடவும்.',
   errDropRequired: 'இறங்கும் இடத்தை உள்ளிடவும்.',
   errSamePickupDrop: 'ஏறும் இடமும் இறங்கும் இடமும் ஒன்றாக இருக்கக் கூடாது.',
@@ -343,7 +381,7 @@ export const TAMIL_STRINGS: AppStrings = {
   liveTrackCta: 'நேரடி GPS',
   invoiceCta: 'ரசீது',
   shareCta: 'பகிர்',
-  printPdfCta: 'அச்சிடு / PDF',
+  printPdfCta: 'அச்சிடு (PDF)',
   closeCta: 'மூடு',
   statusPending: 'ஒதுக்கீடு காத்திருப்பு',
   statusAssigned: 'வாகனம் ஒதுக்கப்பட்டது',
@@ -362,7 +400,7 @@ export const TAMIL_STRINGS: AppStrings = {
   filterAvailCabs: 'தயார்',
   filterOnTripCabs: 'பயணத்தில்',
   gpsLiveBadge: 'GPS நேரலை',
-  gpsStandbyBadge: 'GPS இல்லை',
+  gpsStandbyBadge: 'GPS இணைக்கப்படவில்லை',
   gpsNoFixNotice: 'நேரடி GPS சிக்னல் இன்னும் இல்லை. உண்மையான GPS புதுப்பிப்பு வரும்வரை கடைசி / டிப்போ இடம் காட்டப்படுகிறது.',
   browserGpsLimitation: 'உலாவி GPS இந்த பக்கம் திறந்திருக்கும்போது மட்டுமே இயங்கும். தொடர் பின்னணி ஓட்டுநர் கண்காணிப்பிற்கு MAX TRACK Android செயலியை பயன்படுத்தவும்.',
   driverGpsPanelTitle: 'ஓட்டுநர் உலாவி GPS & பணி கட்டுப்பாடு',
@@ -370,7 +408,7 @@ export const TAMIL_STRINGS: AppStrings = {
   startBrowserGps: 'நேரடி உலாவி GPS தொடங்கு',
   stopBrowserGps: 'GPS நிறுத்து',
   callDriverCta: 'ஓட்டுநரை அழை',
-  openMapsCta: 'கூகுள் மேப்',
+  openMapsCta: 'மேப் திற',
   contactHeroSubtitle: '24x7 வாடிக்கையாளர் உதவி மையம்',
   contactHeroTitle: 'நேரடி அழைப்பு எண்கள்',
   callNow: 'அழை',
@@ -406,7 +444,7 @@ export const TAMIL_STRINGS: AppStrings = {
   roleManager: 'மேலாளர்',
   roleOwner: 'உரிமையாளர்',
   saveProfileCta: 'சுயவிவரத்தை சேமி',
-  selectPhotoCta: 'படம் பதிவேற்று',
+  selectPhotoCta: 'படம் மாற்று',
   drawerTariff: 'கட்டண விவரம் (திருத்தலாம்)',
   drawerDuty: 'ஓட்டுநர் பணி கட்டுப்பாடு',
   drawerProfiles: 'பயனர் சுயவிவரங்கள் (4)',
@@ -414,7 +452,24 @@ export const TAMIL_STRINGS: AppStrings = {
   drawerInstall: 'வலை செயலியை நிறுவுக (PWA)',
   drawerAbout: 'MAX TRACK பற்றி',
   drawerTerms: 'விதிமுறைகள் & நிபந்தனைகள்',
-  drawerShare: 'செயலியை பகிர்'
+  drawerShare: 'செயலியை பகிர்',
+  aiQuickBookTitle: '✨ AI விரைவு முன்பதிவு (தமிழ் / English)',
+  aiQuickBookPlaceholder: 'உள்ளிடவும் / பேசவும்: எ.கா. நாளை காலை 6 மணிக்கு பழனிக்கு 7 சீட்டர் வேணும்',
+  aiQuickBookFillCta: 'தானாக நிரப்பு',
+  aiVoiceListenCta: 'பேசுக (தமிழ் / EN)',
+  aiVoiceListening: 'கேட்கிறது...',
+  aiThinkingLabel: 'பகுப்பாய்வு செய்கிறது...',
+  aiFareAdvisorCta: '✨ AI கட்டணம் & வழி ஆலோசகர்',
+  aiFareAdvisorTitle: 'AI பயண கட்டண ஆலோசகர்',
+  aiFareAdvisorSubtitle: 'திண்டுக்கல் நேரடி கட்டணம் + சுங்கம் & மலைப்பாதை அனுமதி மதிப்பீடு',
+  aiCalculateRouteCta: 'கட்டணம் கணக்கிடு',
+  aiApplyToBookingCta: 'முன்பதிவில் சேர்',
+  aiBusinessInsightsTitle: '✨ AI வணிக நுண்ணறிவு',
+  aiBusinessInsightsSubtitle: 'நேரடி TN57 வருவாய், முக்கிய வழித்தடங்கள் & பராமரிப்பு ஆய்வு',
+  aiGenerateInsightsCta: 'AI ஆய்வு உருவாக்கு',
+  whatsappCardCta: 'வாட்ஸ்அப் கார்டு',
+  whatsappCardTitle: 'வாட்ஸ்அப் பயண / டிஸ்பேட்ச் கார்டு',
+  openWhatsAppCta: 'வாட்ஸ்அப்பில் அனுப்பு'
 };
 
 export function getStrings(lang: AppLanguage): AppStrings {

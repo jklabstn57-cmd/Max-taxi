@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, RefreshCw, WifiOff, X } from 'lucide-react';
 import { MainNavTab, MobileBottomNav, TabletSideRail } from './components/BottomNav';
+import { DriverDutyModal } from './components/DriverDutyModal';
 import { GlobalHeader } from './components/GlobalHeader';
 import { InstallGuideModal } from './components/InstallGuideModal';
 import { ProfilesModal } from './components/ProfilesModal';
@@ -25,7 +26,8 @@ import {
   FleetExpansionConfig,
   FleetVehicle,
   TariffPlan,
-  UserProfileRecord
+  UserProfileRecord,
+  UserRole
 } from './types/maxtrack';
 
 export interface MaxTrackAppProps {
@@ -48,13 +50,15 @@ function initialTabFromUrl(): MainNavTab {
 export const App: React.FC<MaxTrackAppProps> = ({
   dataSource: injectedDataSource,
   startOnSplash = true,
-  splashDurationMs = 1400,
+  splashDurationMs = 2200,
   swUpdateReady = false,
   onApplySwUpdate
 }) => {
   const [showSplash, setShowSplash] = useState(startOnSplash);
   const [activeTab, setActiveTab] = useState<MainNavTab>(() => initialTabFromUrl());
   const [language, setLanguage] = useState<AppLanguage>('en');
+  const [activeRole, setActiveRole] = useState<UserRole>('OWNER');
+  const [selectedDriverVehicleId, setSelectedDriverVehicleId] = useState<string>('veh_tn57_02');
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [vehicles, setVehicles] = useState<FleetVehicle[]>([]);
@@ -66,17 +70,29 @@ export const App: React.FC<MaxTrackAppProps> = ({
 
   const [focusedBookingId, setFocusedBookingId] = useState<string | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [firebaseMissingConfig, setFirebaseMissingConfig] = useState(false);
 
   const [showDrawer, setShowDrawer] = useState(false);
   const [showProfiles, setShowProfiles] = useState(false);
   const [showTariffs, setShowTariffs] = useState(false);
+  const [showDriverDuty, setShowDriverDuty] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [infoModal, setInfoModal] = useState<'about' | 'terms' | null>(null);
 
   const isOnline = useNetworkStatus();
   const pwa = usePwaInstall();
   const strings = useMemo(() => getStrings(language), [language]);
+
+  const showToast = useCallback((msg: string) => {
+    setStatusBanner(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!statusBanner) return;
+    const timer = window.setTimeout(() => setStatusBanner(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [statusBanner]);
 
   const repository = useMemo<MaxTrackDataSource | null>(() => {
     if (injectedDataSource) return injectedDataSource;
@@ -117,6 +133,11 @@ export const App: React.FC<MaxTrackAppProps> = ({
 
   const summary = useMemo(() => computeFleetSummary(vehicles, bookings), [vehicles, bookings]);
 
+  const activeDriverVehicle = useMemo(
+    () => vehicles.find((v) => v.id === selectedDriverVehicleId) ?? vehicles[0],
+    [vehicles, selectedDriverVehicleId]
+  );
+
   const toggleLanguage = () => setLanguage((prev) => (prev === 'en' ? 'ta' : 'en'));
 
   const handleInstallClick = async () => {
@@ -139,14 +160,28 @@ export const App: React.FC<MaxTrackAppProps> = ({
         });
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(`${shareText} ${window.location.origin}`);
+        showToast('Share link copied to clipboard.');
       }
     } catch {
       // User dismissed share sheet
     }
   };
 
+  const handleToggleDriverDuty = async (vehicle: FleetVehicle, nextDuty?: boolean) => {
+    if (!repository) throw new Error('Firestore backend is not configured.');
+    const targetDuty = typeof nextDuty === 'boolean' ? nextDuty : !vehicle.onDuty;
+    await repository.toggleVehicleDuty(vehicle, targetDuty);
+    showToast(`${vehicle.regNumber} (${vehicle.driverName}) is now ${targetDuty ? 'ON DUTY' : 'OFF DUTY'}.`);
+  };
+
   if (showSplash) {
-    return <SplashScreen onFinish={() => setShowSplash(false)} durationMs={splashDurationMs} />;
+    return (
+      <SplashScreen
+        strings={strings}
+        onFinish={() => setShowSplash(false)}
+        durationMs={splashDurationMs}
+      />
+    );
   }
 
   return (
@@ -154,6 +189,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
       <div className="mt-shell">
         <GlobalHeader
           strings={strings}
+          activeRole={activeRole}
           isStandaloneInstalled={pwa.isStandaloneInstalled}
           canPromptInstall={pwa.canPromptInstall}
           onOpenMenu={() => setShowDrawer(true)}
@@ -224,16 +260,20 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 availableCabsCount={summary.availableVehicles}
                 onCreateBooking={async (payload) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
-                  return repository.createBooking(payload);
+                  const ref = await repository.createBooking(payload);
+                  showToast(`Booking ${ref} saved to Cloud Firestore.`);
+                  return ref;
                 }}
                 onNavigateTrips={() => setActiveTab('trips')}
                 onNavigateFleet={() => setActiveTab('fleet')}
+                onNotify={showToast}
               />
             )}
 
             {activeTab === 'trips' && (
               <MyTripsView
                 bookings={bookings}
+                vehicles={vehicles}
                 strings={strings}
                 onTrackBooking={(booking) => {
                   setFocusedBookingId(booking.id);
@@ -243,6 +283,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   const veh = vehicles.find((v) => v.id === booking.assignedVehicleId);
                   await repository.cancelBooking(booking, veh, 'Cancelled from My Trips');
+                  showToast(`Booking ${booking.bookingRef} cancelled.`);
                 }}
                 onBookNow={() => setActiveTab('book')}
               />
@@ -254,6 +295,8 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 bookings={bookings}
                 strings={strings}
                 focusedBookingId={focusedBookingId}
+                selectedDriverVehicleId={selectedDriverVehicleId}
+                onSelectDriverVehicle={setSelectedDriverVehicleId}
                 onUpdateVehicleGps={async (params) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.updateVehicleGps(params);
@@ -263,12 +306,23 @@ export const App: React.FC<MaxTrackAppProps> = ({
                   await repository.markVehicleGpsInactive(vehicleId);
                 }}
                 onToggleVehicleDuty={async (vehicle, onDuty) => {
+                  await handleToggleDriverDuty(vehicle, onDuty);
+                }}
+                onStartTrip={async (booking) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
-                  await repository.toggleVehicleDuty(vehicle, onDuty);
+                  await repository.startTrip(booking);
+                  showToast(`Trip ${booking.bookingRef} started.`);
                 }}
                 onUpdateTripProgress={async (booking, progress, eta) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.updateActiveTripProgress(booking, progress, eta);
+                  showToast(`Trip ${booking.bookingRef} progress updated to ${progress}%.`);
+                }}
+                onCompleteTrip={async (booking, finalFareInr) => {
+                  if (!repository) throw new Error('Firestore backend is not configured.');
+                  const veh = vehicles.find((v) => v.id === booking.assignedVehicleId);
+                  await repository.completeTrip(booking, veh, finalFareInr);
+                  showToast(`Trip ${booking.bookingRef} completed & vehicle released.`);
                 }}
               />
             )}
@@ -285,36 +339,42 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 onAssignBooking={async (booking, vehicle) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.assignBookingToVehicle(booking, vehicle, expansionConfig);
+                  showToast(`Assigned ${vehicle.regNumber} to ${booking.bookingRef}.`);
                 }}
                 onStartTrip={async (booking) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.startTrip(booking);
+                  showToast(`Trip ${booking.bookingRef} started.`);
                 }}
                 onCompleteTrip={async (booking, finalFareInr) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   const veh = vehicles.find((v) => v.id === booking.assignedVehicleId);
                   await repository.completeTrip(booking, veh, finalFareInr);
+                  showToast(`Trip ${booking.bookingRef} completed.`);
                 }}
                 onCancelBooking={async (booking) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   const veh = vehicles.find((v) => v.id === booking.assignedVehicleId);
                   await repository.cancelBooking(booking, veh, 'Cancelled by Fleet Dispatch');
+                  showToast(`Booking ${booking.bookingRef} cancelled.`);
                 }}
                 onToggleVehicleDuty={async (vehicle, onDuty) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
-                  await repository.toggleVehicleDuty(vehicle, onDuty);
+                  await handleToggleDriverDuty(vehicle, onDuty);
                 }}
                 onAddVehicle={async (payload) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.addVehicle(payload);
+                  showToast(`Vehicle ${payload.regNumber} added to fleet.`);
                 }}
                 onUpdateVehicleDetails={async (vehicle, payload) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.updateVehicleDetails(vehicle, payload);
+                  showToast(`Updated ${vehicle.regNumber}.`);
                 }}
                 onUpdateVehicleCompliance={async (vehicle, payload) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.updateVehicleCompliance(vehicle, payload);
+                  showToast(`Updated compliance for ${vehicle.regNumber}.`);
                 }}
                 onUpdateExpansion={async (next) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
@@ -322,6 +382,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
                     ...next,
                     unlimitedBookingsEnabled: true
                   });
+                  showToast('Fleet Expansion modules updated.');
                 }}
                 onOpenTariffs={() => setShowTariffs(true)}
               />
@@ -336,13 +397,31 @@ export const App: React.FC<MaxTrackAppProps> = ({
           onSelect={setActiveTab}
         />
 
+        {statusBanner && (
+          <div className="mt-snackbar" role="status" data-testid="status-snackbar">
+            <span>{statusBanner}</span>
+            <button
+              type="button"
+              className="mt-icon-btn"
+              style={{ minWidth: 28, minHeight: 28 }}
+              aria-label="Dismiss notification"
+              onClick={() => setStatusBanner(null)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
         {showDrawer && (
           <SideMenuDrawer
             strings={strings}
+            activeRole={activeRole}
+            activeDriverVehicle={activeDriverVehicle}
+            onToggleActiveDriverDuty={(veh) => handleToggleDriverDuty(veh)}
             onClose={() => setShowDrawer(false)}
             onOpenTariffs={() => setShowTariffs(true)}
             onOpenProfiles={() => setShowProfiles(true)}
-            onJumpToDuty={() => setActiveTab('track')}
+            onOpenDriverDuty={() => setShowDriverDuty(true)}
             onToggleLanguage={toggleLanguage}
             onOpenInstallGuide={() => setShowInstallGuide(true)}
             onOpenAbout={() => setInfoModal('about')}
@@ -351,13 +430,25 @@ export const App: React.FC<MaxTrackAppProps> = ({
           />
         )}
 
+        <DriverDutyModal
+          open={showDriverDuty}
+          vehicles={vehicles}
+          selectedVehicleId={selectedDriverVehicleId}
+          onSelectVehicle={setSelectedDriverVehicleId}
+          onToggleDuty={(veh) => handleToggleDriverDuty(veh)}
+          onClose={() => setShowDriverDuty(false)}
+        />
+
         {showProfiles && (
           <ProfilesModal
             profiles={profiles}
+            initialRole={activeRole}
             strings={strings}
+            onSelectRole={setActiveRole}
             onSave={async (payload) => {
               if (!repository) throw new Error('Firestore backend is not configured.');
               await repository.saveUserProfile(payload);
+              showToast(`${payload.role} profile saved.`);
             }}
             onClose={() => setShowProfiles(false)}
           />
@@ -366,9 +457,11 @@ export const App: React.FC<MaxTrackAppProps> = ({
         {showTariffs && (
           <TariffManagerModal
             tariffs={tariffs}
+            strings={strings}
             onSaveTariff={async (tariff, rates) => {
               if (!repository) throw new Error('Firestore backend is not configured.');
               await repository.updateTariffPlan(tariff, rates);
+              showToast(`Saved ${tariff.title} tariff rates.`);
             }}
             onClose={() => setShowTariffs(false)}
           />
@@ -385,48 +478,81 @@ export const App: React.FC<MaxTrackAppProps> = ({
         )}
 
         {infoModal && (
-          <div className="mt-overlay" role="dialog" aria-modal="true">
+          <div
+            className="mt-overlay"
+            role="dialog"
+            aria-modal="true"
+            data-testid={infoModal === 'about' ? 'about-modal' : 'terms-modal'}
+          >
             <div className="mt-modal">
               <div className="mt-row" style={{ marginBottom: 10 }}>
-                <h2 className="mt-heading" style={{ margin: 0, fontSize: 18 }}>
-                  {infoModal === 'about' ? 'About MAX TRACK' : 'Terms & Conditions'}
-                </h2>
+                <div>
+                  {infoModal === 'about' ? (
+                    <>
+                      <div style={{ fontFamily: "'Orbitron', sans-serif", fontWeight: 800, fontSize: 18 }}>
+                        <span className="mt-gold-text">MAX</span> TRACK
+                      </div>
+                      <div className="mt-cyan-text" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1 }}>
+                        NEXT GENERATION MOBILITY • DINDIGUL
+                      </div>
+                    </>
+                  ) : (
+                    <h2 className="mt-heading" style={{ margin: 0, fontSize: 18 }}>
+                      Terms &amp; Conditions
+                    </h2>
+                  )}
+                </div>
                 <button type="button" className="mt-icon-btn" onClick={() => setInfoModal(null)}>
                   <X size={18} />
                 </button>
               </div>
               {infoModal === 'about' ? (
-                <div className="mt-muted" style={{ display: 'grid', gap: 8 }}>
+                <div className="mt-muted" style={{ display: 'grid', gap: 10, fontSize: 13 }}>
                   <p style={{ margin: 0 }}>
-                    <strong style={{ color: '#FFC107' }}>MAX TRACK CALL TAXI &amp; CAB SERVICE</strong> — Next Generation Mobility serving Dindigul, Palani, Kodaikanal, Oddanchatram, Batlagundu, Madurai Airport (IXM), and Trichy Airport (TRZ) 24x7.
+                    MAX TRACK CALL TAXI &amp; CAB SERVICE is Dindigul&apos;s flagship 24x7 call taxi, outstation, airport transfer, and managed TN57 fleet operator.
                   </p>
                   <p style={{ margin: 0 }}>
-                    This mobile-first Progressive Web Application shares the same Cloud Firestore operational backend as the MAX TRACK Android Native App.
+                    Built for rapid local dispatch across Dindigul Bus Stand, Railway Junction, Palani, Kodaikanal, Oddanchatram, Batlagundu, Madurai Airport (IXM), and Trichy Airport (TRZ).
                   </p>
-                  <p style={{ margin: 0, fontSize: 12 }}>
-                    Digital Partner: <strong>JK LABS TN57</strong> • 9600664552
-                  </p>
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 12,
+                      background: 'rgba(3, 11, 38, 0.72)',
+                      border: '1px solid rgba(0, 229, 255, 0.25)',
+                      fontSize: 12
+                    }}
+                  >
+                    <div><strong className="mt-gold-text">DIGITAL PARTNER:</strong> JK LABS TN57</div>
+                    <div>Contact: <a href="tel:9600664552" style={{ color: 'var(--mt-cyan)', textDecoration: 'none' }}>9600664552</a></div>
+                  </div>
                 </div>
               ) : (
-                <div className="mt-muted" style={{ display: 'grid', gap: 8 }}>
+                <div className="mt-muted" style={{ display: 'grid', gap: 9, fontSize: 12.5 }}>
                   <p style={{ margin: 0 }}>
-                    1. Estimated fares are calculated from live MAX TRACK tariff plans; tolls, parking, hill-entry permits, and extra waiting charges apply as per actuals.
+                    <strong style={{ color: '#ffffff' }}>1. Fare Calculation:</strong> Local trips follow base fare + per-km slabs. Outstation trips include minimum billing km and daily driver batta.
                   </p>
                   <p style={{ margin: 0 }}>
-                    2. Customer mobile numbers are collected strictly at booking time for dispatch coordination and driver arrival calls.
+                    <strong style={{ color: '#ffffff' }}>2. Toll, Parking &amp; Permit:</strong> Highway tolls, airport parking, and hill-station entry permits (e.g., Kodaikanal) are billed at actuals.
                   </p>
                   <p style={{ margin: 0 }}>
-                    3. Phase 1 Operational Trial runs in an isolated workspace with strict schema validation.
+                    <strong style={{ color: '#ffffff' }}>3. Waiting Charges:</strong> Complimentary 15-minute pickup window; additional waiting is billed per active category tariff.
+                  </p>
+                  <p style={{ margin: 0 }}>
+                    <strong style={{ color: '#ffffff' }}>4. Cancellations:</strong> Free cancellation before driver dispatch; once en route, call 0451-2 888 777 to reschedule or cancel.
+                  </p>
+                  <p style={{ margin: 0 }}>
+                    <strong style={{ color: '#ffffff' }}>5. Safety &amp; GPS:</strong> All TN57 cabs are monitored from the Dindigul 24x7 Command Desk.
                   </p>
                 </div>
               )}
               <button
                 type="button"
-                className="mt-btn-outline"
-                style={{ width: '100%', marginTop: 14 }}
+                className="mt-btn-gold"
+                style={{ marginTop: 14, minHeight: 44 }}
                 onClick={() => setInfoModal(null)}
               >
-                CLOSE
+                {infoModal === 'about' ? 'CLOSE' : 'UNDERSTOOD'}
               </button>
             </div>
           </div>

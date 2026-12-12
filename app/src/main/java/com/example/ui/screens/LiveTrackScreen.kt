@@ -7,17 +7,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,13 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -84,9 +70,9 @@ import com.example.data.model.FleetVehicle
 import com.example.data.model.VehicleAvailability
 import com.example.location.DriverGpsController
 import com.example.location.DriverLocationForegroundService
-import com.example.location.LiveGpsReading
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldGradientButton
+import com.example.ui.components.OsmLiveMapView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.dialPhoneNumber
 import com.example.ui.components.openLocationInMaps
@@ -107,7 +93,6 @@ import com.example.ui.theme.StatusRedBg
 import com.example.ui.theme.TextOffWhite
 import com.example.ui.theme.TextPureWhite
 import com.example.ui.theme.TextSilverBlue
-import kotlin.math.hypot
 
 private enum class TrackViewMode {
     OWNER, CUSTOMER;
@@ -352,23 +337,35 @@ fun LiveTrackScreen(
                 }
             }
 
-            // Dindigul Sector Map
+            // Real Zero-Cost OpenStreetMap Live GPS Map (osmdroid Dark Mode)
+            val mapActiveBooking = remember(selectedVehicle, bookings, trackedBooking, viewMode) {
+                if (viewMode == TrackViewMode.CUSTOMER && trackedBooking != null) trackedBooking
+                else if (selectedVehicle != null) {
+                    bookings.firstOrNull {
+                        (it.assignedVehicleId == selectedVehicle.id || it.bookingRef == selectedVehicle.currentTripRef) &&
+                            (it.resolvedStatus() == BookingStatus.ACTIVE || it.resolvedStatus() == BookingStatus.ASSIGNED)
+                    }
+                } else null
+            }
+
             GlassCard(goldAccent = true, contentPadding = PaddingValues(10.dp)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(250.dp)
+                        .height(265.dp)
                         .clip(RoundedCornerShape(14.dp))
                 ) {
-                    DindigulTacticalMap(
+                    OsmLiveMapView(
                         vehicles = visibleVehicles,
                         selectedVehicleId = selectedVehicle?.id,
+                        activeBooking = mapActiveBooking,
                         liveDeviceGps = fgGpsState.lastReading,
-                        onSelectVehicle = { selectedVehicleId = it }
+                        onSelectVehicle = { selectedVehicleId = it },
+                        modifier = Modifier.fillMaxSize()
                     )
 
                     Surface(
-                        color = MidnightNavy.copy(alpha = 0.85f),
+                        color = MidnightNavy.copy(alpha = 0.88f),
                         border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.5f)),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
@@ -376,7 +373,7 @@ fun LiveTrackScreen(
                             .padding(8.dp)
                     ) {
                         Text(
-                            text = "DINDIGUL • 10.3673°N 77.9803°E",
+                            text = "DINDIGUL OSM • 10.3673°N 77.9803°E",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 8.5.sp,
                                 color = ElectricCyan
@@ -826,145 +823,6 @@ fun LiveTrackScreen(
             }
 
             Spacer(Modifier.height(12.dp))
-        }
-    }
-}
-
-@Composable
-private fun DindigulTacticalMap(
-    vehicles: List<FleetVehicle>,
-    selectedVehicleId: String?,
-    liveDeviceGps: LiveGpsReading?,
-    onSelectVehicle: (String) -> Unit
-) {
-    val pulse = rememberInfiniteTransition(label = "radar_pulse")
-    val pulseRadius by pulse.animateFloat(
-        initialValue = 10f,
-        targetValue = 26f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse_radius"
-    )
-    val pulseAlpha by pulse.animateFloat(
-        initialValue = 0.7f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulse_alpha"
-    )
-
-    val minLat = 10.22
-    val maxLat = 10.48
-    val minLng = 77.70
-    val maxLng = 78.08
-
-    fun project(lat: Double, lng: Double, width: Float, height: Float): Offset {
-        val xNorm = ((lng - minLng) / (maxLng - minLng)).coerceIn(0.06, 0.94).toFloat()
-        val yNorm = (1.0 - ((lat - minLat) / (maxLat - minLat))).coerceIn(0.08, 0.92).toFloat()
-        return Offset(xNorm * width, yNorm * height)
-    }
-
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF0A2463), Color(0xFF030C29))
-                )
-            )
-            .pointerInput(vehicles) {
-                detectTapGestures { tapOffset ->
-                    val nearest = vehicles.minByOrNull { v ->
-                        val p = project(v.latitude, v.longitude, size.width.toFloat(), size.height.toFloat())
-                        hypot(p.x - tapOffset.x, p.y - tapOffset.y)
-                    }
-                    if (nearest != null) {
-                        val p = project(nearest.latitude, nearest.longitude, size.width.toFloat(), size.height.toFloat())
-                        if (hypot(p.x - tapOffset.x, p.y - tapOffset.y) <= 44.dp.toPx()) {
-                            onSelectVehicle(nearest.id)
-                        }
-                    }
-                }
-            }
-    ) {
-        val w = size.width
-        val h = size.height
-
-        val step = 34.dp.toPx()
-        var gx = 0f
-        while (gx < w) {
-            drawLine(ElectricCyan.copy(alpha = 0.08f), Offset(gx, 0f), Offset(gx, h), 1f)
-            gx += step
-        }
-        var gy = 0f
-        while (gy < h) {
-            drawLine(ElectricCyan.copy(alpha = 0.08f), Offset(0f, gy), Offset(w, gy), 1f)
-            gy += step
-        }
-
-        val hub = project(10.3673, 77.9803, w, h)
-
-        listOf(42.dp, 86.dp, 130.dp).forEach { r ->
-            drawCircle(
-                color = ElectricCyan.copy(alpha = 0.14f),
-                radius = r.toPx(),
-                center = hub,
-                style = Stroke(
-                    width = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
-                )
-            )
-        }
-
-        val highways = listOf(
-            project(10.47, 77.97, w, h) to project(10.23, 77.93, w, h),
-            hub to project(10.46, 77.72, w, h),
-            hub to project(10.44, 78.06, w, h),
-            hub to project(10.23, 77.74, w, h),
-            hub to project(10.37, 78.06, w, h)
-        )
-        highways.forEach { (start, end) ->
-            drawLine(ElectricBlue.copy(alpha = 0.55f), start, end, 3.dp.toPx(), StrokeCap.Round)
-            drawLine(ElectricCyan.copy(alpha = 0.25f), start, end, 1.dp.toPx(), StrokeCap.Round)
-        }
-
-        drawCircle(MaxGold.copy(alpha = 0.28f), radius = 14.dp.toPx(), center = hub)
-        drawCircle(MaxGold, radius = 4.dp.toPx(), center = hub)
-
-        vehicles.forEach { vehicle ->
-            val pos = project(vehicle.latitude, vehicle.longitude, w, h)
-            val isTrip = vehicle.resolvedAvailability() == VehicleAvailability.ON_TRIP
-            val markerColor = if (vehicle.gpsActive) ElectricCyan else if (isTrip) StatusRed else StatusGreen
-            val isSelected = vehicle.id == selectedVehicleId
-
-            if (isSelected || vehicle.gpsActive) {
-                drawCircle(
-                    color = markerColor.copy(alpha = pulseAlpha),
-                    radius = pulseRadius.dp.toPx(),
-                    center = pos
-                )
-            }
-            if (isSelected) {
-                drawCircle(
-                    color = MaxGold,
-                    radius = 11.dp.toPx(),
-                    center = pos,
-                    style = Stroke(width = 2.dp.toPx())
-                )
-            }
-            drawCircle(color = MidnightNavy, radius = 8.dp.toPx(), center = pos)
-            drawCircle(color = markerColor, radius = 5.5.dp.toPx(), center = pos)
-        }
-
-        if (liveDeviceGps != null) {
-            val gpsPos = project(liveDeviceGps.latitude, liveDeviceGps.longitude, w, h)
-            drawCircle(ElectricCyan.copy(alpha = pulseAlpha), radius = (pulseRadius + 4f).dp.toPx(), center = gpsPos)
-            drawCircle(TextPureWhite, radius = 7.dp.toPx(), center = gpsPos)
-            drawCircle(ElectricCyan, radius = 4.5.dp.toPx(), center = gpsPos)
         }
     }
 }

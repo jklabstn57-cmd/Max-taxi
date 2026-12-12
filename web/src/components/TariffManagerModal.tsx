@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { Save, X } from 'lucide-react';
+import { Pencil, Save, Sparkles, X } from 'lucide-react';
+import { AppStrings, ENGLISH_STRINGS } from '../i18n/strings';
 import { TariffPlan, formatInr } from '../types/maxtrack';
+import { FareAdvisorModal } from './FareAdvisorModal';
 
 interface TariffManagerModalProps {
   tariffs: TariffPlan[];
+  strings?: AppStrings;
   onSaveTariff: (
     tariff: TariffPlan,
     rates: {
@@ -21,9 +24,11 @@ interface TariffManagerModalProps {
 
 export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
   tariffs,
+  strings = ENGLISH_STRINGS,
   onSaveTariff,
   onClose
 }) => {
+  const [showFareAdvisor, setShowFareAdvisor] = useState(false);
   const [editing, setEditing] = useState<TariffPlan | null>(null);
   const [baseFare, setBaseFare] = useState('250');
   const [baseKm, setBaseKm] = useState('5');
@@ -71,10 +76,12 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
       <div className="mt-modal">
         <div className="mt-row" style={{ marginBottom: 12 }}>
           <div>
-            <div className="mt-section-label">MASTER REMOTE CONTROL</div>
-            <h2 className="mt-heading" style={{ margin: 0, fontSize: 18 }}>
-              Tariff Manager (Live Sync)
-            </h2>
+            <div className="mt-section-label" style={{ marginBottom: 2 }}>
+              {editing ? `EDIT ${editing.title.toUpperCase()}` : 'MAX TRACK TARIFF CARD'}
+            </div>
+            <div className="mt-muted" style={{ fontSize: 12 }}>
+              {editing ? editing.subtitle : 'Tap any category to edit live Dindigul rates'}
+            </div>
           </div>
           <button type="button" className="mt-icon-btn" aria-label="Close tariff manager" onClick={onClose}>
             <X size={18} />
@@ -85,32 +92,29 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
 
         {editing ? (
           <form onSubmit={handleSave}>
-            <div style={{ fontWeight: 800, color: 'var(--mt-gold)', marginBottom: 10 }}>
-              Editing: {editing.title}
-            </div>
             <div className="mt-grid-2">
               <div className="mt-field">
-                <label className="mt-label">Base Fare (₹)</label>
+                <label className="mt-label">Local Base Fare (₹)</label>
                 <input className="mt-input" type="number" value={baseFare} onChange={(e) => setBaseFare(e.target.value)} />
               </div>
               <div className="mt-field">
-                <label className="mt-label">Base Km Included</label>
+                <label className="mt-label">Included Base KM</label>
                 <input className="mt-input" type="number" value={baseKm} onChange={(e) => setBaseKm(e.target.value)} />
               </div>
               <div className="mt-field">
-                <label className="mt-label">Local ₹/km</label>
+                <label className="mt-label">Extra Local ₹ / km</label>
                 <input className="mt-input" type="number" value={perKm} onChange={(e) => setPerKm(e.target.value)} />
               </div>
               <div className="mt-field">
-                <label className="mt-label">Outstation ₹/km</label>
+                <label className="mt-label">Outstation ₹ / km</label>
                 <input className="mt-input" type="number" value={outstationKm} onChange={(e) => setOutstationKm(e.target.value)} />
               </div>
               <div className="mt-field">
-                <label className="mt-label">Driver Batta (₹)</label>
+                <label className="mt-label">Driver Batta (₹/day)</label>
                 <input className="mt-input" type="number" value={batta} onChange={(e) => setBatta(e.target.value)} />
               </div>
               <div className="mt-field">
-                <label className="mt-label">Waiting ₹/hr</label>
+                <label className="mt-label">Waiting Charge (₹/hr)</label>
                 <input className="mt-input" type="number" value={waiting} onChange={(e) => setWaiting(e.target.value)} />
               </div>
             </div>
@@ -122,38 +126,101 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
               <button type="button" className="mt-btn-outline" onClick={() => setEditing(null)}>
                 CANCEL
               </button>
-              <button type="submit" className="mt-btn-gold" style={{ minHeight: 44 }}>
+              <button type="submit" className="mt-btn-gold" style={{ minHeight: 44 }} data-testid="tariff-save-button">
                 <Save size={15} />
                 <span>SAVE TARIFF</span>
               </button>
             </div>
           </form>
         ) : (
-          <div style={{ display: 'grid', gap: 10 }}>
-            {tariffs.map((t) => (
-              <div key={t.id} className="mt-card" style={{ marginBottom: 0 }}>
-                <div className="mt-row" style={{ marginBottom: 6 }}>
-                  <div>
-                    <div style={{ fontWeight: 800, color: 'var(--mt-gold)' }}>{t.title}</div>
-                    <div className="mt-muted" style={{ fontSize: 11.5 }}>{t.subtitle}</div>
+          <>
+            <div style={{ display: 'grid', gap: 10 }}>
+              {tariffs.map((t) => (
+                <div
+                  key={t.id}
+                  className="mt-card"
+                  style={{ marginBottom: 0, cursor: 'pointer' }}
+                  onClick={() => openEditor(t)}
+                  data-testid={`tariff-card-${t.category.toLowerCase()}`}
+                >
+                  <div className="mt-row" style={{ marginBottom: 8 }}>
+                    <div>
+                      <div style={{ fontWeight: 800, color: 'var(--mt-gold)', fontSize: 14 }}>{t.title}</div>
+                      <div className="mt-muted" style={{ fontSize: 11.5 }}>{t.subtitle}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="mt-pill-btn mt-pill-gold"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditor(t);
+                      }}
+                    >
+                      <Pencil size={12} />
+                      <span>Edit</span>
+                    </button>
                   </div>
-                  <button type="button" className="mt-pill-btn mt-pill-gold" onClick={() => openEditor(t)}>
-                    Edit
-                  </button>
+                  <div style={{ display: 'grid', gap: 4, fontSize: 12.5, color: 'var(--mt-offwhite)' }}>
+                    <div className="mt-row">
+                      <span className="mt-muted">Local Base ({t.baseKmIncluded} km)</span>
+                      <strong>{formatInr(t.baseFareInr)}</strong>
+                    </div>
+                    <div className="mt-row">
+                      <span className="mt-muted">Extra Local / km</span>
+                      <strong>{formatInr(t.perKmRateInr)}/km</strong>
+                    </div>
+                    <div className="mt-row">
+                      <span className="mt-muted">Outstation / km</span>
+                      <strong>{formatInr(t.outstationPerKmInr)}/km</strong>
+                    </div>
+                    <div className="mt-row">
+                      <span className="mt-muted">Driver Batta / day</span>
+                      <strong>{formatInr(t.driverBattaInr)}</strong>
+                    </div>
+                    <div className="mt-row">
+                      <span className="mt-muted">Waiting / hour</span>
+                      <strong>{formatInr(t.waitingChargePerHourInr)}</strong>
+                    </div>
+                    <div className="mt-row">
+                      <span className="mt-muted">Madurai Airport Flat</span>
+                      <strong style={{ color: 'var(--mt-gold)' }}>{formatInr(t.airportFlatFareInr)}</strong>
+                    </div>
+                  </div>
                 </div>
-                <div className="mt-grid-2" style={{ fontSize: 12, color: 'var(--mt-offwhite)' }}>
-                  <span>Base: {formatInr(t.baseFareInr)} ({t.baseKmIncluded} km)</span>
-                  <span>Local: {formatInr(t.perKmRateInr)}/km</span>
-                  <span>Outstation: {formatInr(t.outstationPerKmInr)}/km</span>
-                  <span>Batta: {formatInr(t.driverBattaInr)}</span>
-                  <span>Waiting: {formatInr(t.waitingChargePerHourInr)}/hr</span>
-                  <span>Airport: {formatInr(t.airportFlatFareInr)}</span>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="mt-btn-ai"
+              style={{ marginTop: 12 }}
+              onClick={() => setShowFareAdvisor(true)}
+              data-testid="tariff-open-fare-advisor-button"
+            >
+              <Sparkles size={16} />
+              <span>{strings.aiFareAdvisorCta}</span>
+            </button>
+
+            <button
+              type="button"
+              className="mt-btn-gold"
+              style={{ marginTop: 10 }}
+              onClick={onClose}
+              data-testid="tariff-done-button"
+            >
+              DONE
+            </button>
+          </>
         )}
       </div>
+
+      {showFareAdvisor && (
+        <FareAdvisorModal
+          strings={strings}
+          tariffs={tariffs}
+          onClose={() => setShowFareAdvisor(false)}
+        />
+      )}
     </div>
   );
 };
