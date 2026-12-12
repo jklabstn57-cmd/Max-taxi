@@ -232,6 +232,9 @@ class MaxTrackViewModel(
         vehicleCategory: VehicleSeatCategory,
         notes: String,
         todayEpochDay: Long = currentEpochDay(),
+        estimatedDistanceOverrideKm: Double? = null,
+        estimatedFareOverrideInr: Long? = null,
+        autoAssignVehicle: FleetVehicle? = null,
         onCreated: ((String) -> Unit)? = null
     ) {
         val existing = (bookingsState.value as? DataUiState.Success)?.data.orEmpty()
@@ -253,14 +256,17 @@ class MaxTrackViewModel(
 
         val tariffs = (tariffsState.value as? DataUiState.Success)?.data.orEmpty()
         val tariff = tariffs.firstOrNull { it.resolvedCategory() == vehicleCategory }
-        val distanceKm = DindigulLocations.estimateDistanceKm(pickupLocation, dropLocation, tripType)
-        val estimatedFare = DindigulLocations.calculateEstimatedFare(tripType, distanceKm, tariff)
+        val distanceKm = estimatedDistanceOverrideKm
+            ?: DindigulLocations.estimateDistanceKm(pickupLocation, dropLocation, tripType)
+        val estimatedFare = estimatedFareOverrideInr
+            ?: DindigulLocations.calculateEstimatedFare(tripType, distanceKm, tariff)
 
         viewModelScope.launch {
             _isSubmittingBooking.value = true
+            val normalizedMobile = BookingValidator.normalizePhoneDigits(customerMobile)
             val result = repository.createBooking(
                 customerName = customerName,
-                customerMobile = BookingValidator.normalizePhoneDigits(customerMobile),
+                customerMobile = normalizedMobile,
                 pickupLocation = pickupLocation,
                 dropLocation = dropLocation,
                 tripType = tripType,
@@ -273,12 +279,39 @@ class MaxTrackViewModel(
                 estimatedFareInr = estimatedFare,
                 notes = notes
             )
-            _isSubmittingBooking.value = false
             result.onSuccess { refCode ->
+                if (autoAssignVehicle != null) {
+                    val created = Booking(
+                        id = "bkg_${refCode.lowercase()}",
+                        workspaceId = autoAssignVehicle.workspaceId,
+                        bookingRef = refCode,
+                        customerName = customerName,
+                        customerMobile = normalizedMobile,
+                        pickupLocation = pickupLocation,
+                        dropLocation = dropLocation,
+                        tripType = tripType.name,
+                        journeyDate = journeyDate,
+                        journeyDateEpochDay = journeyDateEpochDay,
+                        pickupTime = pickupTime,
+                        passengerCount = passengerCount,
+                        vehicleCategory = vehicleCategory.name,
+                        status = BookingStatus.PENDING.name,
+                        estimatedDistanceKm = distanceKm,
+                        estimatedFareInr = estimatedFare,
+                        notes = notes
+                    )
+                    repository.assignBookingToVehicle(created, autoAssignVehicle)
+                }
+                _isSubmittingBooking.value = false
                 _lastConfirmedBookingRef.value = refCode
-                _statusBanner.value = "Booking $refCode confirmed & queued for dispatch."
+                _statusBanner.value = if (autoAssignVehicle != null) {
+                    "Booking $refCode confirmed & dispatched to ${autoAssignVehicle.regNumber}."
+                } else {
+                    "Booking $refCode confirmed & queued for dispatch."
+                }
                 onCreated?.invoke(refCode)
             }.onFailure { err ->
+                _isSubmittingBooking.value = false
                 _statusBanner.value = err.localizedMessage ?: "Failed to save booking. Please retry."
             }
         }
@@ -296,6 +329,14 @@ class MaxTrackViewModel(
                     _statusBanner.value = "${vehicle.regNumber} (${vehicle.driverName}) assigned to ${booking.bookingRef}"
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Unable to assign cab" }
+        }
+    }
+
+    fun reassignBookingFallback(booking: Booking, nextVehicle: FleetVehicle, note: String) {
+        viewModelScope.launch {
+            repository.assignBookingToVehicle(booking, nextVehicle)
+                .onSuccess { _statusBanner.value = note }
+                .onFailure { _statusBanner.value = note }
         }
     }
 
@@ -474,7 +515,8 @@ class MaxTrackViewModel(
         outstationPerKmInr: Long,
         driverBattaInr: Long,
         waitingChargePerHourInr: Long,
-        airportFlatFareInr: Long
+        airportFlatFareInr: Long,
+        hillChargeInr: Long? = null
     ) {
         viewModelScope.launch {
             repository.updateTariffPlan(
@@ -485,9 +527,10 @@ class MaxTrackViewModel(
                 outstationPerKmInr = outstationPerKmInr,
                 driverBattaInr = driverBattaInr,
                 waitingChargePerHourInr = waitingChargePerHourInr,
-                airportFlatFareInr = airportFlatFareInr
+                airportFlatFareInr = airportFlatFareInr,
+                hillChargeInr = hillChargeInr
             ).onSuccess {
-                _statusBanner.value = "Updated tariff for ${tariff.title}"
+                _statusBanner.value = "Synced live tariff for ${tariff.title}"
             }.onFailure {
                 _statusBanner.value = it.localizedMessage ?: "Unable to update tariff"
             }

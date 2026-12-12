@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pencil, Save, Sparkles, X } from 'lucide-react';
 import { AppStrings, ENGLISH_STRINGS } from '../i18n/strings';
 import { TariffPlan, formatInr } from '../types/maxtrack';
+import { extractHillChargeInr } from '../utils/tourAndTariffEngine';
 import { FareAdvisorModal } from './FareAdvisorModal';
 
 interface TariffManagerModalProps {
@@ -17,6 +18,7 @@ interface TariffManagerModalProps {
       driverBattaInr: number;
       waitingChargePerHourInr: number;
       airportFlatFareInr: number;
+      hillChargeInr?: number;
     }
   ) => Promise<void>;
   onClose: () => void;
@@ -35,6 +37,7 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
   const [perKm, setPerKm] = useState('16');
   const [outstationKm, setOutstationKm] = useState('14');
   const [batta, setBatta] = useState('400');
+  const [hillCharge, setHillCharge] = useState('350');
   const [waiting, setWaiting] = useState('120');
   const [airportFlat, setAirportFlat] = useState('1650');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -46,6 +49,7 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
     setPerKm(String(t.perKmRateInr));
     setOutstationKm(String(t.outstationPerKmInr));
     setBatta(String(t.driverBattaInr));
+    setHillCharge(String(extractHillChargeInr(t)));
     setWaiting(String(t.waitingChargePerHourInr));
     setAirportFlat(String(t.airportFlatFareInr));
     setStatusMsg(null);
@@ -62,9 +66,10 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
         outstationPerKmInr: Number(outstationKm) || 0,
         driverBattaInr: Number(batta) || 0,
         waitingChargePerHourInr: Number(waiting) || 0,
-        airportFlatFareInr: Number(airportFlat) || 0
+        airportFlatFareInr: Number(airportFlat) || 0,
+        hillChargeInr: Number(hillCharge) || 0
       });
-      setStatusMsg(`Saved ${editing.title} rates to Firestore.`);
+      setStatusMsg(`Saved & synced ${editing.title} rates across Booking, Tours, AI & Invoices.`);
       setEditing(null);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Unable to save tariff.');
@@ -114,13 +119,17 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
                 <input className="mt-input" type="number" value={batta} onChange={(e) => setBatta(e.target.value)} />
               </div>
               <div className="mt-field">
+                <label className="mt-label">Hill Charge (₹/day)</label>
+                <input className="mt-input" type="number" value={hillCharge} onChange={(e) => setHillCharge(e.target.value)} />
+              </div>
+              <div className="mt-field">
                 <label className="mt-label">Waiting Charge (₹/hr)</label>
                 <input className="mt-input" type="number" value={waiting} onChange={(e) => setWaiting(e.target.value)} />
               </div>
-            </div>
-            <div className="mt-field">
-              <label className="mt-label">Madurai Airport Flat Fare (₹)</label>
-              <input className="mt-input" type="number" value={airportFlat} onChange={(e) => setAirportFlat(e.target.value)} />
+              <div className="mt-field">
+                <label className="mt-label">Madurai Airport Flat (₹)</label>
+                <input className="mt-input" type="number" value={airportFlat} onChange={(e) => setAirportFlat(e.target.value)} />
+              </div>
             </div>
             <div className="mt-grid-2">
               <button type="button" className="mt-btn-outline" onClick={() => setEditing(null)}>
@@ -128,7 +137,7 @@ export const TariffManagerModal: React.FC<TariffManagerModalProps> = ({
               </button>
               <button type="submit" className="mt-btn-gold" style={{ minHeight: 44 }} data-testid="tariff-save-button">
                 <Save size={15} />
-                <span>SAVE TARIFF</span>
+                <span>SAVE &amp; SYNC</span>
               </button>
             </div>
           </form>

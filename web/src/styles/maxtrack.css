@@ -509,7 +509,7 @@ textarea {
   backdrop-filter: blur(16px);
   border-top: 1px solid rgba(255, 193, 7, 0.32);
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .mt-nav-item {
@@ -1023,4 +1023,524 @@ textarea {
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* Zero-Scroll 3-Step Booking Wizard */
+.mt-content-wizard {
+  padding-top: 8px;
+  padding-bottom: calc(var(--mt-nav-height) + env(safe-area-inset-bottom, 0px) + 8px);
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 82px);
+  max-height: calc(100dvh - 82px);
+  overflow: hidden;
+}
+
+.mt-wizard-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.mt-wizard-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mt-wizard-step-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  background: rgba(5, 15, 44, 0.78);
+  color: var(--mt-silver);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mt-wizard-step-pill.active {
+  border-color: var(--mt-gold);
+  background: linear-gradient(135deg, rgba(255, 193, 7, 0.22), rgba(0, 229, 255, 0.14));
+  color: var(--mt-gold);
+  box-shadow: 0 0 14px rgba(255, 193, 7, 0.18);
+}
+
+.mt-wizard-step-pill.done {
+  border-color: rgba(0, 230, 118, 0.5);
+  color: var(--mt-green);
+}
+
+.mt-wizard-step-num {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mt-wizard-step-pill.active .mt-wizard-step-num {
+  background: var(--mt-gold);
+  color: var(--mt-navy-950);
+}
+
+.mt-wizard-step-pill.done .mt-wizard-step-num {
+  background: var(--mt-green);
+  color: var(--mt-navy-950);
+}
+
+.mt-wizard-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  animation: mtWizardSlide 0.22s ease-out;
+}
+
+@keyframes mtWizardSlide {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.mt-wizard-card {
+  background: rgba(7, 20, 58, 0.86);
+  border: 1px solid var(--mt-border-cyan);
+  border-radius: 14px;
+  padding: 10px 11px;
+  backdrop-filter: blur(12px);
+}
+
+.mt-wizard-card-gold {
+  border-color: rgba(255, 193, 7, 0.55);
+  background: linear-gradient(145deg, rgba(10, 32, 96, 0.9), rgba(4, 14, 46, 0.94));
+}
+
+.mt-wizard-input-sm {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 229, 255, 0.34);
+  background: var(--mt-input-bg);
+  color: var(--mt-white);
+  font-size: 13px;
+  outline: none;
+}
+
+.mt-wizard-input-sm:focus {
+  border-color: var(--mt-gold);
+  box-shadow: 0 0 0 2px rgba(255, 193, 7, 0.16);
+}
+
+.mt-pax-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+
+.mt-pax-pill {
+  min-height: 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(0, 229, 255, 0.32);
+  background: rgba(3, 11, 38, 0.8);
+  color: var(--mt-offwhite);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.mt-pax-pill.active {
+  border-color: var(--mt-gold);
+  background: linear-gradient(135deg, #ffc107, #ff9800);
+  color: var(--mt-navy-950);
+}
+
+.mt-wizard-car-deck {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.mt-car-offer-card {
+  width: 100%;
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: 13px;
+  border: 1px solid rgba(0, 229, 255, 0.34);
+  background: rgba(5, 16, 48, 0.88);
+  color: var(--mt-white);
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  cursor: pointer;
+}
+
+.mt-car-offer-card.selected {
+  border: 1.6px solid var(--mt-gold);
+  background: linear-gradient(135deg, rgba(255, 193, 7, 0.16), rgba(0, 229, 255, 0.1));
+  box-shadow: 0 6px 20px rgba(255, 193, 7, 0.15);
+}
+
+.mt-ac-switch {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px;
+  background: rgba(3, 11, 38, 0.92);
+  border: 1px solid rgba(0, 229, 255, 0.42);
+}
+
+.mt-ac-opt {
+  border: none;
+  background: transparent;
+  color: var(--mt-silver);
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  min-height: 26px;
+}
+
+.mt-ac-opt.active-ac {
+  background: linear-gradient(135deg, #00e5ff, #2979ff);
+  color: #030b26;
+}
+
+.mt-ac-opt.active-nonac {
+  background: linear-gradient(135deg, #ffc107, #ff9800);
+  color: #030b26;
+}
+
+.mt-wizard-footer {
+  flex-shrink: 0;
+  padding-top: 4px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.mt-otp-box {
+  letter-spacing: 8px;
+  text-align: center;
+  font-family: 'Orbitron', monospace;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.mt-dispatch-timer-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.mt-dispatch-timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00e5ff, #ffc107);
+  transition: width 0.5s linear;
+}
+
+/* Tab 2 ("My Trips") 3-Role Switcher & Role-Tailored Layouts */
+.mt-role-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(3, 11, 38, 0.88);
+  border: 1px solid rgba(255, 193, 7, 0.42);
+  margin-bottom: 12px;
+}
+
+.mt-role-tab {
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mt-silver);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: all 0.18s ease;
+}
+
+.mt-role-tab.active {
+  background: linear-gradient(135deg, #ffc107, #ff9800);
+  color: #030b26;
+  box-shadow: 0 4px 16px rgba(255, 193, 7, 0.28);
+}
+
+.mt-mini-map-wrap .mt-osm-container {
+  height: 165px !important;
+  border-radius: 12px;
+}
+
+.mt-ride-otp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(255, 193, 7, 0.22), rgba(255, 152, 0, 0.14));
+  border: 1.5px solid #ffc107;
+  color: #ffc107;
+  font-family: 'Orbitron', monospace;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 2px;
+}
+
+.mt-kpi-strip-4 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+@media (min-width: 680px) {
+  .mt-kpi-strip-4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.mt-kpi-tile {
+  padding: 10px 11px;
+  border-radius: 13px;
+  background: rgba(6, 19, 58, 0.88);
+  border: 1px solid rgba(0, 229, 255, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mt-kpi-tile.gold {
+  border-color: rgba(255, 193, 7, 0.55);
+  background: linear-gradient(145deg, rgba(11, 33, 98, 0.92), rgba(4, 15, 48, 0.95));
+}
+
+.mt-kpi-label {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--mt-silver);
+}
+
+.mt-kpi-val {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 17px;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.mt-kpi-val.gold {
+  color: #ffc107;
+}
+
+.mt-kpi-val.cyan {
+  color: #00e5ff;
+}
+
+.mt-kpi-val.green {
+  color: #00e676;
+}
+
+.mt-car-perf-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 229, 255, 0.26);
+  background: rgba(3, 11, 38, 0.72);
+}
+
+.mt-car-perf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  min-width: 520px;
+}
+
+.mt-car-perf-table th {
+  text-align: left;
+  padding: 8px 9px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: #ffc107;
+  background: rgba(8, 26, 78, 0.9);
+  border-bottom: 1px solid rgba(255, 193, 7, 0.3);
+}
+
+.mt-car-perf-table td {
+  padding: 8px 9px;
+  border-bottom: 1px solid rgba(0, 229, 255, 0.12);
+  color: #e6f0ff;
+  vertical-align: middle;
+}
+
+.mt-car-perf-table tr:last-child td {
+  border-bottom: none;
+}
+
+.mt-ride-log-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: rgba(3, 11, 38, 0.78);
+  border: 1px solid rgba(0, 229, 255, 0.24);
+}
+
+/* 9-Tile Owner Command Center Grid (3x3) */
+.mt-command-grid-9 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.mt-command-tile {
+  position: relative;
+  min-height: 104px;
+  padding: 12px 8px 10px;
+  border-radius: 16px;
+  border: 1.2px solid rgba(255, 193, 7, 0.45);
+  background: linear-gradient(155deg, rgba(10, 32, 92, 0.86), rgba(3, 11, 38, 0.94));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 193, 7, 0.16);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.mt-command-tile:hover,
+.mt-command-tile:active {
+  transform: translateY(-1px);
+  border-color: #ffc107;
+  box-shadow: 0 8px 22px rgba(255, 193, 7, 0.18);
+}
+
+.mt-command-tile-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(255, 193, 7, 0.14);
+  border: 1px solid rgba(255, 193, 7, 0.45);
+  color: #ffc107;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mt-command-tile-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.15;
+}
+
+.mt-command-tile-sub {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #9cb4e0;
+  line-height: 1.15;
+}
+
+.mt-command-tile-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 900;
+  background: rgba(0, 229, 255, 0.16);
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  color: #00e5ff;
+}
+
+.mt-command-tile-badge.alert {
+  background: rgba(255, 82, 82, 0.22);
+  border-color: rgba(255, 82, 82, 0.7);
+  color: #ff8a80;
+}
+
+.mt-command-tile-badge.gold {
+  background: rgba(255, 193, 7, 0.2);
+  border-color: rgba(255, 193, 7, 0.65);
+  color: #ffc107;
+}
+
+/* 20-Car Slot Allocation Grid (Slot 01..20) */
+.mt-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 680px) {
+  .mt-slot-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.mt-slot-card {
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(3, 11, 38, 0.8);
+  border: 1px solid rgba(0, 229, 255, 0.28);
+  display: grid;
+  gap: 4px;
+}
+
+.mt-slot-card.active-trip {
+  border-color: rgba(255, 193, 7, 0.7);
+  background: rgba(255, 193, 7, 0.08);
+}
+
+.mt-tour-card {
+  border-color: rgba(255, 193, 7, 0.38);
+}
+
+
+
 

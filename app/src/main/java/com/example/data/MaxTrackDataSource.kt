@@ -102,7 +102,8 @@ interface MaxTrackDataSource {
         outstationPerKmInr: Long,
         driverBattaInr: Long,
         waitingChargePerHourInr: Long,
-        airportFlatFareInr: Long
+        airportFlatFareInr: Long,
+        hillChargeInr: Long? = null
     ): Result<Unit>
 
     suspend fun saveUserProfile(

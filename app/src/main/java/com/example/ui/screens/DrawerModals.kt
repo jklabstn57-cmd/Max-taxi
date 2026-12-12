@@ -301,7 +301,8 @@ fun EditableTariffDialog(
         outstationPerKmInr: Long,
         driverBattaInr: Long,
         waitingChargePerHourInr: Long,
-        airportFlatFareInr: Long
+        airportFlatFareInr: Long,
+        hillChargeInr: Long?
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -326,6 +327,7 @@ fun EditableTariffDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 tariffs.forEach { plan ->
+                    val hillFee = com.example.data.model.TourAndTariffEngine.extractHillChargeInr(plan)
                     GlassCard(
                         goldAccent = true,
                         modifier = Modifier
@@ -349,6 +351,7 @@ fun EditableTariffDialog(
                         TariffStatLine("Extra Local / km", "₹${plan.perKmRateInr}/km")
                         TariffStatLine("Outstation / km", "₹${plan.outstationPerKmInr}/km")
                         TariffStatLine("Driver Batta / day", "₹${plan.driverBattaInr}")
+                        TariffStatLine("Hill Charge / day", "₹$hillFee")
                         TariffStatLine("Waiting / hour", "₹${plan.waitingChargePerHourInr}")
                         TariffStatLine("Madurai Airport Flat", "₹${plan.airportFlatFareInr}")
                     }
@@ -385,11 +388,13 @@ fun EditableTariffDialog(
 
     if (editingTariff != null) {
         val t = editingTariff!!
+        val initialHill = com.example.data.model.TourAndTariffEngine.extractHillChargeInr(t)
         var baseFare by remember(t.id) { mutableStateOf(t.baseFareInr.toString()) }
         var baseKm by remember(t.id) { mutableStateOf(t.baseKmIncluded.toString()) }
         var perKm by remember(t.id) { mutableStateOf(t.perKmRateInr.toString()) }
         var outKm by remember(t.id) { mutableStateOf(t.outstationPerKmInr.toString()) }
         var batta by remember(t.id) { mutableStateOf(t.driverBattaInr.toString()) }
+        var hill by remember(t.id) { mutableStateOf(initialHill.toString()) }
         var waiting by remember(t.id) { mutableStateOf(t.waitingChargePerHourInr.toString()) }
         var airport by remember(t.id) { mutableStateOf(t.airportFlatFareInr.toString()) }
 
@@ -407,6 +412,7 @@ fun EditableTariffDialog(
                     NumericTariffInput("Local Extra / km (₹)", perKm) { perKm = it }
                     NumericTariffInput("Outstation / km (₹)", outKm) { outKm = it }
                     NumericTariffInput("Driver Batta / day (₹)", batta) { batta = it }
+                    NumericTariffInput("Hill Charge / day (₹)", hill) { hill = it }
                     NumericTariffInput("Waiting / hr (₹)", waiting) { waiting = it }
                     NumericTariffInput("Airport Flat Package (₹)", airport) { airport = it }
                 }
@@ -422,13 +428,14 @@ fun EditableTariffDialog(
                             outKm.toLongOrNull() ?: t.outstationPerKmInr,
                             batta.toLongOrNull() ?: t.driverBattaInr,
                             waiting.toLongOrNull() ?: t.waitingChargePerHourInr,
-                            airport.toLongOrNull() ?: t.airportFlatFareInr
+                            airport.toLongOrNull() ?: t.airportFlatFareInr,
+                            hill.toLongOrNull() ?: initialHill
                         )
                         editingTariff = null
                     },
                     modifier = Modifier.testTag("save_tariff_changes_button")
                 ) {
-                    Text("SAVE TARIFF", color = MaxGold, fontWeight = FontWeight.Bold)
+                    Text("SAVE & SYNC", color = MaxGold, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

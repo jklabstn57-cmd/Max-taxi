@@ -210,7 +210,7 @@ class MaxTrackRepository(
         notes: String
     ): Result<String> {
         val refCode = "MT-DGL-${Random.nextInt(1000, 9999)}"
-        val docRef = bookingsCollection().document("bk_${System.currentTimeMillis()}_${Random.nextInt(100, 999)}")
+        val docRef = bookingsCollection().document("bkg_${refCode.lowercase()}")
         val payload = mapOf(
             "workspaceId" to workspaceId,
             "bookingRef" to refCode,
@@ -256,6 +256,18 @@ class MaxTrackRepository(
         val vehicleDoc = vehiclesCollection().document(vehicle.id)
         return try {
             val batch = db.batch()
+            if (booking.assignedVehicleId.isNotBlank() && booking.assignedVehicleId != vehicle.id) {
+                val prevVehicleDoc = vehiclesCollection().document(booking.assignedVehicleId)
+                batch.update(
+                    prevVehicleDoc,
+                    mapOf(
+                        "availabilityStatus" to VehicleAvailability.AVAILABLE.name,
+                        "currentTripRef" to "",
+                        "speedKmh" to 0L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
             batch.update(
                 bookingDoc,
                 mapOf(
@@ -639,12 +651,19 @@ class MaxTrackRepository(
         outstationPerKmInr: Long,
         driverBattaInr: Long,
         waitingChargePerHourInr: Long,
-        airportFlatFareInr: Long
+        airportFlatFareInr: Long,
+        hillChargeInr: Long?
     ): Result<Unit> {
         val tariffDoc = tariffsCollection().document(tariff.id)
+        val nextSubtitle = if (hillChargeInr != null) {
+            com.example.data.model.TourAndTariffEngine.encodeHillChargeInSubtitle(tariff.subtitle, hillChargeInr)
+        } else {
+            tariff.subtitle
+        }
         return try {
             tariffDoc.update(
                 mapOf(
+                    "subtitle" to nextSubtitle.take(120),
                     "baseFareInr" to baseFareInr.coerceIn(0L, 100000L),
                     "baseKmIncluded" to baseKmIncluded.coerceIn(0L, 500L),
                     "perKmRateInr" to perKmRateInr.coerceIn(0L, 500L),

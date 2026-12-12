@@ -1,8 +1,8 @@
 import React from 'react';
-import { CarTaxiFront, ClipboardList, Headphones, LayoutDashboard, Navigation } from 'lucide-react';
+import { CarTaxiFront, Compass, LayoutGrid, Navigation } from 'lucide-react';
 import { AppStrings } from '../i18n/strings';
 
-export type MainNavTab = 'book' | 'trips' | 'track' | 'contact' | 'fleet';
+export type MainNavTab = 'book' | 'track' | 'tour' | 'fleet';
 
 interface NavProps {
   activeTab: MainNavTab;
@@ -18,10 +18,9 @@ const NAV_ITEMS: {
   Icon: React.ComponentType<{ size?: number }>;
 }[] = [
   { id: 'book', testId: 'nav-tab-book', label: (s) => s.tabBook, Icon: CarTaxiFront },
-  { id: 'trips', testId: 'nav-tab-trips', label: (s) => s.tabTrips, Icon: ClipboardList },
   { id: 'track', testId: 'nav-tab-track', label: (s) => s.tabLiveTrack, Icon: Navigation },
-  { id: 'contact', testId: 'nav-tab-contact', label: (s) => s.tabContact, Icon: Headphones },
-  { id: 'fleet', testId: 'nav-tab-fleet', label: (s) => s.tabFleet, Icon: LayoutDashboard }
+  { id: 'tour', testId: 'nav-tab-tour', label: (s) => s.tabTour, Icon: Compass },
+  { id: 'fleet', testId: 'nav-tab-fleet', label: (s) => s.tabFleet, Icon: LayoutGrid }
 ];
 
 export const MobileBottomNav: React.FC<NavProps> = ({
@@ -30,7 +29,7 @@ export const MobileBottomNav: React.FC<NavProps> = ({
   pendingDispatchCount,
   onSelect
 }) => (
-  <nav className="mt-bottom-nav mt-no-print" aria-label="Main navigation">
+  <nav className="mt-bottom-nav mt-no-print" aria-label="Main navigation" data-testid="bottom-nav-4tab">
     {NAV_ITEMS.map(({ id, testId, label, Icon }) => {
       const active = activeTab === id;
       return (

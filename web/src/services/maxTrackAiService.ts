@@ -6,24 +6,42 @@ import {
   estimateDistanceKm,
   FleetVehicle,
   formatInr,
+  isoDateToEpochDay,
   TariffPlan,
   todayIsoDate,
   TripType,
   VehicleSeatCategory
 } from '../types/maxtrack';
+import {
+  estimateTripDuration,
+  evaluateFleetSlotAvailability,
+  SlotVehicleOffer,
+  TripRouteMode
+} from '../utils/slotAvailability';
+import { extractHillChargeInr, isHillDestination } from '../utils/tourAndTariffEngine';
 
 export interface ParsedQuickBooking {
   pickup: string;
   drop: string;
   tripType: TripType;
+  routeMode: TripRouteMode;
+  hasSightseeingHalt: boolean;
+  estimatedDurationLabel: string;
   isoDate: string;
   time: string;
   passengers: number;
   vehicleCategory: VehicleSeatCategory;
   notes: string;
+  matchingCarsSummary: string;
   usedCloudAi: boolean;
   engineLabel: string;
   summaryText: string;
+}
+
+export interface FleetContextForAi {
+  vehicles: FleetVehicle[];
+  existingBookings: Booking[];
+  tariffs: TariffPlan[];
 }
 
 export type AdvisorTripMode = 'ONE_WAY' | 'ROUND_TRIP' | 'LOCAL_PACKAGE' | 'AIRPORT';
@@ -358,19 +376,21 @@ function parseTimeFromPrompt(input: string): string {
     return `${String(hr).padStart(2, '0')}:${String(min).padStart(2, '0')} ${ampm}`;
   }
 
-  // Tamil time words: காலை 6 மணி / மாலை 5 மணி / இரவு 9 மணி / மதியம் 2 மணி
-  const tamilNum = lower.match(/(\d{1,2})(?::(\d{2}))?\s*(மணி|mani|o'?clock)/i);
+  // Tamil time words: காலை 6 மணி / சாயந்திரம் 5 மணி / மாலை 5 மணி / இரவு 9 மணி / மதியம் 2 மணி
+  const tamilNum = lower.match(/(\d{1,2})(?::(\d{2}))?\s*(மணி|மணிக்கு|mani|o'?clock)/i);
   if (tamilNum) {
     const rawHr = Math.max(1, Math.min(12, parseInt(tamilNum[1], 10)));
     const min = tamilNum[2] ? Math.min(59, parseInt(tamilNum[2], 10)) : 0;
     const isPm =
+      lower.includes('சாயந்திரம்') ||
+      lower.includes('சாயங்காலம்') ||
       lower.includes('மாலை') ||
       lower.includes('இரவு') ||
       lower.includes('மதியம்') ||
       lower.includes('evening') ||
       lower.includes('night') ||
       lower.includes('afternoon');
-    const isAm = lower.includes('காலை') || lower.includes('morning') || lower.includes('early');
+    const isAm = lower.includes('காலை') || lower.includes('அதிகாலை') || lower.includes('morning') || lower.includes('early');
     const ampm = isPm ? 'PM' : isAm ? 'AM' : rawHr >= 5 && rawHr <= 11 ? 'AM' : 'PM';
     return `${String(rawHr).padStart(2, '0')}:${String(min).padStart(2, '0')} ${ampm}`;
   }
@@ -378,14 +398,106 @@ function parseTimeFromPrompt(input: string): string {
   if (lower.includes('early morning') || lower.includes('அதிகாலை')) return '05:30 AM';
   if (lower.includes('morning') || lower.includes('காலை')) return '07:00 AM';
   if (lower.includes('afternoon') || lower.includes('மதியம்')) return '02:00 PM';
-  if (lower.includes('evening') || lower.includes('மாலை')) return '06:00 PM';
+  if (lower.includes('evening') || lower.includes('மாலை') || lower.includes('சாயந்திரம்') || lower.includes('சாயங்காலம்')) return '05:00 PM';
   if (lower.includes('night') || lower.includes('இரவு')) return '09:00 PM';
   return '08:00 AM';
 }
 
+function parsePassengersFromPrompt(lower: string): number {
+  const numericMatch = lower.match(/(\d{1,2})\s*(pax|people|persons|members|passengers|பேர்|நபர்|seats)/i);
+  if (numericMatch) {
+    return Math.max(1, Math.min(17, parseInt(numericMatch[1], 10)));
+  }
+  const wordNumbers: Array<[RegExp, number]> = [
+    [/\b(ten|10)\b|பத்து/i, 10],
+    [/\b(twelve|12)\b|பன்னிரண்டு|பன்னெண்டு/i, 12],
+    [/\b(nine|9)\b|ஒன்பது/i, 9],
+    [/\b(eight|8)\b|எட்டு/i, 8],
+    [/\b(seven|7)\b|ஏழு/i, 7],
+    [/\b(six|6)\b|ஆறு/i, 6],
+    [/\b(five|5)\b|அஞ்சு|ஐந்து/i, 5],
+    [/\b(four|4)\b|நாலு|நான்கு/i, 4],
+    [/\b(three|3)\b|மூணு|மூன்று/i, 3],
+    [/\b(two|2)\b|ரெண்டு|இரண்டு/i, 2],
+    [/\b(one|1)\b|ஒண்ணு|ஒருவர்/i, 1]
+  ];
+  for (const [regex, count] of wordNumbers) {
+    if (regex.test(lower)) return count;
+  }
+  return 2;
+}
+
+function buildMatchingCarsSummaryText(
+  params: {
+    pickup: string;
+    drop: string;
+    tripType: TripType;
+    routeMode: TripRouteMode;
+    isoDate: string;
+    time: string;
+    passengers: number;
+    hasSightseeingHalt: boolean;
+  },
+  fleetContext: FleetContextForAi | undefined,
+  language: AppLanguage
+): { summary: string; durationLabel: string } {
+  const dur = estimateTripDuration({
+    pickup: params.pickup,
+    drop: params.drop,
+    tripType: params.tripType,
+    routeMode: params.routeMode,
+    hasSightseeingHalt: params.hasSightseeingHalt
+  });
+  const durationLabel =
+    dur.haltMinutes > 0
+      ? `${dur.formattedDuration} (incl. ${Math.round(dur.haltMinutes / 60)}h halt)`
+      : dur.formattedDuration;
+
+  if (!fleetContext || fleetContext.vehicles.length === 0) {
+    return { summary: '', durationLabel };
+  }
+
+  const slot = evaluateFleetSlotAvailability({
+    vehicles: fleetContext.vehicles,
+    existingBookings: fleetContext.existingBookings,
+    tariffs: fleetContext.tariffs,
+    pickup: params.pickup,
+    drop: params.drop,
+    tripType: params.tripType,
+    routeMode: params.routeMode,
+    journeyDateEpochDay: isoDateToEpochDay(params.isoDate),
+    pickupTime12h: params.time,
+    passengerCount: params.passengers,
+    hasSightseeingHalt: params.hasSightseeingHalt
+  });
+
+  if (slot.activeOffers.length === 0) {
+    return {
+      durationLabel,
+      summary:
+        language === 'ta'
+          ? `இந்த நேரத்திற்கு ${params.passengers} பேருக்கான கார்கள் பிஸியாக உள்ளன — நேரத்தை சிறிது மாற்றி பார்க்கவும்.`
+          : `No active ${params.passengers}+ seater cabs free in this exact slot — try shifting pickup time.`
+    };
+  }
+
+  const topModels = slot.activeOffers
+    .slice(0, 3)
+    .map((o) => `${o.vehicle.modelName} (${formatInr(o.acFareInr)} AC / ${formatInr(o.nonAcFareInr)} Non-AC)`)
+    .join(' • ');
+
+  const summary =
+    language === 'ta'
+      ? `${slot.activeOffers.length} கார்கள் தயாராக உள்ளன (${slot.window.startLabel}–${slot.window.endLabel}, சுமார் ${durationLabel}): ${topModels}`
+      : `${slot.activeOffers.length} active cabs available (${slot.window.startLabel}–${slot.window.endLabel}, ~${durationLabel}): ${topModels}`;
+
+  return { summary, durationLabel };
+}
+
 export function localRuleBasedQuickBook(
   prompt: string,
-  language: AppLanguage
+  language: AppLanguage,
+  fleetContext?: FleetContextForAi
 ): ParsedQuickBooking {
   const lower = prompt.toLowerCase();
   const matchedPlaces = findKnownPlacesInText(prompt);
@@ -400,7 +512,7 @@ export function localRuleBasedQuickBook(
     const single = matchedPlaces[0].place;
     const isFromSingle =
       lower.includes('from ' + single.canonical.toLowerCase()) ||
-      lower.includes('இருந்து') && matchedPlaces[0].index < lower.indexOf('இருந்து');
+      (lower.includes('இருந்து') && matchedPlaces[0].index < lower.indexOf('இருந்து'));
     if (isFromSingle) {
       pickup = single.canonical;
       drop = 'Dindigul Bus Stand';
@@ -412,7 +524,6 @@ export function localRuleBasedQuickBook(
       drop = single.canonical;
     }
   } else {
-    // Fallback regex for "from X to Y"
     const fromTo = prompt.match(/from\s+([^,]+?)\s+to\s+([^,.]+)/i);
     if (fromTo) {
       pickup = fromTo[1].trim();
@@ -432,12 +543,8 @@ export function localRuleBasedQuickBook(
   const isoDate = addDaysIso(dateOffset);
   const time = parseTimeFromPrompt(prompt);
 
-  // Passengers & vehicle category detection
-  let passengers = 2;
-  const paxMatch = lower.match(/(\d{1,2})\s*(pax|people|persons|members|passengers|பேர்|நபர்|seats)/i);
-  if (paxMatch) {
-    passengers = Math.max(1, Math.min(17, parseInt(paxMatch[1], 10)));
-  }
+  // Passengers & vehicle category detection (supports Tamil word numbers like அஞ்சு / ஐந்து)
+  let passengers = parsePassengersFromPrompt(lower);
 
   let vehicleCategory: VehicleSeatCategory = 'SEATER_4';
   if (
@@ -453,6 +560,8 @@ export function localRuleBasedQuickBook(
   } else if (
     lower.includes('innova') ||
     lower.includes('suv') ||
+    lower.includes('tavera') ||
+    lower.includes('marazzo') ||
     lower.includes('7 seater') ||
     lower.includes('7-seater') ||
     lower.includes('7 சீட்டர்') ||
@@ -461,10 +570,30 @@ export function localRuleBasedQuickBook(
     passengers > 4
   ) {
     vehicleCategory = 'SEATER_7';
-    if (passengers <= 4) passengers = 6;
+    if (passengers <= 4) passengers = 5;
   }
 
-  // Trip type detection
+  // Trip type & Round-Trip / Sightseeing halt detection
+  const isRoundTrip =
+    lower.includes('round') ||
+    lower.includes('return') ||
+    lower.includes('back to') ||
+    lower.includes('போய் வர') ||
+    lower.includes('திரும்ப') ||
+    lower.includes('விட்ரனும்') ||
+    lower.includes('சுத்தி பார்த்துட்டு');
+
+  const hasSightseeingHalt =
+    lower.includes('கோயிலை') ||
+    lower.includes('கோவில்') ||
+    lower.includes('சுத்தி') ||
+    lower.includes('darshan') ||
+    lower.includes('sightseeing') ||
+    lower.includes('temple') ||
+    lower.includes('viewpoint');
+
+  const routeMode: TripRouteMode = isRoundTrip ? 'ROUND_TRIP' : 'ONE_WAY';
+
   let tripType: TripType = 'LOCAL';
   const dropKnown = matchedPlaces.find((m) => m.place.canonical === drop)?.place;
   if (
@@ -477,50 +606,60 @@ export function localRuleBasedQuickBook(
     tripType = 'AIRPORT';
   } else if (
     lower.includes('outstation') ||
-    lower.includes('round trip') ||
+    isRoundTrip ||
     lower.includes('வெளியூர்') ||
-    lower.includes('திரும்ப') ||
     dropKnown?.tripType === 'OUTSTATION'
   ) {
     tripType = 'OUTSTATION';
   }
 
-  const isRoundTrip =
-    lower.includes('round') || lower.includes('return') || lower.includes('போய் வர') || lower.includes('திரும்ப');
   const notes = isRoundTrip
-    ? 'AI Quick Book: Round Trip requested'
-    : 'AI Quick Book auto-filled';
+    ? hasSightseeingHalt
+      ? 'Round-Trip with temple/sightseeing halt'
+      : 'Round-Trip return booking'
+    : 'AI Concierge auto-filled';
+
+  const { summary: matchingCarsSummary, durationLabel } = buildMatchingCarsSummaryText(
+    { pickup, drop, tripType, routeMode, isoDate, time, passengers, hasSightseeingHalt },
+    fleetContext,
+    language
+  );
 
   const summaryText =
     language === 'ta'
-      ? `${pickup} → ${drop} • ${isoDate} ${time} • ${passengers} பேர் (${vehicleCategory === 'SEATER_7' ? '7 சீட்டர்' : vehicleCategory === 'SEATER_12_PLUS' ? '12+ சீட்டர்' : '4 சீட்டர்'})`
-      : `${pickup} → ${drop} • ${isoDate} ${time} • ${passengers} Pax`;
+      ? `${pickup} → ${drop} • ${isRoundTrip ? 'போய் வர (Return)' : 'ஒரு வழி'} • ${time} • ${passengers} பேர்`
+      : `${pickup} → ${drop} • ${isRoundTrip ? 'Round-Trip' : 'One-Way'} • ${time} • ${passengers} Pax`;
 
   return {
     pickup,
     drop,
     tripType,
+    routeMode,
+    hasSightseeingHalt,
+    estimatedDurationLabel: durationLabel,
     isoDate,
     time,
     passengers,
     vehicleCategory,
     notes,
+    matchingCarsSummary,
     usedCloudAi: false,
-    engineLabel: language === 'ta' ? 'ஸ்மார்ட் உள்ளூர் AI (ஆஃப்லைன்)' : 'Smart Offline Parser',
+    engineLabel: language === 'ta' ? 'ஸ்மார்ட் தமிழ்/EN AI Concierge' : 'MAX TRACK Smart Concierge',
     summaryText
   };
 }
 
 export async function parseQuickBookPrompt(
   prompt: string,
-  language: AppLanguage
+  language: AppLanguage,
+  fleetContext?: FleetContextForAi
 ): Promise<ParsedQuickBooking> {
   const trimmed = prompt.trim();
-  const fallback = localRuleBasedQuickBook(trimmed, language);
+  const fallback = localRuleBasedQuickBook(trimmed, language, fleetContext);
   if (!trimmed) return fallback;
 
   const today = todayIsoDate();
-  const systemPrompt = `You are MAX TRACK Call Taxi Dindigul (Tamil Nadu) booking parser.
+  const systemPrompt = `You are MAX TRACK Call Taxi Dindigul (Tamil Nadu) bilingual AI Trip & Fleet Concierge.
 Today's date is ${today}.
 Extract cab booking details from this Tamil, Tanglish, or English request:
 "${trimmed}"
@@ -530,11 +669,13 @@ Return ONLY valid JSON with exact keys:
   "pickup": "string (default Dindigul Bus Stand if not specified)",
   "drop": "string",
   "tripType": "LOCAL" | "OUTSTATION" | "AIRPORT",
+  "routeMode": "ONE_WAY" | "ROUND_TRIP",
+  "hasSightseeingHalt": boolean,
   "isoDate": "YYYY-MM-DD (today or future)",
   "time": "hh:mm AM/PM",
   "passengers": number (1-17),
   "vehicleCategory": "SEATER_4" | "SEATER_7" | "SEATER_12_PLUS",
-  "notes": "short optional note such as Round Trip or temple/flight info"
+  "notes": "short optional note such as Round Trip with temple halt"
 }`;
 
   const rawJson = await callGeminiFlashRest(systemPrompt, true);
@@ -546,6 +687,8 @@ Return ONLY valid JSON with exact keys:
       pickup: string;
       drop: string;
       tripType: string;
+      routeMode: string;
+      hasSightseeingHalt: boolean;
       isoDate: string;
       time: string;
       passengers: number;
@@ -557,6 +700,16 @@ Return ONLY valid JSON with exact keys:
       parsed.tripType === 'AIRPORT' || parsed.tripType === 'OUTSTATION' || parsed.tripType === 'LOCAL'
         ? parsed.tripType
         : fallback.tripType;
+
+    const routeMode: TripRouteMode =
+      parsed.routeMode === 'ROUND_TRIP' || parsed.routeMode === 'ONE_WAY'
+        ? parsed.routeMode
+        : fallback.routeMode;
+
+    const hasSightseeingHalt =
+      typeof parsed.hasSightseeingHalt === 'boolean'
+        ? parsed.hasSightseeingHalt
+        : fallback.hasSightseeingHalt;
 
     const vehicleCategory: VehicleSeatCategory =
       parsed.vehicleCategory === 'SEATER_7' ||
@@ -580,25 +733,79 @@ Return ONLY valid JSON with exact keys:
     const time = parsed.time?.trim() || fallback.time;
     const notes = parsed.notes?.trim() || fallback.notes;
 
+    const { summary: matchingCarsSummary, durationLabel } = buildMatchingCarsSummaryText(
+      { pickup, drop, tripType, routeMode, isoDate, time, passengers, hasSightseeingHalt },
+      fleetContext,
+      language
+    );
+
     return {
       pickup,
       drop,
       tripType,
+      routeMode,
+      hasSightseeingHalt,
+      estimatedDurationLabel: durationLabel,
       isoDate,
       time,
       passengers,
       vehicleCategory,
       notes,
+      matchingCarsSummary,
       usedCloudAi: true,
-      engineLabel: 'Gemini 2.5 Flash AI',
+      engineLabel: 'Gemini 2.5 Flash Concierge',
       summaryText:
         language === 'ta'
-          ? `✨ AI நிரப்பியது: ${pickup} → ${drop} • ${isoDate} ${time}`
-          : `✨ Gemini AI filled: ${pickup} → ${drop} • ${isoDate} ${time}`
+          ? `✨ AI நிரப்பியது: ${pickup} → ${drop} • ${routeMode === 'ROUND_TRIP' ? 'போய் வர' : 'ஒரு வழி'} • ${time}`
+          : `✨ Gemini AI filled: ${pickup} → ${drop} • ${routeMode === 'ROUND_TRIP' ? 'Round-Trip' : 'One-Way'} • ${time}`
     };
   } catch {
     return fallback;
   }
+}
+
+export async function explainAvailableCars(params: {
+  offers: SlotVehicleOffer[];
+  pickup: string;
+  drop: string;
+  routeMode: TripRouteMode;
+  passengers: number;
+  durationLabel: string;
+  language: AppLanguage;
+}): Promise<{ title: string; advice: string; usedCloudAi: boolean }> {
+  const { offers, pickup, drop, routeMode, passengers, durationLabel, language } = params;
+  if (offers.length === 0) {
+    return {
+      title: language === 'ta' ? 'AI கார் ஆலோசகர்' : 'AI Car Concierge',
+      advice:
+        language === 'ta'
+          ? 'இந்த நேரத்தில் கிடைக்கும் கார்கள் இல்லை. நேரத்தை 30–60 நிமிடம் மாற்றி முயற்சிக்கவும் அல்லது 0451-2 888 777 அழைக்கவும்.'
+          : 'All matching vehicles have overlapping appointments in this window. Adjust pickup time by 30–60 mins or call 0451-2 888 777.',
+      usedCloudAi: false
+    };
+  }
+
+  const top = offers.slice(0, 4);
+  const best = top[0];
+  const premium = top.find((o) => /crysta|hycross|urbania/i.test(o.vehicle.modelName)) ?? top[top.length - 1];
+  const localAdvice =
+    language === 'ta'
+      ? `${pickup} → ${drop} (${routeMode === 'ROUND_TRIP' ? 'போய் வர' : 'ஒரு வழி'}, ${passengers} பேர், சுமார் ${durationLabel}) பயணத்திற்கு ${offers.length} கார்கள் தயார்: (1) சிக்கன தேர்வு: ${best.vehicle.modelName} (${best.vehicle.seatCapacity} இருக்கை) — AC ${formatInr(best.acFareInr)} (₹${best.perKmAcInr}/km) / Non-AC ${formatInr(best.nonAcFareInr)} (₹${best.perKmNonAcInr}/km). (2) சொகுசு தேர்வு: ${premium.vehicle.modelName} — ${premium.comfortNote}, AC ${formatInr(premium.acFareInr)}.`
+      : `For ${pickup} → ${drop} (${routeMode === 'ROUND_TRIP' ? 'Round-Trip' : 'One-Way'}, ${passengers} Pax, ~${durationLabel}), ${offers.length} active cabs match your slot: Best Value is ${best.vehicle.modelName} (${best.vehicle.seatCapacity} seats, ${best.luggageBags} bags) at ${formatInr(best.acFareInr)} AC (₹${best.perKmAcInr}/km) or ${formatInr(best.nonAcFareInr)} Non-AC (save ${formatInr(best.acFareInr - best.nonAcFareInr)}). For maximum comfort, choose ${premium.vehicle.modelName} (${premium.comfortNote}) at ${formatInr(premium.acFareInr)} AC.`;
+
+  const prompt = `You are MAX TRACK Call Taxi Dindigul's AI Fleet Concierge.
+Trip: ${pickup} to ${drop}, ${routeMode}, ${passengers} passengers, est. duration ${durationLabel}.
+Active available cars for this slot:
+${top.map((o) => `- ${o.vehicle.modelName} (${o.vehicle.regNumber}, ${o.vehicle.seatCapacity} seats, ${o.luggageBags} bags): AC ₹${o.acFareInr} (₹${o.perKmAcInr}/km), Non-AC ₹${o.nonAcFareInr} (₹${o.perKmNonAcInr}/km) — ${o.comfortNote}`).join('\n')}
+
+Write a crisp, helpful 3-sentence comparison in ${language === 'ta' ? 'Tamil (தமிழ்)' : 'English'} covering comfort, AC vs Non-AC rate savings, and best pick for ${passengers} passengers. Plain text only.`;
+
+  const aiText = await callGeminiFlashRest(prompt, false);
+  return {
+    title: aiText ? 'Gemini AI Car Advisor' : language === 'ta' ? 'MAX TRACK AI கார் ஆலோசகர்' : 'MAX TRACK AI Car Advisor',
+    advice: aiText ? aiText.replace(/\*\*/g, '').trim() : localAdvice,
+    usedCloudAi: Boolean(aiText)
+  };
 }
 
 function formatDuration(totalMinutes: number, language: AppLanguage): string {
@@ -676,13 +883,23 @@ export function computeLocalFareAdvisor(
     tariffRuleApplied = `Outstation Min ${billedKm} km × ₹${outstationPerKm}/km + Driver Batta ${formatInr(driverBatta)}`;
   }
 
+  const isHill = isHillDestination(`${pickup} ${drop}`);
+  const ownerHillCharge = isHill ? extractHillChargeInr(tariff) : 0;
   const singleToll = dropKnown?.tollPermitInr ?? (req.tripMode === 'LOCAL_PACKAGE' ? 0 : 90);
-  const estimatedTollPermitInr = req.tripMode === 'ROUND_TRIP' ? Math.round(singleToll * 1.6) : singleToll;
+  const estimatedTollPermitInr =
+    (req.tripMode === 'ROUND_TRIP' ? Math.round(singleToll * 1.6) : singleToll) + ownerHillCharge;
 
   const oneWayMins = dropKnown?.durationMinutes ?? Math.max(20, Math.round((oneWayKm / 48) * 60));
   const totalMins = req.tripMode === 'ROUND_TRIP' ? oneWayMins * 2 : oneWayMins;
 
   const tollPermitNotes: string[] = [];
+  if (ownerHillCharge > 0) {
+    tollPermitNotes.push(
+      language === 'ta'
+        ? `உரிமையாளர் மலைப்பாதை கட்டணம் (Hill Charge): ₹${ownerHillCharge} சேர்க்கப்பட்டுள்ளது.`
+        : `Owner live Hill Station Charge applied: ₹${ownerHillCharge}.`
+    );
+  }
   if (dropKnown) {
     tollPermitNotes.push(language === 'ta' ? dropKnown.permitNoteTa : dropKnown.permitNoteEn);
   } else if (estimatedTollPermitInr > 0) {

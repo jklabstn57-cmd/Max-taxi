@@ -37,6 +37,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
 import com.example.data.MaxTrackDataSource
 import com.example.data.MaxTrackRepository
+import com.example.data.model.CorporateAccountRecord
+import com.example.data.model.FleetExpenseEntry
+import com.example.data.model.RebookRoutePreset
+import com.example.data.model.TaxiMasterTelemetry
+import com.example.data.model.TaxiServiceEntry
+import com.example.data.model.TourAndTariffEngine
 import com.example.location.NetworkStatusMonitor
 import com.example.ui.components.MainNavTab
 import com.example.ui.components.MaxTrackBottomBar
@@ -50,16 +56,15 @@ import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.stringsFor
 import com.example.ui.screens.AboutMaxTrackDialog
 import com.example.ui.screens.BookCabScreen
-import com.example.ui.screens.ContactScreen
 import com.example.ui.screens.DrawerModalType
 import com.example.ui.screens.DriverDutyManagerDialog
 import com.example.ui.screens.EditableTariffDialog
-import com.example.ui.screens.FleetDashboardScreen
+import com.example.ui.screens.FleetCommandCenterScreen
 import com.example.ui.screens.LiveTrackScreen
 import com.example.ui.screens.MaxTrackDrawerContent
 import com.example.ui.screens.MaxTrackSplashScreen
-import com.example.ui.screens.MyTripsScreen
 import com.example.ui.screens.TermsAndConditionsDialog
+import com.example.ui.screens.TourPackagesScreen
 import com.example.ui.screens.UserProfilesDialog
 import com.example.ui.theme.GlassSurfaceElevated
 import com.example.ui.theme.MaxGold
@@ -154,6 +159,18 @@ fun MaxTrackMainShell(
     }
 
     var activeModal by remember { mutableStateOf<DrawerModalType?>(null) }
+    var rebookPreset by remember { mutableStateOf<RebookRoutePreset?>(null) }
+    var tourPackages by remember { mutableStateOf(TourAndTariffEngine.defaultTourPackages) }
+    var expenses by remember { mutableStateOf(TourAndTariffEngine.initialExpenses) }
+    var corporateAccounts by remember { mutableStateOf(TourAndTariffEngine.initialCorporateAccounts) }
+    var taxiTelemetry by remember { mutableStateOf<Map<String, TaxiMasterTelemetry>>(emptyMap()) }
+
+    LaunchedEffect(vehicles) {
+        if (vehicles.isNotEmpty()) {
+            val defaults = TourAndTariffEngine.buildDefaultTaxiTelemetry(vehicles)
+            taxiTelemetry = vehicles.associate { v -> v.id to (taxiTelemetry[v.id] ?: defaults[v.id]!!) }
+        }
+    }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -278,11 +295,12 @@ fun MaxTrackMainShell(
                             when (selectedTab) {
                                 MainNavTab.BOOK -> BookCabScreen(
                                     tariffs = tariffs,
+                                    vehicles = vehicles,
                                     existingBookings = bookings,
                                     availableCabsCount = summary.availableVehicles,
                                     isSubmitting = isSubmitting,
                                     defaultCustomerName = "",
-                                    onCreateBooking = { name, mobile, pickup, drop, type, date, epochDay, time, pax, cat, notes, onCreated ->
+                                    onCreateBooking = { name, mobile, pickup, drop, type, date, epochDay, time, pax, cat, notes, distKm, fareInr, selectedVehicle, onCreated ->
                                         viewModel.createBooking(
                                             customerName = name,
                                             customerMobile = mobile,
@@ -295,28 +313,30 @@ fun MaxTrackMainShell(
                                             passengerCount = pax,
                                             vehicleCategory = cat,
                                             notes = notes,
+                                            estimatedDistanceOverrideKm = distKm,
+                                            estimatedFareOverrideInr = fareInr,
+                                            autoAssignVehicle = selectedVehicle,
                                             onCreated = onCreated
                                         )
                                     },
-                                    onNavigateToTrips = { viewModel.selectTab(MainNavTab.MY_TRIPS) },
-                                    onNavigateToFleet = { viewModel.selectTab(MainNavTab.FLEET) },
-                                    onNotify = { viewModel.postStatusBanner(it) }
-                                )
-
-                                MainNavTab.MY_TRIPS -> MyTripsScreen(
-                                    bookings = bookings,
-                                    vehicles = vehicles,
-                                    onCancelBooking = { viewModel.cancelBooking(it) },
-                                    onTrackTrip = { booking ->
-                                        viewModel.focusBookingOnLiveTrack(booking.id)
+                                    onReassignFallback = { booking, nextVehicle, note ->
+                                        viewModel.reassignBookingFallback(booking, nextVehicle, note)
+                                    },
+                                    onNavigateToTrips = { viewModel.selectTab(MainNavTab.LIVE_TRACK) },
+                                    onNavigateToTrack = { bookingId ->
+                                        viewModel.focusBookingOnLiveTrack(bookingId)
                                         viewModel.selectTab(MainNavTab.LIVE_TRACK)
                                     },
-                                    onBookNewClick = { viewModel.selectTab(MainNavTab.BOOK) }
+                                    onNavigateToFleet = { viewModel.selectTab(MainNavTab.FLEET) },
+                                    onNotify = { viewModel.postStatusBanner(it) },
+                                    rebookPreset = rebookPreset,
+                                    onConsumeRebookPreset = { rebookPreset = null }
                                 )
 
                                 MainNavTab.LIVE_TRACK -> LiveTrackScreen(
                                     vehicles = vehicles,
                                     bookings = bookings,
+                                    tariffs = tariffs,
                                     selectedDriverVehicleId = selectedDriverVehicleId,
                                     focusedBookingId = focusedTrackBookingId,
                                     onSelectDriverVehicle = { viewModel.selectDriverVehicle(it) },
@@ -328,15 +348,32 @@ fun MaxTrackMainShell(
                                     onCompleteTrip = { bk, fare -> viewModel.completeTrip(bk, fare) }
                                 )
 
-                                MainNavTab.CONTACT -> ContactScreen()
+                                MainNavTab.TOUR -> TourPackagesScreen(
+                                    packages = tourPackages,
+                                    tariffs = tariffs,
+                                    onBookTour = { pickup, drop, pax ->
+                                        rebookPreset = RebookRoutePreset(pickup, drop, pax)
+                                        viewModel.selectTab(MainNavTab.BOOK)
+                                        viewModel.postStatusBanner("Tour loaded: $pickup ➔ $drop")
+                                    }
+                                )
 
-                                MainNavTab.FLEET -> FleetDashboardScreen(
+                                MainNavTab.FLEET -> FleetCommandCenterScreen(
                                     summary = summary,
                                     vehicles = vehicles,
                                     bookings = bookings,
+                                    tariffs = tariffs,
+                                    profiles = profiles,
                                     expansionConfig = expansionConfig,
+                                    tourPackages = tourPackages,
+                                    expenses = expenses,
+                                    corporateAccounts = corporateAccounts,
+                                    taxiTelemetry = taxiTelemetry,
+                                    selectedDriverVehicleId = selectedDriverVehicleId,
+                                    onSelectDriverVehicle = { viewModel.selectDriverVehicle(it) },
                                     onAssignBooking = { bk, veh -> viewModel.assignCab(bk, veh) },
                                     onStartTrip = { viewModel.startTrip(it) },
+                                    onAdvanceTripProgress = { bk, prog, eta -> viewModel.advanceTripProgress(bk, prog, eta) },
                                     onCompleteTrip = { bk, fare -> viewModel.completeTrip(bk, fare) },
                                     onCancelBooking = { viewModel.cancelBooking(it) },
                                     onToggleVehicleDuty = { veh, duty -> viewModel.toggleVehicleDuty(veh, duty) },
@@ -352,7 +389,48 @@ fun MaxTrackMainShell(
                                     onUpdateFleetExpansion = { own, partner, indep ->
                                         viewModel.updateFleetExpansion(own, partner, indep, true)
                                     },
-                                    onOpenTariffManager = { activeModal = DrawerModalType.TARIFF }
+                                    onUpdateTariff = { t, base, km, perKm, outKm, batta, wait, airport, hill ->
+                                        viewModel.updateTariff(t, base, km, perKm, outKm, batta, wait, airport, hill)
+                                    },
+                                    onUpdateTourPackage = { pkgId, updated ->
+                                        tourPackages = tourPackages.map { if (it.id == pkgId) updated else it }
+                                    },
+                                    onAddExpense = { reg, cat, desc, amt ->
+                                        expenses = listOf(
+                                            FleetExpenseEntry("exp_${System.currentTimeMillis()}", "12 Dec 2026", reg, cat, desc, amt)
+                                        ) + expenses
+                                        viewModel.postStatusBanner("Expense ₹$amt recorded in Accounts.")
+                                    },
+                                    onLogSparePart = { vehicleId, odo, kmpl, part, cost ->
+                                        val cur = taxiTelemetry[vehicleId] ?: TaxiMasterTelemetry(odo, kmpl, odo, emptyList())
+                                        taxiTelemetry = taxiTelemetry + (vehicleId to cur.copy(
+                                            odometerKm = odo,
+                                            fuelEfficiencyKmpl = kmpl,
+                                            spareLogs = listOf(
+                                                TaxiServiceEntry("sp_${System.currentTimeMillis()}", "12 Dec 2026", odo, part, cost)
+                                            ) + cur.spareLogs
+                                        ))
+                                        viewModel.postStatusBanner("Logged $part in Taxi Master.")
+                                    },
+                                    onAddCorporateAccount = { name, type, contact, phone, limit ->
+                                        corporateAccounts = listOf(
+                                            CorporateAccountRecord("corp_${System.currentTimeMillis()}", name, type, contact, phone, limit, 0L, 0)
+                                        ) + corporateAccounts
+                                        viewModel.postStatusBanner("Added $name corporate account.")
+                                    },
+                                    onRecordCorporatePayment = { accId, amt ->
+                                        corporateAccounts = corporateAccounts.map {
+                                            if (it.id == accId) it.copy(outstandingCreditInr = (it.outstandingCreditInr - amt).coerceAtLeast(0L))
+                                            else it
+                                        }
+                                        viewModel.postStatusBanner("Settled ₹$amt credit balance.")
+                                    },
+                                    onOpenTariffManager = { activeModal = DrawerModalType.TARIFF },
+                                    onBookNewClick = { viewModel.selectTab(MainNavTab.BOOK) },
+                                    onRebookRoute = { pickup, drop, pax ->
+                                        rebookPreset = RebookRoutePreset(pickup, drop, pax)
+                                        viewModel.selectTab(MainNavTab.BOOK)
+                                    }
                                 )
                             }
                         }
@@ -375,8 +453,8 @@ fun MaxTrackMainShell(
 
         DrawerModalType.TARIFF -> EditableTariffDialog(
             tariffs = tariffs,
-            onUpdateTariff = { t, base, km, perKm, outKm, batta, wait, airport ->
-                viewModel.updateTariff(t, base, km, perKm, outKm, batta, wait, airport)
+            onUpdateTariff = { t, base, km, perKm, outKm, batta, wait, airport, hill ->
+                viewModel.updateTariff(t, base, km, perKm, outKm, batta, wait, airport, hill)
             },
             onDismiss = { activeModal = null }
         )

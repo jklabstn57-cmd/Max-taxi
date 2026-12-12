@@ -1,14 +1,16 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,50 +26,47 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.FlightTakeoff
 import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.LocalTaxi
-import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Luggage
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,56 +76,82 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
+import androidx.core.content.ContextCompat
 import com.example.ai.MaxTrackAiService
+import com.example.ai.ParsedQuickBooking
+import com.example.data.model.AcVariant
 import com.example.data.model.Booking
+import com.example.data.model.BookingStatus
 import com.example.data.model.BookingValidator
-import com.example.data.model.DindigulLocations
+import com.example.data.model.FleetVehicle
+import com.example.data.model.RebookRoutePreset
+import com.example.data.model.SlotAvailabilityEngine
+import com.example.data.model.SlotVehicleOffer
 import com.example.data.model.TariffPlan
+import com.example.data.model.TripRouteMode
 import com.example.data.model.TripType
 import com.example.data.model.ValidationResult
 import com.example.data.model.VehicleSeatCategory
 import com.example.data.model.currentEpochDay
-import com.example.data.model.utcMillisToEpochDay
-import com.example.ui.components.FareAdvisorDialog
-import com.example.ui.components.GlassCard
-import com.example.ui.components.GoldGradientButton
-import com.example.ui.components.StatusBadge
+import com.example.ui.components.WhatsAppDispatchDialog
+import com.example.ui.components.dialPhoneNumber
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
-import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.GlassInputBackground
-import com.example.ui.theme.GlassSurfaceElevated
+import com.example.ui.theme.GlassSurface
+import com.example.ui.theme.GlassSurfaceDark
 import com.example.ui.theme.MaxGold
+import com.example.ui.theme.MaxGoldBorder
 import com.example.ui.theme.MaxGoldDeep
 import com.example.ui.theme.MidnightNavy
-import com.example.ui.theme.StatusCyanBg
+import com.example.ui.theme.OrbitronFontFamily
 import com.example.ui.theme.StatusGreen
 import com.example.ui.theme.StatusGreenBg
 import com.example.ui.theme.StatusRed
+import com.example.ui.theme.StatusRedBg
 import com.example.ui.theme.TextOffWhite
 import com.example.ui.theme.TextPureWhite
 import com.example.ui.theme.TextSilverBlue
+import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.random.Random
+
+private data class WizardLocationPreset(
+    val labelEn: String,
+    val labelTa: String,
+    val fullName: String
+)
+
+private val DINDIGUL_WIZARD_PRESETS = listOf(
+    WizardLocationPreset("Bus Stand", "பஸ் ஸ்டாண்ட்", "Dindigul Bus Stand"),
+    WizardLocationPreset("Railway Jn", "ரயில்வே ஜங்ஷன்", "Dindigul Railway Junction"),
+    WizardLocationPreset("Malaikottai", "மலைக்கோட்டை", "Dindigul Rockfort"),
+    WizardLocationPreset("Palani", "பழனி", "Palani Murugan Temple"),
+    WizardLocationPreset("Kodaikanal", "கொடைக்கானல்", "Kodaikanal Hill Station"),
+    WizardLocationPreset("Madurai Airport", "மதுரை ஏர்போர்ட்", "Madurai Airport (IXM)")
+)
+
+private const val TAMIL_PALANI_SAMPLE_QUERY =
+    "நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும், என்னென்ன கார் இருக்கு?"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookCabScreen(
     tariffs: List<TariffPlan>,
+    vehicles: List<FleetVehicle>,
     existingBookings: List<Booking>,
     availableCabsCount: Int,
     isSubmitting: Boolean,
@@ -143,75 +168,212 @@ fun BookCabScreen(
         passengerCount: Long,
         vehicleCategory: VehicleSeatCategory,
         notes: String,
+        estimatedDistanceKm: Double,
+        estimatedFareInr: Long,
+        selectedVehicle: FleetVehicle,
         onCreated: (String) -> Unit
     ) -> Unit,
+    onReassignFallback: (Booking, FleetVehicle, String) -> Unit,
     onNavigateToTrips: () -> Unit,
+    onNavigateToTrack: (String?) -> Unit,
     onNavigateToFleet: () -> Unit,
-    onNotify: (String) -> Unit = {}
+    onNotify: (String) -> Unit,
+    rebookPreset: RebookRoutePreset? = null,
+    onConsumeRebookPreset: () -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val isTa = strings.language == AppLanguage.TA
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dateFormatter = remember {
-        SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-    }
-    val todayEpoch = remember { currentEpochDay() }
-    val todayLabel = remember(todayEpoch) { dateFormatter.format(Date(todayEpoch * 86_400_000L)) }
-    val nowCal = remember { Calendar.getInstance() }
-    val initialTimeLabel = remember {
-        SimpleDateFormat("hh:mm a", Locale.getDefault()).format(nowCal.time)
-    }
 
-    var customerName by remember { mutableStateOf(defaultCustomerName) }
-    var customerMobile by remember { mutableStateOf("") }
+    var currentStep by remember { mutableIntStateOf(1) }
+
+    // Page 1: Trip Blueprint state
     var pickupLocation by remember { mutableStateOf("Dindigul Bus Stand") }
-    var dropLocation by remember { mutableStateOf("") }
-    var tripType by remember { mutableStateOf(TripType.LOCAL) }
-    var journeyDate by remember { mutableStateOf(todayLabel) }
-    var journeyDateEpochDay by remember { mutableLongStateOf(todayEpoch) }
-    var pickupTime by remember { mutableStateOf(initialTimeLabel) }
-    var passengerCount by remember { mutableLongStateOf(2L) }
-    var selectedCategory by remember { mutableStateOf(VehicleSeatCategory.SEATER_4) }
-    var notes by remember { mutableStateOf("") }
-    var activePresetTarget by remember { mutableStateOf("DROP") }
-    var validationError by remember { mutableStateOf<String?>(null) }
+    var dropLocation by remember { mutableStateOf("Palani Murugan Temple") }
+    var activeLocField by remember { mutableStateOf("drop") }
+    var journeyDateEpochDay by remember { mutableLongStateOf(currentEpochDay()) }
+    var journeyDateLabel by remember { mutableStateOf(formatEpochDayToDate(journeyDateEpochDay)) }
+    var pickupTime by remember { mutableStateOf(currentTime12hString()) }
+    var routeMode by remember { mutableStateOf(TripRouteMode.ONE_WAY) }
+    var passengerCount by remember { mutableIntStateOf(4) }
+    var hasSightseeingHalt by remember { mutableStateOf(false) }
+    var locatingGps by remember { mutableStateOf(false) }
+    var gpsStatusNote by remember { mutableStateOf<String?>(null) }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
-    var confirmedRef by remember { mutableStateOf<String?>(null) }
 
-    // AI Quick Book & Fare Advisor state
-    var aiExpanded by remember { mutableStateOf(false) }
+    // Bilingual AI Concierge state
     var aiPrompt by remember { mutableStateOf("") }
-    var aiVoiceLang by remember { mutableStateOf(if (strings.language == AppLanguage.TA) "ta-IN" else "en-IN") }
     var aiParsing by remember { mutableStateOf(false) }
-    var aiFeedback by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var showFareAdvisor by remember { mutableStateOf(false) }
+    var aiParsedBanner by remember { mutableStateOf<ParsedQuickBooking?>(null) }
 
-    fun applyQuickBook(promptOverride: String? = null) {
-        val query = (promptOverride ?: aiPrompt).trim()
-        if (query.isEmpty()) return
-        scope.launch {
-            aiParsing = true
-            val parsed = MaxTrackAiService.parseQuickBook(query, strings.language)
-            pickupLocation = parsed.pickup
-            dropLocation = parsed.drop
-            tripType = parsed.tripType
-            journeyDate = parsed.journeyDateLabel
-            journeyDateEpochDay = parsed.journeyDateEpochDay
-            pickupTime = parsed.pickupTime
-            passengerCount = parsed.passengers
-            selectedCategory = parsed.vehicleCategory
-            notes = parsed.notes
-            validationError = null
-            aiFeedback = parsed.engineLabel to parsed.summaryText
-            onNotify(parsed.summaryText)
-            aiParsing = false
+    // Page 2: Car & AC/Non-AC state
+    var selectedVehicleId by remember { mutableStateOf("") }
+    var acVariantByVehicle by remember { mutableStateOf<Map<String, AcVariant>>(emptyMap()) }
+    var aiCarAdvice by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var loadingCarAdvice by remember { mutableStateOf(false) }
+
+    // Page 3: Inline OTP + Confirmation + 60s Auto-Fallback state
+    var customerName by remember { mutableStateOf(defaultCustomerName) }
+    var customerMobile by remember { mutableStateOf("") }
+    var otpSent by remember { mutableStateOf(false) }
+    var generatedOtp by remember { mutableStateOf("") }
+    var enteredOtp by remember { mutableStateOf("") }
+    var otpError by remember { mutableStateOf<String?>(null) }
+    var stepError by remember { mutableStateOf<String?>(null) }
+    var confirmedState by remember { mutableStateOf<ConfirmedDispatchUiState?>(null) }
+    var showWhatsAppDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(rebookPreset?.token) {
+        if (rebookPreset != null) {
+            pickupLocation = rebookPreset.pickup
+            dropLocation = rebookPreset.drop
+            passengerCount = rebookPreset.passengers.coerceIn(1, 16)
+            confirmedState = null
+            currentStep = 1
+            onConsumeRebookPreset()
         }
     }
 
-    val speechLauncher = rememberLauncherForActivityResult(
+    val tripType = remember(pickupLocation, dropLocation) {
+        SlotAvailabilityEngine.inferTripTypeFromRoute(pickupLocation, dropLocation)
+    }
+
+    val slotResult = remember(
+        vehicles,
+        existingBookings,
+        tariffs,
+        pickupLocation,
+        dropLocation,
+        tripType,
+        routeMode,
+        journeyDateEpochDay,
+        pickupTime,
+        passengerCount,
+        hasSightseeingHalt
+    ) {
+        SlotAvailabilityEngine.evaluateFleetSlotAvailability(
+            vehicles = vehicles,
+            existingBookings = existingBookings,
+            tariffs = tariffs,
+            pickup = pickupLocation,
+            drop = dropLocation,
+            tripType = tripType,
+            routeMode = routeMode,
+            journeyDateEpochDay = journeyDateEpochDay,
+            pickupTime12h = pickupTime,
+            passengerCount = passengerCount,
+            hasSightseeingHalt = hasSightseeingHalt
+        )
+    }
+
+    LaunchedEffect(slotResult.activeOffers) {
+        if (slotResult.activeOffers.isEmpty()) {
+            selectedVehicleId = ""
+        } else if (slotResult.activeOffers.none { it.vehicle.id == selectedVehicleId }) {
+            selectedVehicleId = slotResult.activeOffers.first().vehicle.id
+        }
+    }
+
+    val selectedOffer: SlotVehicleOffer? = remember(slotResult.activeOffers, selectedVehicleId) {
+        slotResult.activeOffers.firstOrNull { it.vehicle.id == selectedVehicleId }
+            ?: slotResult.activeOffers.firstOrNull()
+    }
+    val selectedAcVariant = selectedOffer?.let { acVariantByVehicle[it.vehicle.id] ?: AcVariant.AC } ?: AcVariant.AC
+    val selectedFinalFare = selectedOffer?.let {
+        if (selectedAcVariant == AcVariant.AC) it.acFareInr else it.nonAcFareInr
+    } ?: 0L
+    val isOtpVerified = otpSent && enteredOtp.length == 4 && enteredOtp == generatedOtp
+
+    // --- 1-Tap GPS "Use My Current Location" (FusedLocationProvider + OSM Nominatim) ---
+    @SuppressLint("MissingPermission")
+    fun fetchGpsPickup() {
+        locatingGps = true
+        gpsStatusNote = null
+        val fused = LocationServices.getFusedLocationProviderClient(context)
+        fused.lastLocation
+            .addOnSuccessListener { loc ->
+                val lat = loc?.latitude ?: 10.3624
+                val lng = loc?.longitude ?: 77.9752
+                scope.launch {
+                    val label = SlotAvailabilityEngine.reverseGeocodeNominatim(lat, lng)
+                    pickupLocation = label
+                    gpsStatusNote = if (loc != null) "Live GPS: $label" else "Dindigul Hub: $label"
+                    locatingGps = false
+                    onNotify(if (isTa) "GPS இடம் அமைக்கப்பட்டது: $label" else "Pickup set via GPS: $label")
+                }
+            }
+            .addOnFailureListener {
+                scope.launch {
+                    val label = SlotAvailabilityEngine.reverseGeocodeNominatim(10.3624, 77.9752)
+                    pickupLocation = label
+                    gpsStatusNote = "Dindigul Hub: $label"
+                    locatingGps = false
+                }
+            }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchGpsPickup()
+        } else {
+            scope.launch {
+                val label = SlotAvailabilityEngine.reverseGeocodeNominatim(10.3624, 77.9752)
+                pickupLocation = label
+                gpsStatusNote = "Dindigul Center: $label"
+                locatingGps = false
+            }
+        }
+    }
+
+    fun requestCurrentLocation() {
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            fetchGpsPickup()
+        } else {
+            locatingGps = true
+            locationPermissionLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
+        }
+    }
+
+    // --- Bilingual AI Concierge (Text + Android Voice RecognizerIntent) ---
+    fun runAiConcierge(overrideText: String? = null) {
+        val query = (overrideText ?: aiPrompt).trim()
+        if (query.isEmpty()) return
+        scope.launch {
+            aiParsing = true
+            stepError = null
+            val parsed = MaxTrackAiService.parseQuickBook(
+                userPrompt = query,
+                language = strings.language,
+                vehicles = vehicles,
+                existingBookings = existingBookings,
+                tariffs = tariffs
+            )
+            pickupLocation = parsed.pickup
+            dropLocation = parsed.drop
+            journeyDateEpochDay = parsed.journeyDateEpochDay
+            journeyDateLabel = parsed.journeyDateLabel
+            pickupTime = parsed.pickupTime
+            routeMode = parsed.routeMode
+            passengerCount = parsed.passengers.toInt().coerceIn(1, 16)
+            hasSightseeingHalt = parsed.hasSightseeingHalt
+            aiParsedBanner = parsed
+            aiParsing = false
+            onNotify(parsed.summaryText)
+        }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
@@ -219,312 +381,734 @@ fun BookCabScreen(
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 ?.firstOrNull()
                 ?.trim()
-            if (!spoken.isNullOrEmpty()) {
+            if (!spoken.isNullOrBlank()) {
                 aiPrompt = spoken
-                applyQuickBook(spoken)
+                runAiConcierge(spoken)
             }
         }
     }
 
-    val matchedTariff = remember(tariffs, selectedCategory) {
-        tariffs.firstOrNull { it.resolvedCategory() == selectedCategory }
-    }
-    val estimatedDistance = remember(pickupLocation, dropLocation, tripType) {
-        DindigulLocations.estimateDistanceKm(pickupLocation, dropLocation, tripType)
-    }
-    val estimatedFare = remember(tripType, estimatedDistance, matchedTariff) {
-        DindigulLocations.calculateEstimatedFare(tripType, estimatedDistance, matchedTariff)
+    fun launchBilingualVoice() {
+        runCatching {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isTa) "ta-IN" else "en-IN")
+                putExtra(
+                    RecognizerIntent.EXTRA_PROMPT,
+                    if (isTa) "உங்கள் பயண விவரத்தை தமிழில் சொல்லுங்கள்..." else "Speak your trip in Tamil or English..."
+                )
+            }
+            voiceLauncher.launch(intent)
+        }.onFailure {
+            aiPrompt = TAMIL_PALANI_SAMPLE_QUERY
+            runAiConcierge(TAMIL_PALANI_SAMPLE_QUERY)
+        }
     }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = MaxGold,
-        unfocusedBorderColor = ElectricCyan.copy(alpha = 0.38f),
-        focusedContainerColor = GlassInputBackground,
-        unfocusedContainerColor = GlassInputBackground,
-        focusedTextColor = TextPureWhite,
-        unfocusedTextColor = TextOffWhite,
-        focusedLabelColor = MaxGold,
-        unfocusedLabelColor = TextSilverBlue,
-        cursorColor = MaxGold
-    )
+    // --- 60-Second Auto-Fallback Engine ---
+    fun triggerAutoFallback(reason: String) {
+        val current = confirmedState ?: return
+        if (current.dispatchStatus != DispatchAlertStatus.AWAITING_ACCEPT) return
+        val nextDeclined = current.declinedVehicleIds + current.assignedVehicle.id
 
+        val refreshed = SlotAvailabilityEngine.evaluateFleetSlotAvailability(
+            vehicles = vehicles,
+            existingBookings = existingBookings.filter { it.bookingRef != current.booking.bookingRef },
+            tariffs = tariffs,
+            pickup = current.booking.pickupLocation,
+            drop = current.booking.dropLocation,
+            tripType = current.booking.resolvedTripType(),
+            routeMode = current.routeMode,
+            journeyDateEpochDay = current.booking.journeyDateEpochDay,
+            pickupTime12h = current.booking.pickupTime,
+            passengerCount = current.booking.passengerCount.toInt(),
+            hasSightseeingHalt = hasSightseeingHalt,
+            excludedVehicleIds = nextDeclined
+        )
+
+        val nextOffer = refreshed.activeOffers.firstOrNull {
+            it.seatCategory.name == current.booking.vehicleCategory
+        } ?: refreshed.activeOffers.firstOrNull()
+
+        if (nextOffer == null) {
+            val msg = "${current.assignedVehicle.modelName} (${current.assignedVehicle.regNumber}) $reason — escalated to 24x7 Dindigul Desk."
+            confirmedState = current.copy(
+                dispatchStatus = DispatchAlertStatus.NO_FALLBACK,
+                declinedVehicleIds = nextDeclined,
+                fallbackHistory = current.fallbackHistory + msg
+            )
+            onNotify(msg)
+            return
+        }
+
+        val nextVeh = nextOffer.vehicle
+        val liveBooking = existingBookings.firstOrNull { it.bookingRef == current.booking.bookingRef } ?: current.booking
+        val nextFare = if (current.acVariant == AcVariant.AC) nextOffer.acFareInr else nextOffer.nonAcFareInr
+        val note = "$reason: ${current.assignedVehicle.modelName} (${current.assignedVehicle.regNumber}) released → reassigned to ${nextVeh.modelName} (${nextVeh.regNumber}, ${nextVeh.driverName})."
+
+        onReassignFallback(liveBooking, nextVeh, note)
+
+        confirmedState = current.copy(
+            booking = liveBooking.copy(
+                status = BookingStatus.ASSIGNED.name,
+                assignedVehicleId = nextVeh.id,
+                assignedVehicleReg = nextVeh.regNumber,
+                assignedDriverName = nextVeh.driverName,
+                assignedDriverMobile = nextVeh.driverMobile
+            ),
+            assignedVehicle = nextVeh,
+            fareInr = nextFare,
+            dispatchStatus = DispatchAlertStatus.AWAITING_ACCEPT,
+            remainingSec = 60,
+            declinedVehicleIds = nextDeclined,
+            fallbackHistory = current.fallbackHistory + note
+        )
+    }
+
+    LaunchedEffect(confirmedState?.dispatchStatus, confirmedState?.remainingSec) {
+        val current = confirmedState ?: return@LaunchedEffect
+        if (current.dispatchStatus != DispatchAlertStatus.AWAITING_ACCEPT) return@LaunchedEffect
+        if (current.remainingSec <= 0) {
+            triggerAutoFallback("60s auto-fallback")
+        } else {
+            delay(1000L)
+            confirmedState = confirmedState?.let { st ->
+                if (st.dispatchStatus == DispatchAlertStatus.AWAITING_ACCEPT) {
+                    st.copy(remainingSec = (st.remainingSec - 1).coerceAtLeast(0))
+                } else st
+            }
+        }
+    }
+
+    // --- Main Zero-Scroll 3-Step Viewport Container ---
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .widthIn(max = 600.dp)
+                .testTag("book_cab_wizard"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 0. Collapsible AI Quick Book (Tamil / English + Voice)
-            GlassCard(goldAccent = true, contentPadding = PaddingValues(14.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .clickable { aiExpanded = !aiExpanded }
-                        .testTag("ai_quick_book_toggle"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaxGold.copy(alpha = 0.2f))
-                                .border(1.dp, MaxGold.copy(alpha = 0.6f), RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = strings.aiQuickBookTitle,
-                                tint = MaxGold,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = strings.aiQuickBookTitle,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    color = MaxGold,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            )
-                            Text(
-                                text = if (strings.language == AppLanguage.TA) {
-                                    "தமிழ் / English தட்டச்சு அல்லது குரலில் சொல்லி நிரப்பவும்"
-                                } else {
-                                    "Type or speak in Tamil / Tanglish / English to auto-fill"
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 11.sp)
-                            )
-                        }
-                    }
-                    Icon(
-                        imageVector = if (aiExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (aiExpanded) "Collapse AI Quick Book" else "Expand AI Quick Book",
-                        tint = if (aiExpanded) ElectricCyan else MaxGold
-                    )
-                }
-
-                AnimatedVisibility(visible = aiExpanded) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val samples = remember {
-                            listOf(
-                                "பழனி 7S நாளை 6AM" to "நாளை காலை 6 மணிக்கு பழனிக்கு 7 சீட்டர் வேணும்",
-                                "Madurai Airport 5:30 AM" to "Madurai Airport tomorrow 5:30 AM 4 seater",
-                                "Kodaikanal Round Trip" to "Kodaikanal round trip tomorrow 7 AM 6 pax Innova"
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            samples.forEach { (chipLabel, samplePrompt) ->
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable {
-                                            aiPrompt = samplePrompt
-                                            applyQuickBook(samplePrompt)
-                                        },
-                                    color = MidnightNavy.copy(alpha = 0.78f),
-                                    border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.45f)),
-                                    shape = RoundedCornerShape(50)
-                                ) {
-                                    Text(
-                                        text = "✨ $chipLabel",
-                                        style = MaterialTheme.typography.labelSmall.copy(color = TextPureWhite, fontSize = 10.5.sp),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = aiPrompt,
-                            onValueChange = { aiPrompt = it },
-                            placeholder = {
-                                Text(
-                                    text = strings.aiQuickBookPlaceholder,
-                                    style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
-                                )
-                            },
-                            minLines = 2,
-                            maxLines = 3,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("ai_quick_book_input")
+            // 3-Step Interactive Progress Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    Triple(1, "1. Trip", "1. பயணம்"),
+                    Triple(2, "2. Cars", "2. கார்கள்"),
+                    Triple(3, "3. Confirm", "3. உறுதி")
+                ).forEach { (stepNum, labelEn, labelTa) ->
+                    val isActive = currentStep == stepNum && confirmedState == null
+                    val isDone = currentStep > stepNum || confirmedState != null
+                    val canTap = confirmedState == null && (
+                        stepNum == 1 ||
+                            (stepNum == 2 && pickupLocation.trim().length >= 2 && dropLocation.trim().length >= 2) ||
+                            (stepNum == 3 && selectedOffer != null)
                         )
-
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = canTap) {
+                                stepError = null
+                                currentStep = stepNum
+                            }
+                            .testTag("wizard_tab_$stepNum"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = when {
+                            isActive -> MaxGold.copy(alpha = 0.22f)
+                            isDone -> StatusGreenBg
+                            else -> GlassSurfaceDark
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                isActive -> MaxGold
+                                isDone -> StatusGreen.copy(alpha = 0.6f)
+                                else -> ElectricCyan.copy(alpha = 0.28f)
+                            }
+                        )
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TargetTogglePill(
-                                    label = "தமிழ் Voice",
-                                    selected = aiVoiceLang == "ta-IN",
-                                    onClick = { aiVoiceLang = "ta-IN" }
-                                )
-                                TargetTogglePill(
-                                    label = "EN Voice",
-                                    selected = aiVoiceLang == "en-IN",
-                                    onClick = { aiVoiceLang = "en-IN" }
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                        )
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, aiVoiceLang)
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, strings.aiQuickBookTitle)
-                                    }
-                                    runCatching { speechLauncher.launch(intent) }
-                                        .onFailure {
-                                            onNotify("Voice recognizer unavailable on this device — type your request above.")
-                                        }
-                                },
-                                border = BorderStroke(1.dp, ElectricCyan),
-                                shape = RoundedCornerShape(50),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier.testTag("ai_voice_button")
-                            ) {
-                                Icon(Icons.Rounded.Mic, contentDescription = strings.aiVoiceListenCta, tint = ElectricCyan, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(strings.aiVoiceListenCta, color = ElectricCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        GoldGradientButton(
-                            text = if (aiParsing) strings.aiThinkingLabel else strings.aiQuickBookFillCta,
-                            icon = Icons.Rounded.AutoAwesome,
-                            loading = aiParsing,
-                            testTag = "ai_quick_book_fill_button",
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = { applyQuickBook() }
-                        )
-
-                        aiFeedback?.let { (engine, summary) ->
-                            Surface(
-                                color = StatusCyanBg,
-                                border = BorderStroke(0.9.dp, ElectricCyan.copy(alpha = 0.55f)),
-                                shape = RoundedCornerShape(10.dp),
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("ai_quick_book_feedback")
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isActive -> MaxGold
+                                            isDone -> StatusGreen
+                                            else -> Color.White.copy(alpha = 0.14f)
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(engine, style = MaterialTheme.typography.labelSmall.copy(color = MaxGold, fontWeight = FontWeight.Bold))
-                                    Text(summary, style = MaterialTheme.typography.bodySmall.copy(color = TextPureWhite))
-                                }
+                                Text(
+                                    text = if (isDone && !isActive) "✓" else "$stepNum",
+                                    color = if (isActive || isDone) MidnightNavy else TextPureWhite,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (isTa) labelTa else labelEn,
+                                color = when {
+                                    isActive -> MaxGold
+                                    isDone -> StatusGreen
+                                    else -> TextSilverBlue
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
 
-            // Hero Live Availability Banner
-            GlassCard(goldAccent = true, contentPadding = PaddingValues(16.dp)) {
+            // Inline Error Banner
+            if (!stepError.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = StatusRedBg,
+                    border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.7f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stepError.orEmpty(), color = TextPureWhite, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { stepError = null }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = TextPureWhite, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+
+            // Animated 3-Page Stage (fits viewport without scrolling Page 1 or Page 3)
+            Box(modifier = Modifier.weight(1f)) {
+                val activeConfirmed = confirmedState
+                if (activeConfirmed != null) {
+                    BookCabConfirmedDispatchContent(
+                        isTa = isTa,
+                        state = activeConfirmed,
+                        onAcceptDispatch = {
+                            confirmedState = activeConfirmed.copy(dispatchStatus = DispatchAlertStatus.ACCEPTED)
+                            onNotify("Driver ${activeConfirmed.assignedVehicle.driverName} (${activeConfirmed.assignedVehicle.regNumber}) accepted dispatch!")
+                        },
+                        onMarkUnavailable = { triggerAutoFallback("Driver unavailable") },
+                        onLiveTrack = { onNavigateToTrack(activeConfirmed.booking.id) },
+                        onOpenWhatsApp = { showWhatsAppDialog = true },
+                        onViewTrips = onNavigateToTrips,
+                        onNewBooking = {
+                            confirmedState = null
+                            otpSent = false
+                            generatedOtp = ""
+                            enteredOtp = ""
+                            otpError = null
+                            stepError = null
+                            aiCarAdvice = null
+                            currentStep = 1
+                        },
+                        onOpenFleet = onNavigateToFleet
+                    )
+                } else {
+                    AnimatedContent(targetState = currentStep, label = "wizard_step") { step ->
+                        when (step) {
+                            1 -> Step1TripBlueprint(
+                                isTa = isTa,
+                                availableCabsCount = availableCabsCount,
+                                aiPrompt = aiPrompt,
+                                onAiPromptChange = { aiPrompt = it },
+                                aiParsing = aiParsing,
+                                aiParsedBanner = aiParsedBanner,
+                                onDismissAiBanner = { aiParsedBanner = null },
+                                onRunAi = { runAiConcierge(it) },
+                                onLaunchVoice = { launchBilingualVoice() },
+                                pickupLocation = pickupLocation,
+                                onPickupChange = {
+                                    activeLocField = "pickup"
+                                    pickupLocation = it
+                                },
+                                dropLocation = dropLocation,
+                                onDropChange = {
+                                    activeLocField = "drop"
+                                    dropLocation = it
+                                },
+                                activeLocField = activeLocField,
+                                locatingGps = locatingGps,
+                                gpsStatusNote = gpsStatusNote,
+                                onUseMyLocation = { requestCurrentLocation() },
+                                onSwapLocations = {
+                                    val tmp = pickupLocation
+                                    pickupLocation = dropLocation
+                                    dropLocation = tmp
+                                },
+                                onApplyPreset = { fullName ->
+                                    if (activeLocField == "pickup") pickupLocation = fullName
+                                    else dropLocation = fullName
+                                },
+                                journeyDateLabel = journeyDateLabel,
+                                onOpenDatePicker = { showDatePicker = true },
+                                pickupTime = pickupTime,
+                                onOpenTimePicker = { showTimePicker = true },
+                                routeMode = routeMode,
+                                onRouteModeChange = { routeMode = it },
+                                passengerCount = passengerCount,
+                                onPassengerCountChange = { passengerCount = it },
+                                onProceedToStep2 = {
+                                    stepError = null
+                                    if (pickupLocation.trim().length < 2) {
+                                        stepError = strings.errPickupRequired
+                                    } else if (dropLocation.trim().length < 2) {
+                                        stepError = strings.errDropRequired
+                                    } else if (pickupLocation.trim().equals(dropLocation.trim(), ignoreCase = true)) {
+                                        stepError = strings.errSamePickupDrop
+                                    } else if (journeyDateEpochDay < currentEpochDay()) {
+                                        stepError = strings.errPastDate
+                                    } else {
+                                        aiCarAdvice = null
+                                        currentStep = 2
+                                    }
+                                }
+                            )
+
+                            2 -> Step2LiveCarsDeck(
+                                isTa = isTa,
+                                pickupLocation = pickupLocation,
+                                dropLocation = dropLocation,
+                                journeyDateLabel = journeyDateLabel,
+                                routeMode = routeMode,
+                                passengerCount = passengerCount,
+                                slotResult = slotResult,
+                                selectedOffer = selectedOffer,
+                                acVariantByVehicle = acVariantByVehicle,
+                                aiCarAdvice = aiCarAdvice,
+                                loadingCarAdvice = loadingCarAdvice,
+                                onSelectVehicle = { selectedVehicleId = it },
+                                onToggleAcVariant = { vehId, variant ->
+                                    selectedVehicleId = vehId
+                                    acVariantByVehicle = acVariantByVehicle + (vehId to variant)
+                                },
+                                onAskAiAboutCars = {
+                                    scope.launch {
+                                        loadingCarAdvice = true
+                                        aiCarAdvice = MaxTrackAiService.explainAvailableCars(
+                                            offers = slotResult.activeOffers,
+                                            pickup = pickupLocation,
+                                            drop = dropLocation,
+                                            routeMode = routeMode,
+                                            passengers = passengerCount,
+                                            durationLabel = slotResult.duration.formattedDuration,
+                                            language = strings.language
+                                        )
+                                        loadingCarAdvice = false
+                                    }
+                                },
+                                onDismissAiAdvice = { aiCarAdvice = null },
+                                onShiftOneHour = {
+                                    val mins = SlotAvailabilityEngine.parseTime12hToMinutes(pickupTime)
+                                    pickupTime = SlotAvailabilityEngine.formatMinutesTo12h(mins + 60)
+                                },
+                                onBack = { currentStep = 1 },
+                                onProceedToStep3 = {
+                                    if (selectedOffer == null) {
+                                        stepError = if (isTa) "ஒரு தயார் காரை தேர்ந்தெடுக்கவும்." else "Please select an available vehicle."
+                                    } else {
+                                        stepError = null
+                                        currentStep = 3
+                                    }
+                                }
+                            )
+
+                            else -> if (selectedOffer != null) {
+                                BookCabStep3ConfirmContent(
+                                    isTa = isTa,
+                                    pickupLocation = pickupLocation,
+                                    dropLocation = dropLocation,
+                                    journeyDateLabel = journeyDateLabel,
+                                    pickupTime = pickupTime,
+                                    durationFormatted = slotResult.duration.formattedDuration,
+                                    billedDistanceKm = slotResult.duration.billedDistanceKm,
+                                    routeMode = routeMode,
+                                    passengerCount = passengerCount,
+                                    selectedOffer = selectedOffer,
+                                    selectedAcVariant = selectedAcVariant,
+                                    finalFareInr = selectedFinalFare,
+                                    customerName = customerName,
+                                    onCustomerNameChange = { customerName = it },
+                                    customerMobile = customerMobile,
+                                    onCustomerMobileChange = {
+                                        customerMobile = it
+                                        otpError = null
+                                        if (otpSent) {
+                                            otpSent = false
+                                            enteredOtp = ""
+                                        }
+                                    },
+                                    otpSent = otpSent,
+                                    generatedOtp = generatedOtp,
+                                    enteredOtp = enteredOtp,
+                                    onEnteredOtpChange = {
+                                        enteredOtp = it
+                                        otpError = null
+                                    },
+                                    otpError = otpError,
+                                    isOtpVerified = isOtpVerified,
+                                    isSubmitting = isSubmitting,
+                                    onGetOtp = {
+                                        otpError = null
+                                        if (!BookingValidator.isValidMobile(customerMobile)) {
+                                            otpError = strings.errInvalidMobile
+                                        } else {
+                                            val code = Random.nextInt(1000, 10000).toString()
+                                            generatedOtp = code
+                                            enteredOtp = ""
+                                            otpSent = true
+                                            onNotify(if (isTa) "OTP $code அனுப்பப்பட்டது." else "4-digit OTP $code sent to $customerMobile.")
+                                        }
+                                    },
+                                    onBack = { currentStep = 2 },
+                                    onConfirmBooking = {
+                                        if (!isOtpVerified) {
+                                            otpError = if (isTa) "சரியான 4 இலக்க OTP உள்ளிடவும்." else "Enter valid 4-digit OTP first."
+                                            return@BookCabStep3ConfirmContent
+                                        }
+                                        val finalName = customerName.trim().ifBlank { "MAX TRACK Guest" }
+                                        val validation = BookingValidator.validateBookingInput(
+                                            customerName = finalName,
+                                            customerMobile = customerMobile,
+                                            pickupLocation = pickupLocation,
+                                            dropLocation = dropLocation,
+                                            journeyDateEpochDay = journeyDateEpochDay,
+                                            todayEpochDay = currentEpochDay(),
+                                            pickupTime = pickupTime,
+                                            passengerCount = passengerCount.toLong(),
+                                            existingBookings = existingBookings
+                                        )
+                                        if (validation is ValidationResult.Invalid) {
+                                            stepError = validation.message
+                                            return@BookCabStep3ConfirmContent
+                                        }
+                                        val notes = SlotAvailabilityEngine.buildWizardNotes(
+                                            routeMode = routeMode,
+                                            acVariant = selectedAcVariant,
+                                            durationMinutes = slotResult.duration.totalMinutes,
+                                            selectedModel = selectedOffer.vehicle.modelName,
+                                            otpVerified = true,
+                                            extraNotes = if (hasSightseeingHalt) "Sightseeing/Temple halt" else ""
+                                        )
+                                        onCreateBooking(
+                                            finalName,
+                                            customerMobile,
+                                            pickupLocation.trim(),
+                                            dropLocation.trim(),
+                                            tripType,
+                                            journeyDateLabel,
+                                            journeyDateEpochDay,
+                                            pickupTime,
+                                            passengerCount.toLong(),
+                                            selectedOffer.seatCategory,
+                                            notes,
+                                            slotResult.duration.billedDistanceKm.toDouble(),
+                                            selectedFinalFare,
+                                            selectedOffer.vehicle
+                                        ) { refCode ->
+                                            val confirmedBooking = Booking(
+                                                id = "bkg_${refCode.lowercase()}",
+                                                workspaceId = selectedOffer.vehicle.workspaceId,
+                                                bookingRef = refCode,
+                                                customerName = finalName,
+                                                customerMobile = BookingValidator.normalizePhoneDigits(customerMobile),
+                                                pickupLocation = pickupLocation.trim(),
+                                                dropLocation = dropLocation.trim(),
+                                                tripType = tripType.name,
+                                                journeyDate = journeyDateLabel,
+                                                journeyDateEpochDay = journeyDateEpochDay,
+                                                pickupTime = pickupTime,
+                                                passengerCount = passengerCount.toLong(),
+                                                vehicleCategory = selectedOffer.seatCategory.name,
+                                                status = BookingStatus.ASSIGNED.name,
+                                                assignedVehicleId = selectedOffer.vehicle.id,
+                                                assignedVehicleReg = selectedOffer.vehicle.regNumber,
+                                                assignedDriverName = selectedOffer.vehicle.driverName,
+                                                assignedDriverMobile = selectedOffer.vehicle.driverMobile,
+                                                estimatedDistanceKm = slotResult.duration.billedDistanceKm.toDouble(),
+                                                estimatedFareInr = selectedFinalFare,
+                                                notes = notes
+                                            )
+                                            confirmedState = ConfirmedDispatchUiState(
+                                                booking = confirmedBooking,
+                                                assignedVehicle = selectedOffer.vehicle,
+                                                acVariant = selectedAcVariant,
+                                                routeMode = routeMode,
+                                                fareInr = selectedFinalFare
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Native M3 Date Picker Dialog
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = journeyDateEpochDay * 86_400_000L)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val millis = datePickerState.selectedDateMillis
+                    if (millis != null) {
+                        val day = millis / 86_400_000L
+                        journeyDateEpochDay = day
+                        journeyDateLabel = formatEpochDayToDate(day)
+                    }
+                    showDatePicker = false
+                }) { Text("OK", color = MaxGold, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel", color = TextSilverBlue) }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    // Native M3 Time Picker Dialog
+    if (showTimePicker) {
+        val mins = SlotAvailabilityEngine.parseTime12hToMinutes(pickupTime)
+        val timeState = rememberTimePickerState(initialHour = mins / 60, initialMinute = mins % 60, is24Hour = false)
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            containerColor = GlassSurface,
+            title = { Text(if (isTa) "பயண நேரம்" else "Select Pickup Time", color = MaxGold, fontWeight = FontWeight.Bold) },
+            text = { TimePicker(state = timeState) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickupTime = SlotAvailabilityEngine.formatMinutesTo12h(timeState.hour * 60 + timeState.minute)
+                    showTimePicker = false
+                }) { Text("OK", color = MaxGold, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTimePicker = false }) { Text("Cancel", color = TextSilverBlue) }
+            }
+        )
+    }
+
+    if (showWhatsAppDialog && confirmedState != null) {
+        val liveBooking = existingBookings.firstOrNull { it.bookingRef == confirmedState!!.booking.bookingRef }
+            ?: confirmedState!!.booking
+        WhatsAppDispatchDialog(
+            booking = liveBooking,
+            vehicles = vehicles,
+            onDismiss = { showWhatsAppDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun Step1TripBlueprint(
+    isTa: Boolean,
+    availableCabsCount: Int,
+    aiPrompt: String,
+    onAiPromptChange: (String) -> Unit,
+    aiParsing: Boolean,
+    aiParsedBanner: ParsedQuickBooking?,
+    onDismissAiBanner: () -> Unit,
+    onRunAi: (String?) -> Unit,
+    onLaunchVoice: () -> Unit,
+    pickupLocation: String,
+    onPickupChange: (String) -> Unit,
+    dropLocation: String,
+    onDropChange: (String) -> Unit,
+    activeLocField: String,
+    locatingGps: Boolean,
+    gpsStatusNote: String?,
+    onUseMyLocation: () -> Unit,
+    onSwapLocations: () -> Unit,
+    onApplyPreset: (String) -> Unit,
+    journeyDateLabel: String,
+    onOpenDatePicker: () -> Unit,
+    pickupTime: String,
+    onOpenTimePicker: () -> Unit,
+    routeMode: TripRouteMode,
+    onRouteModeChange: (TripRouteMode) -> Unit,
+    passengerCount: Int,
+    onPassengerCountChange: (Int) -> Unit,
+    onProceedToStep2: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("wizard_step_1"),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        // Bilingual AI Trip & Fleet Concierge Bar
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(13.dp),
+            color = GlassSurface,
+            border = BorderStroke(1.dp, MaxGoldBorder)
+        ) {
+            Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaxGold, modifier = Modifier.size(14.dp))
                         Text(
-                            text = strings.bookHeroSubtitle,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = MaxGold,
-                                letterSpacing = 1.2.sp
-                            )
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = strings.bookHeroTitle,
-                            style = MaterialTheme.typography.headlineMedium.copy(color = TextPureWhite)
+                            text = if (isTa) "AI பயண & கார் உதவியாளர் (தமிழ்/EN)" else "AI TRIP & FLEET CONCIERGE (TA/EN)",
+                            color = MaxGold,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    StatusBadge(
-                        label = "$availableCabsCount ${strings.cabsReadySuffix}",
-                        color = StatusGreen,
-                        backgroundColor = StatusGreenBg
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = StatusGreenBg,
+                        border = BorderStroke(1.dp, StatusGreen.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = "$availableCabsCount ${if (isTa) "தயார்" else "LIVE"}",
+                            color = StatusGreen,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                    }
                 }
 
-                Spacer(Modifier.height(14.dp))
-
-                // Trip Type Selector
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TripType.entries.forEach { type ->
-                        val selected = tripType == type
-                        val icon = when (type) {
-                            TripType.LOCAL -> Icons.Rounded.LocalTaxi
-                            TripType.OUTSTATION -> Icons.Rounded.Route
-                            TripType.AIRPORT -> Icons.Rounded.FlightTakeoff
-                        }
-                        val typeLabel = when (type) {
-                            TripType.LOCAL -> strings.tripLocal
-                            TripType.OUTSTATION -> strings.tripOutstation
-                            TripType.AIRPORT -> strings.tripAirport
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { tripType = type }
-                                .testTag("trip_type_${type.name.lowercase()}"),
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) MaxGold else MidnightNavy.copy(alpha = 0.65f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) MaxGold else ElectricCyan.copy(alpha = 0.35f)
+                    OutlinedTextField(
+                        value = aiPrompt,
+                        onValueChange = onAiPromptChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai_concierge_input"),
+                        singleLine = true,
+                        placeholder = {
+                            Text(
+                                if (isTa) "5 பேர் 5 PM பழனி கோயில் போய் வர..." else "Ask Tamil/EN: 5 pax 5 PM Palani return...",
+                                fontSize = 11.5.sp,
+                                color = TextSilverBlue,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                        },
+                        colors = wizardTextFieldColors(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    Surface(
+                        onClick = onLaunchVoice,
+                        shape = RoundedCornerShape(10.dp),
+                        color = GlassSurfaceDark,
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("ai_voice_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Mic, contentDescription = "Voice Tamil/English", tint = ElectricCyan, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Button(
+                        onClick = { onRunAi(null) },
+                        enabled = !aiParsing && aiPrompt.isNotBlank(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .height(44.dp)
+                            .testTag("ai_concierge_parse_btn")
+                    ) {
+                        Text(if (aiParsing) "..." else if (isTa) "நிரப்பு" else "ASK", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                    }
+                }
+
+                if (aiParsedBanner == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            onClick = {
+                                onAiPromptChange(TAMIL_PALANI_SAMPLE_QUERY)
+                                onRunAi(TAMIL_PALANI_SAMPLE_QUERY)
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MidnightNavy.copy(alpha = 0.75f),
+                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f))
                         ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            Text(
+                                text = "✨ \"5 பேர் பழனி கோயில் போய் வர 5 PM\"",
+                                color = TextOffWhite,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = ElectricCyan.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = typeLabel,
-                                    tint = if (selected) MidnightNavy else ElectricCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = typeLabel,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        color = if (selected) MidnightNavy else TextPureWhite,
-                                        fontWeight = FontWeight.Bold
-                                    ),
+                                    text = aiParsedBanner.summaryText,
+                                    color = MaxGold,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear AI summary",
+                                    tint = TextSilverBlue,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clickable { onDismissAiBanner() }
+                                )
+                            }
+                            if (aiParsedBanner.matchingCarsSummary.isNotBlank()) {
+                                Text(
+                                    text = aiParsedBanner.matchingCarsSummary,
+                                    color = TextOffWhite,
+                                    fontSize = 10.sp,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -532,380 +1116,268 @@ fun BookCabScreen(
                     }
                 }
             }
+        }
 
-            // Route & Dindigul Presets Card
-            GlassCard {
+        // 3-Way Location Input Card (1-Tap GPS + Manual + Quick Presets)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(13.dp),
+            color = GlassSurfaceDark,
+            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f))
+        ) {
+            Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = strings.routeSectionTitle,
-                        style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
+                        text = if (isTa) "பயண வழித்தடம்" else "ROUTE & PICKUP",
+                        color = ElectricCyan,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold
                     )
-                    IconButton(
-                        onClick = {
-                            val temp = pickupLocation
-                            pickupLocation = dropLocation
-                            dropLocation = temp
-                            validationError = null
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(ElectricBlue.copy(alpha = 0.25f))
-                            .testTag("swap_locations_button")
+                    Surface(
+                        onClick = onUseMyLocation,
+                        enabled = !locatingGps,
+                        shape = RoundedCornerShape(999.dp),
+                        color = ElectricCyan.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, ElectricCyan),
+                        modifier = Modifier.testTag("use_my_location_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SwapVert,
-                            contentDescription = stringResource(R.string.cd_swap_locations),
-                            tint = MaxGold,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(12.dp))
+                            Text(
+                                text = if (locatingGps) (if (isTa) "கண்டறிகிறது..." else "Locating...") else if (isTa) "என் இருப்பிடம் (GPS)" else "Use My Location",
+                                color = ElectricCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
-
-                Spacer(Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = pickupLocation,
-                    onValueChange = { pickupLocation = it; validationError = null },
-                    label = { Text(strings.pickupLabel) },
-                    placeholder = { Text("e.g., Dindigul Bus Stand, Palani Road") },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = StatusGreen)
-                    },
-                    singleLine = true,
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("pickup_location_input")
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = dropLocation,
-                    onValueChange = { dropLocation = it; validationError = null },
-                    label = { Text(strings.dropLabel) },
-                    placeholder = { Text("e.g., Madurai Airport, Palani, Kodaikanal") },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = MaxGold)
-                    },
-                    singleLine = true,
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("drop_location_input")
-                )
-
-                Spacer(Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = strings.quickPresetsLabel,
-                        style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TargetTogglePill(
-                            label = strings.setPickup,
-                            selected = activePresetTarget == "PICKUP",
-                            onClick = { activePresetTarget = "PICKUP" }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OutlinedTextField(
+                            value = pickupLocation,
+                            onValueChange = onPickupChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pickup_input"),
+                            singleLine = true,
+                            placeholder = { Text(if (isTa) "ஏறும் இடம்" else "Pickup Location", fontSize = 12.sp, color = TextSilverBlue) },
+                            colors = wizardTextFieldColors(),
+                            shape = RoundedCornerShape(10.dp)
                         )
-                        TargetTogglePill(
-                            label = strings.setDrop,
-                            selected = activePresetTarget == "DROP",
-                            onClick = { activePresetTarget = "DROP" }
+                        OutlinedTextField(
+                            value = dropLocation,
+                            onValueChange = onDropChange,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drop_input"),
+                            singleLine = true,
+                            placeholder = { Text(if (isTa) "இறங்கும் இடம்" else "Drop Location", fontSize = 12.sp, color = TextSilverBlue) },
+                            colors = wizardTextFieldColors(),
+                            shape = RoundedCornerShape(10.dp)
                         )
+                    }
+                    Surface(
+                        onClick = onSwapLocations,
+                        shape = RoundedCornerShape(10.dp),
+                        color = GlassSurface,
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+                        modifier = Modifier.size(width = 38.dp, height = 84.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.SwapVert, contentDescription = "Swap", tint = MaxGold, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                if (!gpsStatusNote.isNullOrBlank()) {
+                    Text("📍 $gpsStatusNote", color = StatusGreen, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    DindigulLocations.presets.forEach { preset ->
+                    DINDIGUL_WIZARD_PRESETS.forEach { preset ->
+                        val activeValue = if (activeLocField == "pickup") pickupLocation else dropLocation
+                        val selected = activeValue == preset.fullName
                         Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    if (activePresetTarget == "PICKUP") {
-                                        pickupLocation = preset.name
-                                    } else {
-                                        dropLocation = preset.name
-                                        if (preset.defaultTripType != TripType.LOCAL) {
-                                            tripType = preset.defaultTripType
-                                        }
-                                    }
-                                    validationError = null
-                                },
-                            color = MidnightNavy.copy(alpha = 0.7f),
-                            border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.45f)),
-                            shape = RoundedCornerShape(10.dp)
+                            onClick = { onApplyPreset(preset.fullName) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) MaxGold.copy(alpha = 0.22f) else MidnightNavy.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, if (selected) MaxGold else ElectricCyan.copy(alpha = 0.35f))
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
-                                Text(
-                                    text = preset.name,
-                                    style = MaterialTheme.typography.labelMedium.copy(color = TextPureWhite),
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = preset.areaTag,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 9.5.sp,
-                                        color = ElectricCyan
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
+                            Text(
+                                text = if (isTa) preset.labelTa else preset.labelEn,
+                                color = if (selected) MaxGold else TextOffWhite,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
             }
+        }
 
-            // Schedule, Passengers & Customer Details
-            GlassCard {
-                Text(
-                    text = strings.scheduleSectionTitle,
-                    style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
-                )
-                Spacer(Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    PickerTile(
-                        label = strings.journeyDateLabel,
-                        value = journeyDate,
-                        icon = Icons.Rounded.CalendarMonth,
-                        onClick = { showDatePicker = true },
-                        testTag = "journey_date_button",
-                        modifier = Modifier.weight(1f)
-                    )
-                    PickerTile(
-                        label = strings.pickupTimeLabel,
-                        value = pickupTime,
-                        icon = Icons.Rounded.Schedule,
-                        onClick = { showTimePicker = true },
-                        testTag = "pickup_time_button",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(GlassInputBackground)
-                        .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Groups,
-                            contentDescription = null,
-                            tint = MaxGold,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = strings.passengersLabel,
-                                style = MaterialTheme.typography.titleSmall.copy(color = TextPureWhite)
-                            )
-                            Text(
-                                text = strings.passengersHint,
-                                style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue)
-                            )
+        // Compact Date/Time + Trip Mode + Passenger Pills Card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(13.dp),
+            color = GlassSurfaceDark,
+            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.32f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(9.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Date + Time Row
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Surface(
+                        onClick = onOpenDatePicker,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MidnightNavy.copy(alpha = 0.8f),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.38f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(15.dp))
+                            Text(journeyDateLabel, color = TextPureWhite, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { if (passengerCount > 1L) passengerCount-- },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MidnightNavy)
-                                .border(1.dp, MaxGold.copy(alpha = 0.5f), CircleShape)
-                                .testTag("passenger_decrement_button")
+                    Surface(
+                        onClick = onOpenTimePicker,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MidnightNavy.copy(alpha = 0.8f),
+                        border = BorderStroke(1.dp, MaxGoldBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Rounded.Remove, contentDescription = "Decrease passengers", tint = MaxGold)
-                        }
-                        Text(
-                            text = passengerCount.toString(),
-                            style = MaterialTheme.typography.headlineMedium.copy(color = TextPureWhite),
-                            modifier = Modifier.padding(horizontal = 14.dp)
-                        )
-                        IconButton(
-                            onClick = {
-                                if (passengerCount < 17L) {
-                                    passengerCount++
-                                    selectedCategory = when {
-                                        passengerCount > 7L -> VehicleSeatCategory.SEATER_12_PLUS
-                                        passengerCount > 4L -> VehicleSeatCategory.SEATER_7
-                                        else -> selectedCategory
-                                    }
-                                }
-                            },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MidnightNavy)
-                                .border(1.dp, MaxGold.copy(alpha = 0.5f), CircleShape)
-                                .testTag("passenger_increment_button")
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Increase passengers", tint = MaxGold)
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = MaxGold, modifier = Modifier.size(15.dp))
+                            Text(pickupTime, color = TextPureWhite, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = customerName,
-                    onValueChange = { customerName = it; validationError = null },
-                    label = { Text(strings.customerNameLabel) },
-                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = ElectricCyan) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("customer_name_input")
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = customerMobile,
-                    onValueChange = { input ->
-                        if (input.length <= 15) customerMobile = input
-                        validationError = null
-                    },
-                    label = { Text(strings.customerMobileLabel) },
-                    leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null, tint = MaxGold) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    singleLine = true,
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("customer_mobile_input")
-                )
-
-                Spacer(Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { if (it.length <= 280) notes = it },
-                    label = { Text(strings.notesLabel) },
-                    singleLine = true,
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("booking_notes_input")
-                )
-            }
-
-            // Vehicle Category Selection
-            GlassCard {
-                Text(
-                    text = strings.selectCategoryTitle,
-                    style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
-                )
-                Spacer(Modifier.height(10.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VehicleSeatCategory.entries.forEach { category ->
-                        val selected = selectedCategory == category
-                        val catTariff = tariffs.firstOrNull { it.resolvedCategory() == category }
-                        val catFare = DindigulLocations.calculateEstimatedFare(tripType, estimatedDistance, catTariff)
-
+                // One-Way vs Round-Trip Segmented Toggle
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(TripRouteMode.ONE_WAY, TripRouteMode.ROUND_TRIP).forEach { mode ->
+                        val active = routeMode == mode
                         Surface(
+                            onClick = { onRouteModeChange(mode) },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { selectedCategory = category }
-                                .testTag("vehicle_cat_${category.name.lowercase()}"),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) GlassSurfaceElevated else MidnightNavy.copy(alpha = 0.6f),
-                            border = BorderStroke(
-                                width = if (selected) 1.6.dp else 0.8.dp,
-                                color = if (selected) MaxGold else ElectricCyan.copy(alpha = 0.35f)
-                            )
+                                .weight(1f)
+                                .testTag(if (mode == TripRouteMode.ONE_WAY) "mode_one_way" else "mode_round_trip"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) MaxGold.copy(alpha = 0.22f) else MidnightNavy.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, if (active) MaxGold else ElectricCyan.copy(alpha = 0.35f))
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Box(
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
+                                Text(
+                                    text = if (isTa) mode.displayTa else mode.displayEn,
+                                    color = if (active) MaxGold else TextOffWhite,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Passenger Quick-Tap Pills (1, 2, 3, 4, 5, 6+)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.Groups, contentDescription = null, tint = MaxGold, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = if (isTa) "பயணிகள்" else "PASSENGERS",
+                                color = TextSilverBlue,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (passengerCount >= 6) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = " − ",
+                                    color = TextPureWhite,
+                                    fontWeight = FontWeight.Bold,
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (selected) Brush.linearGradient(listOf(MaxGold, MaxGoldDeep))
-                                            else Brush.linearGradient(listOf(ElectricBlue.copy(alpha = 0.3f), MidnightNavy))
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DirectionsCar,
-                                        contentDescription = category.displayName,
-                                        tint = if (selected) MidnightNavy else ElectricCyan,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(GlassSurface)
+                                        .clickable { onPassengerCountChange((passengerCount - 1).coerceAtLeast(1)) }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                                Text("$passengerCount ${if (isTa) "பேர்" else "Pax"}", color = MaxGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    text = " + ",
+                                    color = TextPureWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(GlassSurface)
+                                        .clickable { onPassengerCountChange((passengerCount + 1).coerceAtMost(16)) }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(1, 2, 3, 4, 5, 6).forEach { n ->
+                            val isSixPlus = n == 6
+                            val active = if (isSixPlus) passengerCount >= 6 else passengerCount == n
+                            Surface(
+                                onClick = { onPassengerCountChange(if (isSixPlus) maxOf(6, passengerCount) else n) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .testTag(if (isSixPlus) "pax_pill_6plus" else "pax_pill_$n"),
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (active) MaxGold else MidnightNavy.copy(alpha = 0.8f),
+                                border = BorderStroke(1.dp, if (active) MaxGold else ElectricCyan.copy(alpha = 0.35f))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = category.displayName,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            color = if (selected) MaxGold else TextPureWhite,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    )
-                                    Text(
-                                        text = catTariff?.subtitle?.ifBlank { category.fleetLabel } ?: category.fleetLabel,
-                                        style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "₹$catFare",
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            color = MaxGold,
-                                            fontSize = 17.sp
-                                        )
-                                    )
-                                    Text(
-                                        text = "Est. ${estimatedDistance.toInt()} km",
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = ElectricCyan,
-                                            fontSize = 10.sp
-                                        )
+                                        text = if (isSixPlus) (if (passengerCount > 6) "$passengerCount" else "6+") else "$n",
+                                        color = if (active) MidnightNavy else TextPureWhite,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
                                     )
                                 }
                             }
@@ -913,359 +1385,406 @@ fun BookCabScreen(
                     }
                 }
             }
+        }
 
-            if (validationError != null) {
-                Surface(
-                    color = StatusRed.copy(alpha = 0.22f),
-                    border = BorderStroke(1.dp, StatusRed),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("booking_validation_error")
-                ) {
-                    Text(
-                        text = validationError ?: "",
-                        style = MaterialTheme.typography.bodyMedium.copy(color = TextPureWhite),
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
+        // Pinned Page 1 CTA
+        Button(
+            onClick = onProceedToStep2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("wizard_step1_next"),
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy)
+        ) {
+            Text(
+                text = if (isTa) "வழித்தடம் உறுதி & கார்கள் பார்க்க" else "CONFIRM ROUTE & CHECK CABS",
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 12.5.sp
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+    }
+}
 
-            // Prominent Fare Summary & BOOK CAB NOW CTA
-            GlassCard(goldAccent = true) {
+@Composable
+private fun Step2LiveCarsDeck(
+    isTa: Boolean,
+    pickupLocation: String,
+    dropLocation: String,
+    journeyDateLabel: String,
+    routeMode: TripRouteMode,
+    passengerCount: Int,
+    slotResult: com.example.data.model.SlotAvailabilityResult,
+    selectedOffer: SlotVehicleOffer?,
+    acVariantByVehicle: Map<String, AcVariant>,
+    aiCarAdvice: Pair<String, String>?,
+    loadingCarAdvice: Boolean,
+    onSelectVehicle: (String) -> Unit,
+    onToggleAcVariant: (String, AcVariant) -> Unit,
+    onAskAiAboutCars: () -> Unit,
+    onDismissAiAdvice: () -> Unit,
+    onShiftOneHour: () -> Unit,
+    onBack: () -> Unit,
+    onProceedToStep3: () -> Unit
+) {
+    val context = LocalContext.current
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("wizard_step_2"),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        // Compact Route & Live Slot Summary + Ask AI Chip
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(13.dp),
+            color = GlassSurface,
+            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.42f))
+        ) {
+            Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${strings.estimatedFarePrefix} (${tripType.shortLabel.uppercase()})",
-                            style = MaterialTheme.typography.labelSmall.copy(color = TextSilverBlue)
+                            text = "$pickupLocation ➔ $dropLocation",
+                            color = TextPureWhite,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "₹$estimatedFare",
-                            style = MaterialTheme.typography.displayMedium.copy(color = MaxGold)
+                            text = "$journeyDateLabel • ${slotResult.window.startLabel}–${slotResult.window.endLabel} (~${slotResult.duration.formattedDuration}) • $passengerCount ${if (isTa) "பேர்" else "Pax"}",
+                            color = TextSilverBlue,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Column(horizontalAlignment = Alignment.End) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = StatusGreenBg,
+                        border = BorderStroke(1.dp, StatusGreen)
+                    ) {
                         Text(
-                            text = selectedCategory.displayName,
-                            style = MaterialTheme.typography.titleSmall.copy(color = TextPureWhite)
-                        )
-                        Text(
-                            text = "Approx. ${estimatedDistance.toInt()} km • $passengerCount Pax",
-                            style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan)
+                            text = "${slotResult.activeOffers.size} ${if (isTa) "தயார்" else "ACTIVE"}",
+                            color = StatusGreen,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
-
-                OutlinedButton(
-                    onClick = { showFareAdvisor = true },
-                    border = BorderStroke(1.2.dp, ElectricCyan.copy(alpha = 0.75f)),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("open_fare_advisor_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = strings.aiFareAdvisorCta,
-                        tint = MaxGold,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = strings.aiFareAdvisorCta,
-                        color = ElectricCyan,
+                        text = "${slotResult.inactiveVehicles.size} ${if (isTa) "வண்டிகள் மறைக்கப்பட்டது" else "hidden (busy / seat / off-duty)"}",
+                        color = TextSilverBlue,
+                        fontSize = 10.sp
+                    )
+                    Surface(
+                        onClick = onAskAiAboutCars,
+                        enabled = !loadingCarAdvice,
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaxGold.copy(alpha = 0.2f),
+                        border = BorderStroke(1.dp, MaxGold),
+                        modifier = Modifier.testTag("ask_ai_cars_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaxGold, modifier = Modifier.size(12.dp))
+                            Text(
+                                text = if (loadingCarAdvice) "..." else if (isTa) "AI கார் ஆலோசனை" else "Ask AI About Cars",
+                                color = MaxGold,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+
+                if (aiCarAdvice != null) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ElectricCyan.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, MaxGoldBorder)
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(aiCarAdvice.first, color = MaxGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Close advice",
+                                    tint = TextSilverBlue,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clickable { onDismissAiAdvice() }
+                                )
+                            }
+                            Text(aiCarAdvice.second, color = TextOffWhite, fontSize = 10.5.sp, lineHeight = 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Scrollable Deck of Live Active Cars (ONLY slot-available cars shown)
+        if (slotResult.activeOffers.isEmpty()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                shape = RoundedCornerShape(13.dp),
+                color = GlassSurfaceDark,
+                border = BorderStroke(1.dp, MaxGoldBorder)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (isTa) "$passengerCount பேருக்கு இந்த நேரத்தில் கார்கள் பிஸியாக உள்ளன" else "No $passengerCount+ seater cabs free in this exact slot",
+                        color = MaxGold,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                GoldGradientButton(
-                    text = strings.bookCabNowCta,
-                    icon = Icons.Rounded.LocalTaxi,
-                    loading = isSubmitting,
-                    testTag = "book_cab_now_button",
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        val result = BookingValidator.validateBookingInput(
-                            customerName = customerName,
-                            customerMobile = customerMobile,
-                            pickupLocation = pickupLocation,
-                            dropLocation = dropLocation,
-                            journeyDateEpochDay = journeyDateEpochDay,
-                            todayEpochDay = currentEpochDay(),
-                            pickupTime = pickupTime,
-                            passengerCount = passengerCount,
-                            existingBookings = existingBookings
-                        )
-                        when (result) {
-                            is ValidationResult.Invalid -> {
-                                validationError = when (result.code) {
-                                    "NAME_REQUIRED" -> strings.errNameRequired
-                                    "INVALID_MOBILE" -> strings.errInvalidMobile
-                                    "PICKUP_REQUIRED" -> strings.errPickupRequired
-                                    "DROP_REQUIRED" -> strings.errDropRequired
-                                    "SAME_PICKUP_DROP" -> strings.errSamePickupDrop
-                                    "PAST_DATE" -> strings.errPastDate
-                                    "DUPLICATE_BOOKING" -> strings.errDuplicateBooking
-                                    else -> result.message
-                                }
-                            }
-                            ValidationResult.Valid -> {
-                                validationError = null
-                                onCreateBooking(
-                                    customerName,
-                                    customerMobile,
-                                    pickupLocation,
-                                    dropLocation,
-                                    tripType,
-                                    journeyDate,
-                                    journeyDateEpochDay,
-                                    pickupTime,
-                                    passengerCount,
-                                    selectedCategory,
-                                    notes
-                                ) { ref ->
-                                    confirmedRef = ref
-                                    dropLocation = ""
-                                    notes = ""
-                                }
-                            }
-                        }
-                    }
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-        }
-    }
-
-    if (showDatePicker) {
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = journeyDateEpochDay * 86_400_000L
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    val millis = datePickerState.selectedDateMillis
-                    if (millis != null) {
-                        val pickedEpochDay = utcMillisToEpochDay(millis)
-                        if (pickedEpochDay < currentEpochDay()) {
-                            validationError = strings.errPastDate
-                        } else {
-                            journeyDateEpochDay = pickedEpochDay
-                            journeyDate = dateFormatter.format(Date(millis))
-                            validationError = null
-                        }
-                    }
-                    showDatePicker = false
-                }) {
-                    Text("CONFIRM", color = MaxGold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text(strings.cancelCta, color = TextSilverBlue)
-                }
-            }
-        ) {
-            DatePicker(state = datePickerState)
-        }
-    }
-
-    if (showTimePicker) {
-        val timeState = rememberTimePickerState(
-            initialHour = nowCal.get(Calendar.HOUR_OF_DAY),
-            initialMinute = nowCal.get(Calendar.MINUTE),
-            is24Hour = false
-        )
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            containerColor = MidnightNavy,
-            title = { Text(strings.pickupTimeLabel, color = MaxGold) },
-            text = { TimePicker(state = timeState) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val cal = Calendar.getInstance().apply {
-                        set(Calendar.HOUR_OF_DAY, timeState.hour)
-                        set(Calendar.MINUTE, timeState.minute)
-                    }
-                    pickupTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(cal.time)
-                    showTimePicker = false
-                }) {
-                    Text("SET TIME", color = MaxGold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) {
-                    Text(strings.cancelCta, color = TextSilverBlue)
-                }
-            }
-        )
-    }
-
-    if (confirmedRef != null) {
-        AlertDialog(
-            onDismissRequest = { confirmedRef = null },
-            containerColor = MidnightNavy,
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = StatusGreen,
-                    modifier = Modifier.size(44.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = strings.bookingConfirmedTitle,
-                    style = MaterialTheme.typography.headlineMedium.copy(color = MaxGold)
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = strings.bookingConfirmedBody,
-                        style = MaterialTheme.typography.bodyMedium.copy(color = TextSilverBlue)
+                        text = if (isTa) "நேரத்தை 1 மணி நேரம் மாற்றிப் பார்க்கவும்." else "Shift pickup time by 1 hour or call 0451-2 888 777.",
+                        color = TextSilverBlue,
+                        fontSize = 11.5.sp
                     )
-                    Surface(
-                        color = GlassSurfaceElevated,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.7f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onShiftOneHour,
+                            colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy)
                         ) {
-                            Text(
-                                text = strings.bookingRefLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = confirmedRef ?: "",
-                                style = MaterialTheme.typography.headlineLarge.copy(color = MaxGold),
-                                modifier = Modifier.testTag("confirmed_booking_ref_text")
-                            )
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (isTa) "+1 மணி மாற்று" else "Shift +1 Hr", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { dialPhoneNumber(context, "04512888777") },
+                            border = BorderStroke(1.dp, ElectricCyan)
+                        ) {
+                            Icon(Icons.Rounded.Phone, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Call Desk", color = ElectricCyan, fontSize = 11.5.sp)
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmedRef = null
-                    onNavigateToTrips()
-                }) {
-                    Text(strings.viewMyTrips, color = MaxGold, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    confirmedRef = null
-                    onNavigateToFleet()
-                }) {
-                    Text(strings.openDispatchQueue, color = ElectricCyan)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .testTag("available_cars_list"),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                items(slotResult.activeOffers, key = { it.vehicle.id }) { offer ->
+                    val isSelected = selectedOffer?.vehicle?.id == offer.vehicle.id
+                    val variant = acVariantByVehicle[offer.vehicle.id] ?: AcVariant.AC
+                    val fare = if (variant == AcVariant.AC) offer.acFareInr else offer.nonAcFareInr
+                    val rate = if (variant == AcVariant.AC) offer.perKmAcInr else offer.perKmNonAcInr
+
+                    Surface(
+                        onClick = { onSelectVehicle(offer.vehicle.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("car_offer_${offer.vehicle.id}"),
+                        shape = RoundedCornerShape(13.dp),
+                        color = if (isSelected) GlassSurface else GlassSurfaceDark,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.6.dp else 1.dp,
+                            color = if (isSelected) MaxGold else ElectricCyan.copy(alpha = 0.35f)
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Icon(
+                                            Icons.Rounded.DirectionsCar,
+                                            contentDescription = null,
+                                            tint = if (isSelected) MaxGold else ElectricCyan,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = offer.vehicle.modelName,
+                                            color = TextPureWhite,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = "${offer.vehicle.regNumber} • ${offer.vehicle.driverName} • ${offer.highlightTag}",
+                                        color = TextSilverBlue,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "₹$fare",
+                                        color = MaxGold,
+                                        fontFamily = OrbitronFontFamily,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = "₹$rate/km • ${variant.label}",
+                                        color = TextSilverBlue,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Icon(Icons.Rounded.Groups, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(13.dp))
+                                        Text("${offer.vehicle.seatCapacity} ${if (isTa) "இருக்கை" else "Seats"}", color = TextOffWhite, fontSize = 11.sp)
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Icon(Icons.Rounded.Luggage, contentDescription = null, tint = MaxGold, modifier = Modifier.size(13.dp))
+                                        Text("${offer.luggageBags} ${if (isTa) "பைகள்" else "Bags"}", color = TextOffWhite, fontSize = 11.sp)
+                                    }
+                                }
+
+                                // Instant AC / Non-AC Toggle Switch inside each Car Card
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MidnightNavy.copy(alpha = 0.92f))
+                                        .padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    listOf(AcVariant.AC, AcVariant.NON_AC).forEach { opt ->
+                                        val optActive = variant == opt
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    when {
+                                                        optActive && opt == AcVariant.AC -> Brush.horizontalGradient(listOf(ElectricCyan, Color(0xFF2979FF)))
+                                                        optActive && opt == AcVariant.NON_AC -> Brush.horizontalGradient(listOf(MaxGold, MaxGoldDeep))
+                                                        else -> Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                                    }
+                                                )
+                                                .clickable { onToggleAcVariant(offer.vehicle.id, opt) }
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                                .testTag("${if (opt == AcVariant.AC) "ac" else "nonac"}_toggle_${offer.vehicle.id}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                if (opt == AcVariant.AC) {
+                                                    Icon(
+                                                        Icons.Rounded.AcUnit,
+                                                        contentDescription = null,
+                                                        tint = if (optActive) MidnightNavy else TextSilverBlue,
+                                                        modifier = Modifier.size(10.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = opt.label,
+                                                    color = if (optActive) MidnightNavy else TextSilverBlue,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        )
-    }
+        }
 
-    if (showFareAdvisor) {
-        FareAdvisorDialog(
-            tariffs = tariffs,
-            initialPickup = pickupLocation,
-            initialDrop = dropLocation.ifBlank { "Kodaikanal Hill Station" },
-            initialTripType = tripType,
-            initialCategory = selectedCategory,
-            onApplyRoute = { p, d, tType, cat ->
-                pickupLocation = p
-                dropLocation = d
-                tripType = tType
-                selectedCategory = cat
-                validationError = null
-            },
-            onDismiss = { showFareAdvisor = false }
-        )
-    }
-}
-
-@Composable
-private fun TargetTogglePill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick),
-        color = if (selected) MaxGold else MidnightNavy.copy(alpha = 0.6f),
-        border = BorderStroke(0.8.dp, if (selected) MaxGold else ElectricCyan.copy(alpha = 0.4f)),
-        shape = RoundedCornerShape(8.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = if (selected) MidnightNavy else TextSilverBlue,
-                fontSize = 9.sp
-            ),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun PickerTile(
-    label: String,
-    value: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-        color = GlassInputBackground,
-        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.38f)),
-        shape = RoundedCornerShape(12.dp)
-    ) {
+        // Pinned Page 2 Footer
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = MaxGold,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Column {
+            OutlinedButton(
+                onClick = onBack,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.5f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                modifier = Modifier.testTag("wizard_step2_back")
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = TextPureWhite, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(if (isTa) "பின்" else "Back", color = TextPureWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Button(
+                onClick = onProceedToStep3,
+                enabled = selectedOffer != null,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("wizard_step2_next"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy)
+            ) {
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 10.sp)
+                    text = if (isTa) "உறுதிப்படுத்த தொடரவும்" else "PROCEED TO CONFIRMATION",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 12.5.sp
                 )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleSmall.copy(color = TextPureWhite),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
             }
         }
     }
+}
+
+private fun formatEpochDayToDate(epochDay: Long): String {
+    val sdf = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+    return sdf.format(Date(epochDay * 86_400_000L))
+}
+
+private fun currentTime12hString(): String {
+    val cal = Calendar.getInstance()
+    return SlotAvailabilityEngine.formatMinutesTo12h(
+        cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    )
 }

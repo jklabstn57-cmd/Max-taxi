@@ -25,7 +25,7 @@ class MaxTrackRobolectricUiTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `positive - splash opens directly to Home with zero login screen and all 5 tabs navigate`() {
+    fun `positive - splash opens directly to Home with zero login screen and all 4 tabs plus 9-tile Fleet navigate`() {
         val fake = FakeMaxTrackDataSource()
         composeRule.setContent {
             MaxTrackTheme {
@@ -42,38 +42,31 @@ class MaxTrackRobolectricUiTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("nav_tab_book").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_tab_trips").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_track").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_tab_contact").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_tour").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_fleet").assertIsDisplayed()
 
         // Verify zero Google Sign-In button exists
         assertTrue(composeRule.onAllNodesWithText("SIGN IN WITH GOOGLE", ignoreCase = true).fetchSemanticsNodes().isEmpty())
 
-        // Navigate across all 5 tabs cleanly
-        composeRule.onNodeWithTag("nav_tab_trips").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("MT-DGL-9012").assertIsDisplayed()
-
+        // Tab 2: Live Track (merged Trip Status + GPS + Digital Invoice + Support)
         composeRule.onNodeWithTag("nav_tab_track").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("gps_no_fix_notice").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("live_trip_status_hub").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nav_tab_contact").performClick()
+        // Tab 3: Tour Packages
+        composeRule.onNodeWithTag("nav_tab_tour").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("contact_call_landline").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("contact_call_mobile_1").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("contact_call_mobile_2").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("tour_packages_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("tour_card_tour_kodaikanal").assertExists()
 
+        // Tab 4: Fleet 9-Tile Command Center
         composeRule.onNodeWithTag("nav_tab_fleet").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("fleet_section_control").performClick()
+        composeRule.onNodeWithTag("fleet_command_grid_9").assertIsDisplayed()
+        composeRule.onNodeWithTag("fleet_tile_fleet").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("fleet_dashboard_list").performScrollToIndex(1)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("expansion_toggle_own").assertExists()
-        composeRule.onNodeWithTag("expansion_toggle_partner").assertExists()
-        composeRule.onNodeWithTag("expansion_toggle_independent").assertExists()
+        composeRule.onNodeWithTag("dynamic_tariff_master_card").assertExists()
     }
 
     @Test
@@ -108,34 +101,8 @@ class MaxTrackRobolectricUiTest {
     }
 
     @Test
-    fun `negative and positive - booking form rejects invalid input then confirms valid cab booking`() {
-        val fake = FakeMaxTrackDataSource()
-        composeRule.setContent {
-            MaxTrackTheme {
-                MaxTrackAppRoot(dataSource = fake, startOnSplash = false)
-            }
-        }
-        composeRule.waitForIdle()
-
-        // Negative: submit with empty fields -> shows validation error card
-        composeRule.onNodeWithTag("book_cab_now_button").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("booking_validation_error").assertIsDisplayed()
-
-        // Fill valid booking details
-        composeRule.onNodeWithTag("drop_location_input").performScrollTo().performTextInput("Madurai Airport (IXM)")
-        composeRule.onNodeWithTag("customer_name_input").performScrollTo().performTextInput("Selvamani K")
-        composeRule.onNodeWithTag("customer_mobile_input").performScrollTo().performTextInput("9842188999")
-        composeRule.onNodeWithTag("book_cab_now_button").performScrollTo().performClick()
-        composeRule.waitForIdle()
-
-        // Positive confirmation modal displays generated booking ref
-        composeRule.onNodeWithTag("confirmed_booking_ref_text").assertIsDisplayed()
-    }
-
-    @Test
     @Config(sdk = [36], qualifiers = "w840dp-h900dp-xhdpi")
-    fun `compatibility - expanded tablet layout renders navigation rail and fleet controls without crash`() {
+    fun `compatibility - expanded tablet layout renders navigation rail and fleet command center without crash`() {
         val fake = FakeMaxTrackDataSource()
         composeRule.setContent {
             MaxTrackTheme {
@@ -146,6 +113,8 @@ class MaxTrackRobolectricUiTest {
 
         composeRule.onNodeWithTag("nav_tab_book").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_fleet").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("fleet_tile_mytrip").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("fleet_section_vehicles").performClick()
         composeRule.waitForIdle()

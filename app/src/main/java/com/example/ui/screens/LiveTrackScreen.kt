@@ -33,11 +33,15 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GpsFixed
 import androidx.compose.material.icons.rounded.GpsOff
+import androidx.compose.material.icons.rounded.HeadsetMic
 import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +71,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Booking
 import com.example.data.model.BookingStatus
 import com.example.data.model.FleetVehicle
+import com.example.data.model.TariffPlan
 import com.example.data.model.VehicleAvailability
+import com.example.ui.components.WhatsAppDispatchDialog
 import com.example.location.DriverGpsController
 import com.example.location.DriverLocationForegroundService
 import com.example.ui.components.GlassCard
@@ -117,6 +123,7 @@ private enum class TrackFilter {
 fun LiveTrackScreen(
     vehicles: List<FleetVehicle>,
     bookings: List<Booking>,
+    tariffs: List<TariffPlan> = emptyList(),
     selectedDriverVehicleId: String,
     focusedBookingId: String?,
     onSelectDriverVehicle: (String) -> Unit,
@@ -133,6 +140,8 @@ fun LiveTrackScreen(
     }
     var mapFilter by remember { mutableStateOf(TrackFilter.ALL) }
     var selectedVehicleId by remember { mutableStateOf<String?>(null) }
+    var invoiceBooking by remember { mutableStateOf<Booking?>(null) }
+    var whatsAppBooking by remember { mutableStateOf<Booking?>(null) }
 
     val fgGpsState by DriverLocationForegroundService.state.collectAsStateWithLifecycle()
     val isLocationEnabled = remember(fgGpsState.isRunning) {
@@ -332,6 +341,104 @@ fun LiveTrackScreen(
                                 ),
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
+                        }
+                    }
+                }
+            }
+
+            // Merged Active Trip Status + OTP + Digital Invoice + 24x7 Support Hub
+            val highlightedTrip = remember(trackedBooking, bookings) {
+                trackedBooking ?: bookings.firstOrNull { it.resolvedStatus() == BookingStatus.COMPLETED } ?: bookings.firstOrNull()
+            }
+            if (highlightedTrip != null) {
+                val otpDigits = remember(highlightedTrip.id, highlightedTrip.bookingRef) {
+                    val onlyDigits = highlightedTrip.bookingRef.filter { it.isDigit() }
+                    if (onlyDigits.length >= 4) onlyDigits.takeLast(4)
+                    else (1000 + (highlightedTrip.estimatedFareInr.toInt() * 13 % 9000)).toString()
+                }
+                GlassCard(
+                    goldAccent = true,
+                    modifier = Modifier.testTag("live_trip_status_hub")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TRIP STATUS • DIGITAL INVOICE",
+                                style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
+                            )
+                            Text(
+                                text = "${highlightedTrip.bookingRef} • ₹${highlightedTrip.effectiveFareInr()}",
+                                style = MaterialTheme.typography.titleMedium.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold)
+                            )
+                            Text(
+                                text = "${highlightedTrip.pickupLocation} ➔ ${highlightedTrip.dropLocation}",
+                                style = MaterialTheme.typography.bodySmall.copy(color = TextPureWhite)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StatusBadge(
+                                label = highlightedTrip.resolvedStatus().displayName,
+                                color = if (highlightedTrip.resolvedStatus() == BookingStatus.ACTIVE) StatusRed else StatusGreen,
+                                backgroundColor = if (highlightedTrip.resolvedStatus() == BookingStatus.ACTIVE) StatusRedBg else StatusGreenBg
+                            )
+                            if (highlightedTrip.resolvedStatus() == BookingStatus.ACTIVE || highlightedTrip.resolvedStatus() == BookingStatus.ASSIGNED) {
+                                StatusBadge(
+                                    label = "OTP $otpDigits",
+                                    color = MaxGold,
+                                    backgroundColor = MaxGold.copy(alpha = 0.16f)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { invoiceBooking = highlightedTrip },
+                            border = BorderStroke(1.dp, MaxGold),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("live_digital_invoice_btn")
+                        ) {
+                            Icon(Icons.Rounded.ReceiptLong, contentDescription = null, tint = MaxGold, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("INVOICE", color = MaxGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { whatsAppBooking = highlightedTrip },
+                            border = BorderStroke(1.dp, StatusGreen),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("live_whatsapp_receipt_btn")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("WHATSAPP", color = StatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { dialPhoneNumber(context, "04512888777") },
+                            border = BorderStroke(1.dp, ElectricCyan),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("live_support_call_btn")
+                        ) {
+                            Icon(Icons.Rounded.HeadsetMic, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("SUPPORT", color = ElectricCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -822,8 +929,87 @@ fun LiveTrackScreen(
                 }
             }
 
+            // 24x7 Dindigul Support Desk & Recent Digital Invoices
+            GlassCard(modifier = Modifier.testTag("live_support_and_invoices")) {
+                Text(
+                    text = "24x7 DINDIGUL SUPPORT & RECENT INVOICES",
+                    style = MaterialTheme.typography.labelSmall.copy(color = MaxGold)
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("0451-2888777" to "04512888777", "7094888777" to "7094888777", "7603883344" to "7603883344").forEach { (label, tel) ->
+                        OutlinedButton(
+                            onClick = { dialPhoneNumber(context, tel) },
+                            border = BorderStroke(0.9.dp, StatusGreen.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(label, color = StatusGreen, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+
+                val recentInvoices = remember(bookings) {
+                    bookings.filter { it.resolvedStatus() != BookingStatus.CANCELLED }.take(4)
+                }
+                if (recentInvoices.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    recentInvoices.forEach { bk ->
+                        Surface(
+                            color = MidnightNavy.copy(alpha = 0.72f),
+                            border = BorderStroke(0.7.dp, ElectricCyan.copy(alpha = 0.25f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .clickable { invoiceBooking = bk }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${bk.bookingRef} • ₹${bk.effectiveFareInr()}",
+                                        style = MaterialTheme.typography.labelMedium.copy(color = MaxGold, fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        text = "${bk.pickupLocation} ➔ ${bk.dropLocation}",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 10.5.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text("PDF", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
         }
+    }
+
+    if (invoiceBooking != null) {
+        PrintableInvoiceDialog(
+            booking = invoiceBooking!!,
+            tariffs = tariffs,
+            onDismiss = { invoiceBooking = null }
+        )
+    }
+
+    if (whatsAppBooking != null) {
+        WhatsAppDispatchDialog(
+            booking = whatsAppBooking!!,
+            vehicles = vehicles,
+            onDismiss = { whatsAppBooking = null }
+        )
     }
 }
 

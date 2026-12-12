@@ -16,6 +16,7 @@ export interface AppStrings {
   tabBook: string;
   tabTrips: string;
   tabLiveTrack: string;
+  tabTour: string;
   tabContact: string;
   tabFleet: string;
   bookHeroSubtitle: string;
@@ -171,9 +172,10 @@ export const ENGLISH_STRINGS: AppStrings = {
   syncingBanner: 'Syncing MAX TRACK Dindigul Cloud Fleet...',
   updateAvailableBanner: 'A new version of MAX TRACK is ready.',
   updateNowCta: 'UPDATE NOW',
-  tabBook: 'BOOK',
+  tabBook: 'MY TRIP',
   tabTrips: 'MY TRIPS',
   tabLiveTrack: 'LIVE TRACK',
+  tabTour: 'TOUR',
   tabContact: 'CONTACT',
   tabFleet: 'FLEET',
   bookHeroSubtitle: 'INSTANT DINDIGUL CAB BOOKING',
@@ -328,9 +330,10 @@ export const TAMIL_STRINGS: AppStrings = {
   syncingBanner: 'MAX TRACK திண்டுக்கல் கிளவுட் இணைப்பு...',
   updateAvailableBanner: 'MAX TRACK புதிய பதிப்பு தயாராக உள்ளது.',
   updateNowCta: 'புதுப்பி',
-  tabBook: 'முன்பதிவு',
+  tabBook: 'என் பயணம்',
   tabTrips: 'பயணங்கள்',
   tabLiveTrack: 'நேரடி GPS',
+  tabTour: 'சுற்றுலா',
   tabContact: 'தொடர்பு',
   tabFleet: 'வாகனங்கள்',
   bookHeroSubtitle: 'திண்டுக்கல் உடனடி டாக்ஸி முன்பதிவு',

@@ -25,6 +25,7 @@ import {
   validateStatusTransition,
   validateVehicleAssignment
 } from '../types/maxtrack';
+import { encodeHillChargeInSubtitle } from '../utils/tourAndTariffEngine';
 
 export class FakeMaxTrackDataSource implements MaxTrackDataSource {
   bookings: Booking[] = [];
@@ -168,8 +169,9 @@ export class FakeMaxTrackDataSource implements MaxTrackDataSource {
   ): Promise<void> {
     const check = validateVehicleAssignment(booking, vehicle, expansionConfig);
     if (!check.valid) throw new Error(check.message);
+    const prevVehId = booking.assignedVehicleId;
     this.bookings = this.bookings.map((b) =>
-      b.id === booking.id
+      b.id === booking.id || b.bookingRef === booking.bookingRef
         ? {
             ...b,
             status: 'ASSIGNED',
@@ -181,11 +183,15 @@ export class FakeMaxTrackDataSource implements MaxTrackDataSource {
           }
         : b
     );
-    this.vehicles = this.vehicles.map((v) =>
-      v.id === vehicle.id
-        ? { ...v, availabilityStatus: 'ON_TRIP', onDuty: true, currentTripRef: booking.bookingRef }
-        : v
-    );
+    this.vehicles = this.vehicles.map((v) => {
+      if (prevVehId && prevVehId !== vehicle.id && v.id === prevVehId) {
+        return { ...v, availabilityStatus: v.onDuty ? 'AVAILABLE' : 'OFFLINE', currentTripRef: '' };
+      }
+      if (v.id === vehicle.id) {
+        return { ...v, availabilityStatus: 'ON_TRIP', onDuty: true, currentTripRef: booking.bookingRef };
+      }
+      return v;
+    });
     this.notifyBookings();
     this.notifyVehicles();
   }
@@ -345,9 +351,27 @@ export class FakeMaxTrackDataSource implements MaxTrackDataSource {
       driverBattaInr: number;
       waitingChargePerHourInr: number;
       airportFlatFareInr: number;
+      hillChargeInr?: number;
     }
   ): Promise<void> {
-    this.tariffs = this.tariffs.map((t) => (t.id === tariff.id ? { ...t, ...rates } : t));
+    this.tariffs = this.tariffs.map((t) =>
+      t.id === tariff.id
+        ? {
+            ...t,
+            baseFareInr: rates.baseFareInr,
+            baseKmIncluded: rates.baseKmIncluded,
+            perKmRateInr: rates.perKmRateInr,
+            outstationPerKmInr: rates.outstationPerKmInr,
+            driverBattaInr: rates.driverBattaInr,
+            waitingChargePerHourInr: rates.waitingChargePerHourInr,
+            airportFlatFareInr: rates.airportFlatFareInr,
+            subtitle:
+              typeof rates.hillChargeInr === 'number'
+                ? encodeHillChargeInSubtitle(t.subtitle, rates.hillChargeInr)
+                : t.subtitle
+          }
+        : t
+    );
     this.notifyTariffs();
   }
 

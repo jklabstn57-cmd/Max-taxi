@@ -29,20 +29,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LocalTaxi
 import androidx.compose.material.icons.outlined.MyLocation
-import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocalTaxi
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -112,16 +110,14 @@ enum class MainNavTab(
     val testTag: String
 ) {
     BOOK(Icons.Rounded.LocalTaxi, Icons.Outlined.LocalTaxi, "nav_tab_book"),
-    MY_TRIPS(Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong, "nav_tab_trips"),
     LIVE_TRACK(Icons.Rounded.MyLocation, Icons.Outlined.MyLocation, "nav_tab_track"),
-    CONTACT(Icons.Rounded.SupportAgent, Icons.Outlined.SupportAgent, "nav_tab_contact"),
+    TOUR(Icons.Rounded.Explore, Icons.Outlined.Explore, "nav_tab_tour"),
     FLEET(Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "nav_tab_fleet");
 
     fun label(strings: AppStrings): String = when (this) {
         BOOK -> strings.tabBook
-        MY_TRIPS -> strings.tabTrips
         LIVE_TRACK -> strings.tabLiveTrack
-        CONTACT -> strings.tabContact
+        TOUR -> strings.tabTour
         FLEET -> strings.tabFleet
     }
 }

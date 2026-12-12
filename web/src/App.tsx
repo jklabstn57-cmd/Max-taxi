@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, RefreshCw, WifiOff, X } from 'lucide-react';
+import { RefreshCw, WifiOff, X } from 'lucide-react';
 import { MainNavTab, MobileBottomNav, TabletSideRail } from './components/BottomNav';
 import { DriverDutyModal } from './components/DriverDutyModal';
 import { GlobalHeader } from './components/GlobalHeader';
@@ -11,15 +11,15 @@ import { TariffManagerModal } from './components/TariffManagerModal';
 import { MaxTrackDataSource } from './data/dataSource';
 import { getSharedFirestore, isFirebaseConfigured } from './data/firebaseConfig';
 import { FirestoreMaxTrackRepository } from './data/firestoreRepository';
+import { LocalFallbackMaxTrackRepository } from './data/localFallbackRepository';
 import { defaultExpansionConfigObject } from './data/seedData';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { AppLanguage, getStrings } from './i18n/strings';
 import { BookCabView } from './modules/BookCabView';
-import { ContactView } from './modules/ContactView';
-import { FleetDashboardView } from './modules/FleetDashboardView';
+import { FleetCommandCenterView } from './modules/FleetCommandCenterView';
 import { LiveTrackView } from './modules/LiveTrackView';
-import { MyTripsView } from './modules/MyTripsView';
+import { TourPackagesView } from './modules/TourPackagesView';
 import {
   Booking,
   computeFleetSummary,
@@ -29,6 +29,16 @@ import {
   UserProfileRecord,
   UserRole
 } from './types/maxtrack';
+import {
+  buildDefaultTaxiTelemetry,
+  CorporateAccountRecord,
+  DEFAULT_TOUR_PACKAGES,
+  FleetExpenseEntry,
+  INITIAL_CORPORATE_ACCOUNTS,
+  INITIAL_FLEET_EXPENSES,
+  TaxiMasterTelemetry,
+  TourPackageDefinition
+} from './utils/tourAndTariffEngine';
 
 export interface MaxTrackAppProps {
   dataSource?: MaxTrackDataSource;
@@ -41,9 +51,10 @@ export interface MaxTrackAppProps {
 function initialTabFromUrl(): MainNavTab {
   if (typeof window === 'undefined') return 'book';
   const param = new URLSearchParams(window.location.search).get('tab');
-  if (param === 'trips' || param === 'track' || param === 'contact' || param === 'fleet') {
+  if (param === 'track' || param === 'tour' || param === 'fleet') {
     return param;
   }
+  if (param === 'trips') return 'track';
   return 'book';
 }
 
@@ -68,10 +79,20 @@ export const App: React.FC<MaxTrackAppProps> = ({
     defaultExpansionConfigObject()
   );
 
+  // Command Center dynamic operational state (Tours, Diesel/Spares, Corporate Credit, Taxi Master)
+  const [tourPackages, setTourPackages] = useState<TourPackageDefinition[]>(() =>
+    DEFAULT_TOUR_PACKAGES.map((p) => ({ ...p }))
+  );
+  const [expenses, setExpenses] = useState<FleetExpenseEntry[]>(() => [...INITIAL_FLEET_EXPENSES]);
+  const [corporateAccounts, setCorporateAccounts] = useState<CorporateAccountRecord[]>(() =>
+    INITIAL_CORPORATE_ACCOUNTS.map((c) => ({ ...c }))
+  );
+  const [taxiTelemetry, setTaxiTelemetry] = useState<Record<string, TaxiMasterTelemetry>>({});
+
   const [focusedBookingId, setFocusedBookingId] = useState<string | null>(null);
+  const [rebookPreset, setRebookPreset] = useState<{ pickup: string; drop: string; passengers: number } | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [firebaseMissingConfig, setFirebaseMissingConfig] = useState(false);
 
   const [showDrawer, setShowDrawer] = useState(false);
   const [showProfiles, setShowProfiles] = useState(false);
@@ -94,22 +115,16 @@ export const App: React.FC<MaxTrackAppProps> = ({
     return () => window.clearTimeout(timer);
   }, [statusBanner]);
 
-  const repository = useMemo<MaxTrackDataSource | null>(() => {
+  const repository = useMemo<MaxTrackDataSource>(() => {
     if (injectedDataSource) return injectedDataSource;
     if (!isFirebaseConfigured()) {
-      return null;
+      return new LocalFallbackMaxTrackRepository();
     }
     const { db, workspaceId } = getSharedFirestore();
     return new FirestoreMaxTrackRepository(db, workspaceId);
   }, [injectedDataSource]);
 
   useEffect(() => {
-    if (!repository) {
-      setFirebaseMissingConfig(true);
-      return;
-    }
-    setFirebaseMissingConfig(false);
-
     let active = true;
     const handleErr = (err: Error) => {
       if (active) setDbError(err.message);
@@ -119,7 +134,18 @@ export const App: React.FC<MaxTrackAppProps> = ({
 
     const unsubs = [
       repository.subscribeBookings((list) => active && setBookings(list), handleErr),
-      repository.subscribeVehicles((list) => active && setVehicles(list), handleErr),
+      repository.subscribeVehicles((list) => {
+        if (!active) return;
+        setVehicles(list);
+        setTaxiTelemetry((prev) => {
+          const defaults = buildDefaultTaxiTelemetry(list);
+          const merged: Record<string, TaxiMasterTelemetry> = {};
+          list.forEach((v) => {
+            merged[v.id] = prev[v.id] ?? defaults[v.id];
+          });
+          return merged;
+        });
+      }, handleErr),
       repository.subscribeTariffs((list) => active && setTariffs(list), handleErr),
       repository.subscribeProfiles((list) => active && setProfiles(list), handleErr),
       repository.subscribeExpansionConfig((cfg) => active && setExpansionConfig(cfg), handleErr)
@@ -174,6 +200,24 @@ export const App: React.FC<MaxTrackAppProps> = ({
     showToast(`${vehicle.regNumber} (${vehicle.driverName}) is now ${targetDuty ? 'ON DUTY' : 'OFF DUTY'}.`);
   };
 
+  const handleUpdateTariff = async (
+    tariff: TariffPlan,
+    rates: {
+      baseFareInr: number;
+      baseKmIncluded: number;
+      perKmRateInr: number;
+      outstationPerKmInr: number;
+      driverBattaInr: number;
+      waitingChargePerHourInr: number;
+      airportFlatFareInr: number;
+      hillChargeInr?: number;
+    }
+  ) => {
+    if (!repository) throw new Error('Firestore backend is not configured.');
+    await repository.updateTariffPlan(tariff, rates);
+    showToast(`Saved & synced ${tariff.title} live rates across Booking, Tours, AI & Invoices.`);
+  };
+
   if (showSplash) {
     return (
       <SplashScreen
@@ -206,7 +250,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
             onSelect={setActiveTab}
           />
 
-          <main className="mt-content">
+          <main className={`mt-content ${activeTab === 'book' ? 'mt-content-wizard' : ''}`}>
             {!isOnline && (
               <div className="mt-banner mt-banner-amber" role="status" data-testid="offline-banner">
                 <span className="mt-row-start">
@@ -226,17 +270,6 @@ export const App: React.FC<MaxTrackAppProps> = ({
               </div>
             )}
 
-            {firebaseMissingConfig && (
-              <div className="mt-banner mt-banner-amber" role="alert" data-testid="firebase-config-banner">
-                <span className="mt-row-start">
-                  <AlertTriangle size={16} />
-                  <span>
-                    Firebase Web SDK keys are not configured in this environment. Set VITE_FIREBASE_API_KEY and VITE_FIREBASE_APP_ID in .env.local or Vercel Environment Variables to enable live Firestore sync.
-                  </span>
-                </span>
-              </div>
-            )}
-
             {dbError && (
               <div className="mt-banner mt-banner-red" role="alert" data-testid="firestore-error-banner">
                 <span>Firestore Sync Notice: {dbError}</span>
@@ -252,47 +285,40 @@ export const App: React.FC<MaxTrackAppProps> = ({
               </div>
             )}
 
+            {/* TAB 1: MY TRIP (PUBLIC HOME & 3-STEP CAB BOOKING) */}
             {activeTab === 'book' && (
               <BookCabView
                 strings={strings}
                 tariffs={tariffs}
+                vehicles={vehicles}
                 existingBookings={bookings}
                 availableCabsCount={summary.availableVehicles}
+                rebookPreset={rebookPreset}
+                onConsumeRebookPreset={() => setRebookPreset(null)}
                 onCreateBooking={async (payload) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   const ref = await repository.createBooking(payload);
-                  showToast(`Booking ${ref} saved to Cloud Firestore.`);
+                  showToast(`Booking ${ref} confirmed & dispatched.`);
                   return ref;
                 }}
-                onNavigateTrips={() => setActiveTab('trips')}
+                onAssignBookingVehicle={async (booking, vehicle) => {
+                  await repository.assignBookingToVehicle(booking, vehicle, expansionConfig);
+                }}
+                onNavigateTrips={() => setActiveTab('track')}
+                onNavigateTrack={(bookingId) => {
+                  if (bookingId) setFocusedBookingId(bookingId);
+                  setActiveTab('track');
+                }}
                 onNavigateFleet={() => setActiveTab('fleet')}
                 onNotify={showToast}
               />
             )}
 
-            {activeTab === 'trips' && (
-              <MyTripsView
-                bookings={bookings}
-                vehicles={vehicles}
-                strings={strings}
-                onTrackBooking={(booking) => {
-                  setFocusedBookingId(booking.id);
-                  setActiveTab('track');
-                }}
-                onCancelBooking={async (booking) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
-                  const veh = vehicles.find((v) => v.id === booking.assignedVehicleId);
-                  await repository.cancelBooking(booking, veh, 'Cancelled from My Trips');
-                  showToast(`Booking ${booking.bookingRef} cancelled.`);
-                }}
-                onBookNow={() => setActiveTab('book')}
-              />
-            )}
-
+            {/* TAB 2: LIVE TRACK (MERGED TRIP STATUS + DARK OSM GPS + DRIVER DUTY + SUPPORT + INVOICE) */}
             {activeTab === 'track' && (
               <LiveTrackView
                 vehicles={vehicles}
                 bookings={bookings}
+                tariffs={tariffs}
                 strings={strings}
                 focusedBookingId={focusedBookingId}
                 selectedDriverVehicleId={selectedDriverVehicleId}
@@ -327,64 +353,145 @@ export const App: React.FC<MaxTrackAppProps> = ({
               />
             )}
 
-            {activeTab === 'contact' && <ContactView strings={strings} />}
+            {/* TAB 3: TOUR (DINDIGUL-CENTERED DYNAMICALLY PRICED PACKAGES) */}
+            {activeTab === 'tour' && (
+              <TourPackagesView
+                packages={tourPackages}
+                tariffs={tariffs}
+                strings={strings}
+                onBookTour={({ pickup, drop, passengers }) => {
+                  setRebookPreset({ pickup, drop, passengers });
+                  setActiveTab('book');
+                  showToast(`Tour package loaded: ${pickup} ➔ ${drop}`);
+                }}
+              />
+            )}
 
+            {/* TAB 4: FLEET (OWNER & MANAGER 9-TILE COMMAND CENTER) */}
             {activeTab === 'fleet' && (
-              <FleetDashboardView
+              <FleetCommandCenterView
                 summary={summary}
                 vehicles={vehicles}
                 bookings={bookings}
+                tariffs={tariffs}
+                profiles={profiles}
                 expansionConfig={expansionConfig}
+                tourPackages={tourPackages}
+                expenses={expenses}
+                corporateAccounts={corporateAccounts}
+                taxiTelemetry={taxiTelemetry}
+                selectedDriverVehicleId={selectedDriverVehicleId}
                 strings={strings}
+                onSelectDriverVehicle={setSelectedDriverVehicleId}
                 onAssignBooking={async (booking, vehicle) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.assignBookingToVehicle(booking, vehicle, expansionConfig);
                   showToast(`Assigned ${vehicle.regNumber} to ${booking.bookingRef}.`);
                 }}
                 onStartTrip={async (booking) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.startTrip(booking);
                   showToast(`Trip ${booking.bookingRef} started.`);
                 }}
+                onUpdateTripProgress={async (booking, progress, eta) => {
+                  await repository.updateActiveTripProgress(booking, progress, eta);
+                  showToast(`Trip ${booking.bookingRef} progress updated to ${progress}%.`);
+                }}
                 onCompleteTrip={async (booking, finalFareInr) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   const veh = vehicles.find((v) => v.id === booking.assignedVehicleId);
                   await repository.completeTrip(booking, veh, finalFareInr);
-                  showToast(`Trip ${booking.bookingRef} completed.`);
+                  showToast(`Trip ${booking.bookingRef} completed & billed ₹${finalFareInr}.`);
                 }}
                 onCancelBooking={async (booking) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   const veh = vehicles.find((v) => v.id === booking.assignedVehicleId);
-                  await repository.cancelBooking(booking, veh, 'Cancelled by Fleet Dispatch');
+                  await repository.cancelBooking(booking, veh, 'Cancelled by Owner Command Desk');
                   showToast(`Booking ${booking.bookingRef} cancelled.`);
                 }}
                 onToggleVehicleDuty={async (vehicle, onDuty) => {
                   await handleToggleDriverDuty(vehicle, onDuty);
                 }}
+                onUpdateVehicleGps={async (params) => {
+                  await repository.updateVehicleGps(params);
+                }}
+                onMarkGpsInactive={async (vehicleId) => {
+                  await repository.markVehicleGpsInactive(vehicleId);
+                }}
                 onAddVehicle={async (payload) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.addVehicle(payload);
                   showToast(`Vehicle ${payload.regNumber} added to fleet.`);
                 }}
                 onUpdateVehicleDetails={async (vehicle, payload) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.updateVehicleDetails(vehicle, payload);
                   showToast(`Updated ${vehicle.regNumber}.`);
                 }}
                 onUpdateVehicleCompliance={async (vehicle, payload) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.updateVehicleCompliance(vehicle, payload);
                   showToast(`Updated compliance for ${vehicle.regNumber}.`);
                 }}
                 onUpdateExpansion={async (next) => {
-                  if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.updateFleetExpansionConfig({
                     ...next,
                     unlimitedBookingsEnabled: true
                   });
                   showToast('Fleet Expansion modules updated.');
                 }}
-                onOpenTariffs={() => setShowTariffs(true)}
+                onUpdateTariff={handleUpdateTariff}
+                onUpdateTourPackage={(pkgId, patch) => {
+                  setTourPackages((prev) =>
+                    prev.map((p) => (p.id === pkgId ? { ...p, ...patch } : p))
+                  );
+                }}
+                onAddExpense={(entry) => {
+                  setExpenses((prev) => [{ ...entry, id: `exp_${Date.now()}` }, ...prev]);
+                  showToast(`Expense ₹${entry.amountInr} recorded in Accounts Ledger.`);
+                }}
+                onLogSparePart={(vehicleId, entry) => {
+                  setTaxiTelemetry((prev) => {
+                    const existing = prev[vehicleId] ?? {
+                      odometerKm: entry.odometerKm,
+                      fuelEfficiencyKmpl: entry.fuelKmpl,
+                      lastOilChangeKm: entry.odometerKm,
+                      spareLogs: []
+                    };
+                    return {
+                      ...prev,
+                      [vehicleId]: {
+                        ...existing,
+                        odometerKm: entry.odometerKm,
+                        fuelEfficiencyKmpl: entry.fuelKmpl,
+                        spareLogs: [
+                          {
+                            id: `sp_${Date.now()}`,
+                            dateLabel: '12 Dec 2026',
+                            odometerKm: entry.odometerKm,
+                            partOrService: entry.partOrService,
+                            costInr: entry.costInr
+                          },
+                          ...existing.spareLogs
+                        ]
+                      }
+                    };
+                  });
+                  showToast(`Logged ${entry.partOrService} to Taxi Master.`);
+                }}
+                onAddCorporateAccount={(acc) => {
+                  setCorporateAccounts((prev) => [{ ...acc, id: `corp_${Date.now()}` }, ...prev]);
+                  showToast(`Corporate account ${acc.companyName} added.`);
+                }}
+                onRecordCorporatePayment={(accountId, amountInr) => {
+                  setCorporateAccounts((prev) =>
+                    prev.map((c) =>
+                      c.id === accountId
+                        ? { ...c, outstandingCreditInr: Math.max(0, c.outstandingCreditInr - amountInr) }
+                        : c
+                    )
+                  );
+                  showToast(`Recorded ₹${amountInr} credit settlement.`);
+                }}
+                onOpenTariffsModal={() => setShowTariffs(true)}
+                onBookNow={() => setActiveTab('book')}
+                onRebookRoute={(pickup, drop, passengers) => {
+                  setRebookPreset({ pickup, drop, passengers });
+                  setActiveTab('book');
+                }}
               />
             )}
           </main>
@@ -458,11 +565,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
           <TariffManagerModal
             tariffs={tariffs}
             strings={strings}
-            onSaveTariff={async (tariff, rates) => {
-              if (!repository) throw new Error('Firestore backend is not configured.');
-              await repository.updateTariffPlan(tariff, rates);
-              showToast(`Saved ${tariff.title} tariff rates.`);
-            }}
+            onSaveTariff={handleUpdateTariff}
             onClose={() => setShowTariffs(false)}
           />
         )}

@@ -2,28 +2,39 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
+  FileText,
+  Headphones,
+  MessageCircle,
   Navigation,
   PhoneCall,
   Radio,
-  Satellite
+  Satellite,
+  ShieldCheck
 } from 'lucide-react';
-import { useBrowserGeolocation } from '../hooks/useGeolocation';
+import { InvoiceModal } from '../components/InvoiceModal';
 import { OsmLiveMap } from '../components/OsmLiveMap';
+import { WhatsAppDispatchModal } from '../components/WhatsAppDispatchModal';
+import { useBrowserGeolocation } from '../hooks/useGeolocation';
 import { AppStrings } from '../i18n/strings';
 import {
+  BOOKING_STATUS_DISPLAY,
   Booking,
   effectiveFareInr,
   FleetVehicle,
+  formatInr,
   nearestLandmarkName,
+  TariffPlan,
   VEHICLE_AVAILABILITY_DISPLAY
 } from '../types/maxtrack';
 
 interface LiveTrackViewProps {
   vehicles: FleetVehicle[];
   bookings: Booking[];
+  tariffs?: TariffPlan[];
   strings: AppStrings;
   focusedBookingId: string | null;
   selectedDriverVehicleId: string;
+  initialMode?: 'MANAGER' | 'CUSTOMER';
   onSelectDriverVehicle: (vehicleId: string) => void;
   onUpdateVehicleGps: (params: {
     vehicleId: string;
@@ -44,12 +55,21 @@ interface LiveTrackViewProps {
 type TrackRoleMode = 'MANAGER' | 'CUSTOMER';
 type CabFilter = 'ALL' | 'AVAILABLE' | 'ON_TRIP';
 
+function deriveBoardingOtp(booking: Booking): string {
+  const digits = booking.bookingRef.replace(/\D/g, '');
+  if (digits.length >= 4) return digits.slice(-4);
+  const seed = (booking.id.charCodeAt(0) * 137 + booking.estimatedFareInr) % 9000;
+  return String(1000 + Math.abs(seed));
+}
+
 export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
   vehicles,
   bookings,
+  tariffs = [],
   strings,
   focusedBookingId,
   selectedDriverVehicleId,
+  initialMode,
   onSelectDriverVehicle,
   onUpdateVehicleGps,
   onMarkGpsInactive,
@@ -58,12 +78,17 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
   onUpdateTripProgress,
   onCompleteTrip
 }) => {
-  const [roleMode, setRoleMode] = useState<TrackRoleMode>(focusedBookingId ? 'CUSTOMER' : 'MANAGER');
+  const [roleMode, setRoleMode] = useState<TrackRoleMode>(
+    initialMode ?? (focusedBookingId ? 'CUSTOMER' : 'MANAGER')
+  );
   const [cabFilter, setCabFilter] = useState<CabFilter>('ALL');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const [gpsStatusMsg, setGpsStatusMsg] = useState<string | null>(null);
+  const [invoiceBooking, setInvoiceBooking] = useState<Booking | null>(null);
+  const [whatsAppBooking, setWhatsAppBooking] = useState<Booking | null>(null);
 
   const geo = useBrowserGeolocation();
+  const isTamil = strings.language === 'ta';
 
   const availableCount = useMemo(
     () => vehicles.filter((v) => v.availabilityStatus === 'AVAILABLE' && v.onDuty).length,
@@ -85,7 +110,7 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
       const match = bookings.find((b) => b.id === focusedBookingId);
       if (match) return match;
     }
-    return activeBookings[0] ?? null;
+    return activeBookings[0] ?? bookings.find((b) => b.status === 'COMPLETED') ?? bookings[0] ?? null;
   }, [focusedBookingId, bookings, activeBookings]);
 
   const filteredVehicles = useMemo(() => {
@@ -128,6 +153,11 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
     [vehicles, selectedDriverVehicleId]
   );
 
+  const recentTripsForInvoice = useMemo(
+    () => bookings.filter((b) => b.status !== 'CANCELLED').slice(0, 4),
+    [bookings]
+  );
+
   const handleStartBrowserGps = () => {
     if (!activeDriverVehicle) return;
     setGpsStatusMsg(null);
@@ -163,13 +193,17 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
     ? { latitude: geo.fix.latitude, longitude: geo.fix.longitude, speedKmh: geo.fix.speedKmh }
     : null;
 
+  const highlightedTrip = matchingBooking ?? customerTrip;
+
   return (
     <section data-testid="live-track-screen">
       {/* Header with Live Available & On Trip Badges */}
       <div className="mt-card mt-card-gold">
         <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 10 }}>
           <div>
-            <div className="mt-section-label">{strings.liveHeaderSubtitle}</div>
+            <div className="mt-section-label">
+              {isTamil ? 'பயண நிலை • நேரடி DINDIGUL GPS' : 'TRIP STATUS • LIVE DINDIGUL GPS'}
+            </div>
             <h1 className="mt-heading" style={{ marginBottom: 0 }}>{strings.liveHeaderTitle}</h1>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
@@ -218,6 +252,82 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Merged Active Trip Status + OTP + Digital Invoice + 24x7 Support Card */}
+      {highlightedTrip && (
+        <div className="mt-card mt-card-gold" data-testid="live-trip-status-hub">
+          <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 8 }}>
+            <div>
+              <div className="mt-section-label" style={{ marginBottom: 2 }}>
+                {isTamil ? 'பயண நிலை & டிஜிட்டல் ரசீது' : 'TRIP STATUS & DIGITAL INVOICE'}
+              </div>
+              <div style={{ fontWeight: 800, fontSize: 15, color: 'var(--mt-gold)' }}>
+                {highlightedTrip.bookingRef} • {formatInr(effectiveFareInr(highlightedTrip))}
+              </div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, marginTop: 2 }}>
+                {highlightedTrip.pickupLocation} ➔ {highlightedTrip.dropLocation}
+              </div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5 }}>
+              <span
+                className={`mt-badge ${
+                  highlightedTrip.status === 'ACTIVE'
+                    ? 'mt-badge-red'
+                    : highlightedTrip.status === 'COMPLETED'
+                      ? 'mt-badge-green'
+                      : 'mt-badge-cyan'
+                }`}
+              >
+                {BOOKING_STATUS_DISPLAY[highlightedTrip.status]}
+              </span>
+              {(highlightedTrip.status === 'ASSIGNED' || highlightedTrip.status === 'ACTIVE') && (
+                <span className="mt-badge mt-badge-amber" data-testid="live-boarding-otp">
+                  <ShieldCheck size={11} />
+                  <span>OTP {deriveBoardingOtp(highlightedTrip)}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-muted" style={{ fontSize: 11.5, marginBottom: 8 }}>
+            {highlightedTrip.assignedVehicleReg
+              ? `${highlightedTrip.assignedVehicleReg} • Driver: ${highlightedTrip.assignedDriverName}`
+              : 'Dindigul 24x7 Command Desk Dispatch'}
+            {' • '}
+            {highlightedTrip.journeyDate} {highlightedTrip.pickupTime}
+          </div>
+
+          <div className="mt-chips-wrap">
+            <button
+              type="button"
+              className="mt-btn-gold"
+              style={{ width: 'auto', minHeight: 40, padding: '8px 14px', fontSize: 12 }}
+              data-testid="live-digital-invoice-btn"
+              onClick={() => setInvoiceBooking(highlightedTrip)}
+            >
+              <FileText size={14} />
+              <span>{isTamil ? 'டிஜிட்டல் பில் PDF' : 'DIGITAL INVOICE'}</span>
+            </button>
+            <button
+              type="button"
+              className="mt-btn-outline mt-btn-whatsapp"
+              data-testid="live-whatsapp-receipt-btn"
+              onClick={() => setWhatsAppBooking(highlightedTrip)}
+            >
+              <MessageCircle size={14} />
+              <span>{isTamil ? 'வாட்ஸ்அப்' : 'WHATSAPP'}</span>
+            </button>
+            <a
+              href="tel:04512888777"
+              className="mt-btn-outline mt-btn-green"
+              data-testid="live-trip-support-call-btn"
+            >
+              <Headphones size={14} />
+              <span>{isTamil ? '24x7 உதவி: 0451-2 888 777' : '24x7 SUPPORT'}</span>
+            </a>
+          </div>
+        </div>
+      )}
 
       {/* Real Zero-Cost Dark OpenStreetMap Live GPS Map */}
       <div className="mt-card">
@@ -484,6 +594,7 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
               <label className="mt-switch">
                 <input
                   type="checkbox"
+                  data-testid="live-driver-duty-switch"
                   checked={activeDriverVehicle.onDuty}
                   onChange={(e) => void onToggleVehicleDuty(activeDriverVehicle, e.target.checked)}
                 />
@@ -534,6 +645,86 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
           </>
         )}
       </div>
+
+      {/* 24x7 Dindigul Support Desk & Recent Digital Invoices */}
+      <div className="mt-card" data-testid="live-support-and-invoices">
+        <div className="mt-section-label">
+          {isTamil ? '24x7 திண்டுக்கல் ஆதரவு மையம் & ரசீதுகள்' : '24x7 DINDIGUL SUPPORT & DIGITAL INVOICES'}
+        </div>
+        <div className="mt-grid-3" style={{ marginBottom: 12 }}>
+          <a
+            href="tel:04512888777"
+            className="mt-btn-outline mt-btn-green"
+            style={{ fontSize: 11, padding: '8px 6px' }}
+            data-testid="live-support-call-btn"
+          >
+            <PhoneCall size={13} />
+            <span>0451-2 888 777</span>
+          </a>
+          <a href="tel:7094888777" className="mt-btn-outline" style={{ fontSize: 11, padding: '8px 6px' }}>
+            <PhoneCall size={13} />
+            <span>7094888777</span>
+          </a>
+          <a href="tel:7603883344" className="mt-btn-outline" style={{ fontSize: 11, padding: '8px 6px' }}>
+            <PhoneCall size={13} />
+            <span>7603883344</span>
+          </a>
+        </div>
+
+        {recentTripsForInvoice.length > 0 && (
+          <div style={{ display: 'grid', gap: 7 }}>
+            {recentTripsForInvoice.map((b) => (
+              <div
+                key={b.id}
+                className="mt-row"
+                style={{
+                  padding: '9px 11px',
+                  borderRadius: 11,
+                  background: 'rgba(3, 11, 38, 0.72)',
+                  border: '1px solid rgba(0, 229, 255, 0.22)'
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, fontSize: 12.5, color: 'var(--mt-gold)' }}>
+                    {b.bookingRef} • {formatInr(effectiveFareInr(b))}
+                  </div>
+                  <div className="mt-muted" style={{ fontSize: 11 }}>
+                    {b.pickupLocation} ➔ {b.dropLocation} ({BOOKING_STATUS_DISPLAY[b.status]})
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="mt-btn-outline"
+                  style={{ minHeight: 34, padding: '5px 10px', fontSize: 11 }}
+                  data-testid={`live-invoice-row-${b.bookingRef}`}
+                  onClick={() => setInvoiceBooking(b)}
+                >
+                  <FileText size={12} />
+                  <span>PDF</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {invoiceBooking && (
+        <InvoiceModal
+          booking={invoiceBooking}
+          tariffs={tariffs}
+          strings={strings}
+          onClose={() => setInvoiceBooking(null)}
+        />
+      )}
+
+      {whatsAppBooking && (
+        <WhatsAppDispatchModal
+          booking={whatsAppBooking}
+          vehicles={vehicles}
+          strings={strings}
+          onClose={() => setWhatsAppBooking(null)}
+        />
+      )}
     </section>
   );
 };

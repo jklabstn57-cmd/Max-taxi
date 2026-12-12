@@ -368,10 +368,14 @@ class FakeMaxTrackDataSource : MaxTrackDataSource {
         outstationPerKmInr: Long,
         driverBattaInr: Long,
         waitingChargePerHourInr: Long,
-        airportFlatFareInr: Long
+        airportFlatFareInr: Long,
+        hillChargeInr: Long?
     ): Result<Unit> {
         tariffsFlow.value = tariffsFlow.value.map {
             if (it.id == tariff.id) it.copy(
+                subtitle = if (hillChargeInr != null) {
+                    com.example.data.model.TourAndTariffEngine.encodeHillChargeInSubtitle(it.subtitle, hillChargeInr)
+                } else it.subtitle,
                 baseFareInr = baseFareInr,
                 baseKmIncluded = baseKmIncluded,
                 perKmRateInr = perKmRateInr,

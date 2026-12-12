@@ -42,6 +42,7 @@ import {
   defaultExpansionConfigObject,
   PHASE1_TRIAL_WORKSPACE_ID
 } from './seedData';
+import { encodeHillChargeInSubtitle } from '../utils/tourAndTariffEngine';
 
 function toMillis(ts: unknown): number | undefined {
   if (ts instanceof Timestamp) return ts.toMillis();
@@ -352,6 +353,14 @@ export class FirestoreMaxTrackRepository implements MaxTrackDataSource {
     if (!check.valid) throw new Error(check.message);
 
     const batch = writeBatch(this.db);
+    if (booking.assignedVehicleId && booking.assignedVehicleId !== vehicle.id) {
+      batch.update(doc(this.vehiclesCol(), booking.assignedVehicleId), {
+        availabilityStatus: 'AVAILABLE',
+        currentTripRef: '',
+        speedKmh: 0,
+        updatedAt: serverTimestamp()
+      });
+    }
     batch.update(doc(this.bookingsCol(), booking.id), {
       status: 'ASSIGNED',
       assignedVehicleId: vehicle.id,
@@ -589,9 +598,15 @@ export class FirestoreMaxTrackRepository implements MaxTrackDataSource {
       driverBattaInr: number;
       waitingChargePerHourInr: number;
       airportFlatFareInr: number;
+      hillChargeInr?: number;
     }
   ): Promise<void> {
+    const nextSubtitle =
+      typeof rates.hillChargeInr === 'number'
+        ? encodeHillChargeInSubtitle(tariff.subtitle, rates.hillChargeInr)
+        : tariff.subtitle;
     await updateDoc(doc(this.tariffsCol(), tariff.id), {
+      subtitle: nextSubtitle.slice(0, 120),
       baseFareInr: clampInt(rates.baseFareInr, 0, 100000),
       baseKmIncluded: clampInt(rates.baseKmIncluded, 0, 500),
       perKmRateInr: clampInt(rates.perKmRateInr, 0, 500),

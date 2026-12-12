@@ -77,6 +77,17 @@ export interface SaveProfilePayload {
   notes: string;
 }
 
+export interface UpdateTariffPayload {
+  baseFareInr: number;
+  baseKmIncluded: number;
+  perKmRateInr: number;
+  outstationPerKmInr: number;
+  driverBattaInr: number;
+  waitingChargePerHourInr: number;
+  airportFlatFareInr: number;
+  hillChargeInr?: number;
+}
+
 export interface MaxTrackDataSource {
   ensureSeedDataInitialized(): Promise<void>;
   subscribeBookings(onData: (list: Booking[]) => void, onError: (err: Error) => void): UnsubscribeFn;
@@ -114,18 +125,7 @@ export interface MaxTrackDataSource {
   }): Promise<void>;
   markVehicleGpsInactive(vehicleId: string): Promise<void>;
 
-  updateTariffPlan(
-    tariff: TariffPlan,
-    rates: {
-      baseFareInr: number;
-      baseKmIncluded: number;
-      perKmRateInr: number;
-      outstationPerKmInr: number;
-      driverBattaInr: number;
-      waitingChargePerHourInr: number;
-      airportFlatFareInr: number;
-    }
-  ): Promise<void>;
+  updateTariffPlan(tariff: TariffPlan, rates: UpdateTariffPayload): Promise<void>;
 
   saveUserProfile(payload: SaveProfilePayload): Promise<void>;
   updateFleetExpansionConfig(config: {

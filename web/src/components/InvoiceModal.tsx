@@ -5,13 +5,16 @@ import {
   BOOKING_STATUS_DISPLAY,
   Booking,
   SEAT_CATEGORY_META,
+  TariffPlan,
   TRIP_TYPE_META,
   effectiveFareInr,
   formatInr
 } from '../types/maxtrack';
+import { extractHillChargeInr, isHillDestination } from '../utils/tourAndTariffEngine';
 
 interface InvoiceModalProps {
   booking: Booking;
+  tariffs?: TariffPlan[];
   strings: AppStrings;
   onClose: () => void;
 }
@@ -44,11 +47,19 @@ export function buildInvoiceText(booking: Booking): string {
   ].join('\n');
 }
 
-export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, strings, onClose }) => {
+export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, tariffs = [], strings, onClose }) => {
   const [shareNote, setShareNote] = useState<string | null>(null);
   const totalFare = effectiveFareInr(booking);
-  const basePortion = Math.floor(totalFare * 0.82);
-  const allowancePortion = totalFare - basePortion;
+  const matchedTariff = tariffs.find((t) => t.category === booking.vehicleCategory);
+  const appliedPerKm =
+    booking.tripType === 'LOCAL'
+      ? (matchedTariff?.perKmRateInr ?? 16)
+      : (matchedTariff?.outstationPerKmInr ?? 14);
+  const isHill = isHillDestination(`${booking.pickupLocation} ${booking.dropLocation}`);
+  const hillPart = isHill ? extractHillChargeInr(matchedTariff) : 0;
+  const battaPart = booking.tripType === 'OUTSTATION' ? (matchedTariff?.driverBattaInr ?? 400) : 0;
+  const allowancePortion = Math.min(totalFare, battaPart + hillPart || (totalFare - Math.floor(totalFare * 0.82)));
+  const basePortion = Math.max(0, totalFare - allowancePortion);
 
   const handleShare = async () => {
     const text = buildInvoiceText(booking);
@@ -169,11 +180,13 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, strings, on
           data-testid="invoice-fare-breakdown"
         >
           <div className="mt-row">
-            <span className="mt-muted">Base &amp; Distance Charge</span>
+            <span className="mt-muted">Base &amp; Distance ({appliedPerKm > 0 ? `₹${appliedPerKm}/km` : 'Tariff'})</span>
             <strong>{formatInr(basePortion)}</strong>
           </div>
           <div className="mt-row">
-            <span className="mt-muted">Toll / Driver Allowance</span>
+            <span className="mt-muted">
+              {isHill ? `Driver Batta + Hill Charge (₹${hillPart})` : 'Toll / Driver Allowance'}
+            </span>
             <strong>{formatInr(allowancePortion)}</strong>
           </div>
           <div className="mt-row" style={{ marginTop: 4 }}>

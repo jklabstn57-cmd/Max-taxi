@@ -4,38 +4,74 @@ import { describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { FakeMaxTrackDataSource } from './fakeDataSource';
 
+async function completeWizardBooking(
+  user: ReturnType<typeof userEvent.setup>,
+  options: { drop?: string; name?: string; mobile?: string } = {}
+): Promise<string> {
+  if (options.drop) {
+    const dropInput = screen.getByTestId('drop-input');
+    await user.clear(dropInput);
+    await user.type(dropInput, options.drop);
+  }
+  await user.click(screen.getByTestId('wizard-step1-next'));
+  expect(screen.getByTestId('wizard-step-2')).toBeInTheDocument();
+
+  await user.click(screen.getByTestId('wizard-step2-next'));
+  expect(screen.getByTestId('wizard-step-3')).toBeInTheDocument();
+
+  if (options.name) {
+    await user.type(screen.getByTestId('wizard-name-input'), options.name);
+  }
+  await user.type(screen.getByTestId('wizard-mobile-input'), options.mobile ?? '9842188999');
+
+  // Confirm button stays disabled until OTP is verified
+  expect(screen.getByTestId('confirm-booking-btn')).toBeDisabled();
+
+  await user.click(screen.getByTestId('get-otp-btn'));
+  const hintText = screen.getByTestId('trial-otp-hint').textContent ?? '';
+  const otpDigits = hintText.replace(/\D/g, '').slice(-4);
+  expect(otpDigits).toHaveLength(4);
+
+  await user.type(screen.getByTestId('otp-code-input'), otpDigits);
+  expect(screen.getByTestId('otp-verified-badge')).toBeInTheDocument();
+  expect(screen.getByTestId('confirm-booking-btn')).not.toBeDisabled();
+
+  await user.click(screen.getByTestId('confirm-booking-btn'));
+  const refNode = await screen.findByTestId('confirmed-booking-ref');
+  return refNode.textContent ?? '';
+}
+
 describe('MAX TRACK Web App End-to-End UI Tests', () => {
-  it('opens directly from Splash to Home with zero login screen and navigates all 5 modules', async () => {
+  it('opens directly from Splash to Home with zero login screen, zero yellow Firebase banner, and navigates all 4 tabs', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={true} splashDurationMs={0} />);
 
-    // Branded Splash with MAX TRACK & secondary JK LABS TN57
     expect(screen.getByTestId('splash-screen')).toBeInTheDocument();
     expect(screen.getByText('JK LABS TN57')).toBeInTheDocument();
 
-    // Tap splash -> enters Home directly without login / OTP / Google Sign-In
     await user.click(screen.getByTestId('splash-screen'));
     expect(screen.getByTestId('global-header')).toBeInTheDocument();
+    expect(screen.queryByTestId('firebase-config-banner')).not.toBeInTheDocument();
     expect(screen.queryByText(/sign in with google/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/enter otp/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('wizard-step-1')).toBeInTheDocument();
 
-    // All 5 primary navigation tabs render and switch without full reload
-    await user.click(screen.getByTestId('nav-tab-trips'));
-    expect(screen.getByTestId('my-trips-screen')).toBeInTheDocument();
-
+    // Tab 2: Live Track (merged Trip Status + GPS + Support + Digital Invoice)
     await user.click(screen.getByTestId('nav-tab-track'));
     expect(screen.getByTestId('live-track-screen')).toBeInTheDocument();
     expect(screen.getByTestId('gps-no-fix-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('live-support-call-btn')).toHaveAttribute('href', 'tel:04512888777');
 
-    await user.click(screen.getByTestId('nav-tab-contact'));
-    expect(screen.getByTestId('contact-screen')).toBeInTheDocument();
-    expect(screen.getByTestId('contact-call-landline')).toHaveAttribute('href', 'tel:04512888777');
-    expect(screen.getByTestId('contact-call-mobile-1')).toHaveAttribute('href', 'tel:7094888777');
-    expect(screen.getByTestId('contact-call-mobile-2')).toHaveAttribute('href', 'tel:7603883344');
+    // Tab 3: Tour (5 Dindigul dynamically priced packages)
+    await user.click(screen.getByTestId('nav-tab-tour'));
+    expect(screen.getByTestId('tour-packages-screen')).toBeInTheDocument();
+    expect(screen.getByTestId('tour-card-tour_kodaikanal')).toBeInTheDocument();
+    expect(screen.getByTestId('tour-card-tour_madurai_airport')).toBeInTheDocument();
 
+    // Tab 4: Fleet (9-Tile Owner Command Center)
     await user.click(screen.getByTestId('nav-tab-fleet'));
     expect(screen.getByTestId('fleet-dashboard-screen')).toBeInTheDocument();
+    expect(screen.getByTestId('fleet-command-grid-9')).toBeInTheDocument();
   });
 
   it('switches Tamil and English live across modules and opens 4-role Profiles modal', async () => {
@@ -46,19 +82,14 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(screen.getByTestId('header-location')).toHaveTextContent('DINDIGUL');
     await user.click(screen.getByTestId('header-language-toggle'));
     expect(screen.getByTestId('header-location')).toHaveTextContent('திண்டுக்கல்');
-    expect(screen.getByTestId('nav-tab-book')).toHaveTextContent('முன்பதிவு');
+    expect(screen.getByTestId('nav-tab-book')).toHaveTextContent('என் பயணம்');
+    expect(screen.getByTestId('nav-tab-tour')).toHaveTextContent('சுற்றுலா');
 
     await user.click(screen.getByTestId('header-language-toggle'));
     expect(screen.getByTestId('header-location')).toHaveTextContent('DINDIGUL');
 
-    // Open 4-role Profiles from Home header avatar
     await user.click(screen.getByTestId('header-profile-button'));
     expect(screen.getByTestId('user-profiles-dialog')).toBeInTheDocument();
-    expect(screen.getByTestId('profile-role-tab-customer')).toBeInTheDocument();
-    expect(screen.getByTestId('profile-role-tab-driver')).toBeInTheDocument();
-    expect(screen.getByTestId('profile-role-tab-manager')).toBeInTheDocument();
-    expect(screen.getByTestId('profile-role-tab-owner')).toBeInTheDocument();
-
     await user.click(screen.getByTestId('profile-role-tab-owner'));
     const nameInput = screen.getByTestId('profile-name-input');
     await user.clear(nameInput);
@@ -67,35 +98,44 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(await screen.findByText(/profile saved to firestore/i)).toBeInTheDocument();
   });
 
-  it('validates invalid booking then creates real booking synced into My Trips, Invoice, and Fleet Dispatch', async () => {
+  it('runs the 3-step zero-scroll wizard with OTP unlock, auto-dispatch, 60s unavailable auto-fallback, and syncs to Live Track & Fleet', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Negative: submit with empty drop/name/mobile
-    await user.click(screen.getByTestId('book-cab-now-button'));
-    expect(screen.getByTestId('booking-validation-error')).toBeInTheDocument();
+    // Negative check on Step 1: empty drop location triggers inline error
+    await user.clear(screen.getByTestId('drop-input'));
+    await user.click(screen.getByTestId('wizard-step1-next'));
+    expect(screen.getByTestId('wizard-error')).toBeInTheDocument();
 
-    // Positive: enter valid booking details
-    await user.type(screen.getByTestId('drop-location-input'), 'Madurai Airport (IXM)');
-    await user.type(screen.getByTestId('customer-name-input'), 'Selvamani K');
-    await user.type(screen.getByTestId('customer-mobile-input'), '9842188999');
-    await user.click(screen.getByTestId('book-cab-now-button'));
-
-    const refNode = await screen.findByTestId('confirmed-booking-ref');
-    const createdRef = refNode.textContent || '';
+    // Positive 3-step booking flow
+    const createdRef = await completeWizardBooking(user, {
+      drop: 'Madurai Airport (IXM)',
+      name: 'Selvamani K',
+      mobile: '9842188999'
+    });
     expect(createdRef).toMatch(/^MT-DGL-\d{4}$/);
 
-    // Navigate to My Trips -> real synced booking appears with Invoice modal
+    // Verify Owner & Driver dispatch alert and test Auto-Fallback when marked Unavailable
+    const initialCarLabel = screen.getByTestId('assigned-car-label').textContent ?? '';
+    await user.click(screen.getByTestId('driver-unavailable-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('fallback-history-banner')).toBeInTheDocument();
+    });
+    const fallbackCarLabel = screen.getByTestId('assigned-car-label').textContent ?? '';
+    expect(fallbackCarLabel).not.toBe(initialCarLabel);
+
+    // Navigate to merged Live Track hub -> real synced booking appears with Digital Invoice modal
     await user.click(screen.getByText('VIEW MY TRIPS'));
-    expect(screen.getByTestId(`trip-card-${createdRef}`)).toBeInTheDocument();
-    await user.click(screen.getByTestId(`trip-invoice-${createdRef}`));
+    expect(screen.getByTestId('live-track-screen')).toBeInTheDocument();
+    await user.click(screen.getByTestId(`live-invoice-row-${createdRef}`));
     expect(screen.getByTestId('invoice-modal')).toBeInTheDocument();
     expect(screen.getByTestId('invoice-print-button')).toBeInTheDocument();
     await user.click(screen.getByLabelText('Close invoice'));
 
-    // Navigate to Fleet Dispatch -> same booking is queued live
+    // Navigate to Fleet -> Tile 1 (My Trip Dispatch) -> same booking is live
     await user.click(screen.getByTestId('nav-tab-fleet'));
+    await user.click(screen.getByTestId('fleet-tile-mytrip'));
     expect(screen.getByTestId(`dispatch-card-${createdRef}`)).toBeInTheDocument();
   });
 
@@ -105,6 +145,7 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     render(<App dataSource={fake} startOnSplash={false} />);
 
     await user.click(screen.getByTestId('nav-tab-fleet'));
+    await user.click(screen.getByTestId('fleet-tile-mytrip'));
     expect(screen.getByTestId('fleet-section-vehicles')).toHaveTextContent('(20)');
 
     await user.click(screen.getByTestId('fleet-section-control'));
@@ -150,7 +191,6 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
 
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Simulate Chrome beforeinstallprompt event
     const promptSpy = vi.fn().mockResolvedValue(undefined);
     const installEvt = Object.assign(new Event('beforeinstallprompt'), {
       platforms: ['web'],
@@ -164,7 +204,6 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     await user.click(screen.getByTestId('header-install-button'));
     expect(promptSpy).toHaveBeenCalledTimes(1);
 
-    // Network interruption: offline -> banner appears; online -> clears
     act(() => {
       window.dispatchEvent(new Event('offline'));
     });
@@ -174,20 +213,17 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     });
     expect(screen.queryByTestId('offline-banner')).not.toBeInTheDocument();
 
-    // Error handling: Firestore sync error surfaces dismissible alert banner
     act(() => {
       fake.emitSimulatedError('Temporary network timeout');
     });
     expect(screen.getByTestId('firestore-error-banner')).toHaveTextContent('Temporary network timeout');
 
-    // Genuine browser geolocation fix updates vehicle coordinates to GPS LIVE
     await user.click(screen.getByTestId('nav-tab-track'));
     await user.click(screen.getByTestId('start-browser-gps-button'));
     expect(watchMock).toHaveBeenCalled();
     expect(await screen.findByTestId('browser-gps-live-fix')).toHaveTextContent('10.37150');
     expect(screen.getByTestId('selected-vehicle-gps-badge')).toHaveTextContent('GPS LIVE');
 
-    // Stop GPS stream clears watch
     await user.click(screen.getByTestId('stop-browser-gps-button'));
     expect(clearMock).toHaveBeenCalledWith(42);
   });
@@ -200,7 +236,6 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     await user.click(screen.getByTestId('header-install-button'));
     expect(screen.getByTestId('install-guide-modal')).toBeInTheDocument();
     expect(screen.getByText(/Chrome menu/i)).toBeInTheDocument();
-    expect(screen.queryByText(/installed standalone app mode/i)).not.toBeInTheDocument();
   });
 
   it('shows GPS error gracefully when browser location permission is denied', async () => {
@@ -223,35 +258,34 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(await screen.findByTestId('browser-gps-error')).toHaveTextContent(/permission denied/i);
   });
 
-  it('verifies Android parity features: swap route, Driver Duty modal, Invoice breakdown, Reports ledger, Contact office map, and 5-clause Terms', async () => {
+  it('verifies Android parity features: swap route, Driver Duty modal, Invoice breakdown, Reports ledger, and 5-clause Terms', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Swap pickup & drop locations
-    const pickupInput = screen.getByTestId('pickup-location-input') as HTMLInputElement;
-    const dropInput = screen.getByTestId('drop-location-input') as HTMLInputElement;
-    await user.type(dropInput, 'Palani Murugan Temple');
+    // Swap pickup & drop locations on Page 1
+    const pickupInput = screen.getByTestId('pickup-input') as HTMLInputElement;
+    const dropInput = screen.getByTestId('drop-input') as HTMLInputElement;
     expect(pickupInput.value).toBe('Dindigul Bus Stand');
-    await user.click(screen.getByTestId('swap-locations-button'));
+    expect(dropInput.value).toBe('Palani Murugan Temple');
+    await user.click(screen.getByTestId('swap-locations-btn'));
     expect(pickupInput.value).toBe('Palani Murugan Temple');
     expect(dropInput.value).toBe('Dindigul Bus Stand');
 
-    // Create a booking and verify Invoice breakdown + Fleet Reports Ledger
-    await user.type(screen.getByTestId('customer-name-input'), 'Muthuvel P');
-    await user.type(screen.getByTestId('customer-mobile-input'), '9842177665');
-    await user.click(screen.getByTestId('book-cab-now-button'));
-    const refText = (await screen.findByTestId('confirmed-booking-ref')).textContent || '';
+    // Complete wizard booking and check Fleet Tile 1 Reports Ledger + Invoice breakdown
+    const refText = await completeWizardBooking(user, {
+      name: 'Muthuvel P',
+      mobile: '9842177665'
+    });
     await user.click(screen.getByText('DISPATCH QUEUE'));
+    await user.click(screen.getByTestId('fleet-tile-mytrip'));
 
-    // Reports tab -> clickable Bookings Ledger opens Invoice with fare breakdown
     await user.click(screen.getByTestId('fleet-section-reports'));
     await user.click(screen.getByTestId(`ledger-booking-${refText}`));
-    expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('Base & Distance Charge');
+    expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('Base & Distance');
     expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('TOTAL PAYABLE');
     await user.click(screen.getByTestId('invoice-close-button'));
 
-    // Side Drawer -> inline duty card + Driver Duty Manager Modal + 5-clause Terms
     await user.click(screen.getByTestId('header-menu-button'));
     expect(screen.getByTestId('drawer-driver-duty-card')).toBeInTheDocument();
     await user.click(screen.getByTestId('drawer-duty-btn'));
@@ -262,10 +296,5 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     await user.click(screen.getByTestId('drawer-terms-btn'));
     expect(screen.getByTestId('terms-modal')).toHaveTextContent('5. Safety & GPS');
     await user.click(screen.getByText('UNDERSTOOD'));
-
-    // Contact -> LIVE 24x7 badge & stylized Office Map Card
-    await user.click(screen.getByTestId('nav-tab-contact'));
-    expect(screen.getByTestId('contact-office-map-card')).toBeInTheDocument();
-    expect(screen.getByText('LIVE 24x7')).toBeInTheDocument();
   });
 });

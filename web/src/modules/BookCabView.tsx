@@ -1,899 +1,1845 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   ArrowUpDown,
+  Briefcase,
   Calendar,
-  CarTaxiFront,
+  Car,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
-  MapPin,
+  Crosshair,
+  MessageCircle,
   Mic,
   MicOff,
-  Minus,
-  PlaneTakeoff,
-  Plus,
-  Route,
+  Navigation,
+  Phone,
+  RefreshCw,
+  ShieldCheck,
   Sparkles,
-  Users
+  Users,
+  Wind,
+  X,
+  AlertTriangle
 } from 'lucide-react';
-import { FareAdvisorModal } from '../components/FareAdvisorModal';
+import { WhatsAppDispatchModal } from '../components/WhatsAppDispatchModal';
 import { CreateBookingPayload } from '../data/dataSource';
 import { AppStrings } from '../i18n/strings';
-import { parseQuickBookPrompt } from '../services/maxTrackAiService';
+import {
+  explainAvailableCars,
+  ParsedQuickBooking,
+  parseQuickBookPrompt
+} from '../services/maxTrackAiService';
 import {
   Booking,
-  calculateEstimatedFare,
   currentEpochDay,
   currentPickupTime12h,
-  DINDIGUL_PRESETS,
-  estimateDistanceKm,
+  FleetVehicle,
   format12hTo24h,
   format24hTo12h,
   formatInr,
   formatIsoDateDisplay,
   isoDateToEpochDay,
-  SEAT_CATEGORY_META,
+  isValidIndianMobile,
+  normalizePhoneDigits,
   TariffPlan,
   todayIsoDate,
-  TRIP_TYPE_META,
-  TripType,
-  validateBookingInput,
-  VehicleSeatCategory
+  validateBookingInput
 } from '../types/maxtrack';
+import {
+  AcVariant,
+  buildBookingWizardNotes,
+  evaluateFleetSlotAvailability,
+  inferTripTypeFromRoute,
+  reverseGeocodeNominatim,
+  SlotVehicleOffer,
+  TripRouteMode
+} from '../utils/slotAvailability';
 
 interface BookCabViewProps {
   strings: AppStrings;
   tariffs: TariffPlan[];
+  vehicles: FleetVehicle[];
   existingBookings: Booking[];
   availableCabsCount: number;
+  rebookPreset?: { pickup: string; drop: string; passengers: number } | null;
+  onConsumeRebookPreset?: () => void;
   onCreateBooking: (payload: CreateBookingPayload) => Promise<string>;
+  onAssignBookingVehicle: (booking: Booking, vehicle: FleetVehicle) => Promise<void>;
   onNavigateTrips: () => void;
+  onNavigateTrack: (bookingId?: string) => void;
   onNavigateFleet: () => void;
-  onNotify?: (message: string) => void;
+  onNotify?: (msg: string) => void;
 }
 
 interface SpeechRecognitionAlternativeLike {
-  transcript?: string;
+  transcript: string;
 }
 
 interface SpeechRecognitionResultLike {
-  [index: number]: SpeechRecognitionAlternativeLike | undefined;
+  0: SpeechRecognitionAlternativeLike;
 }
 
 interface SpeechRecognitionEventLike {
-  results?: {
-    [index: number]: SpeechRecognitionResultLike | undefined;
-  };
+  results: ArrayLike<SpeechRecognitionResultLike>;
 }
 
-interface SpeechRecognitionInstanceLike {
+interface SpeechRecognitionLike {
   lang: string;
   interimResults: boolean;
   maxAlternatives: number;
   onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
   onerror: (() => void) | null;
   onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
+  start(): void;
+  stop(): void;
 }
 
 interface SpeechWindow extends Window {
-  SpeechRecognition?: new () => SpeechRecognitionInstanceLike;
-  webkitSpeechRecognition?: new () => SpeechRecognitionInstanceLike;
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 }
 
-const SEAT_CATEGORIES: VehicleSeatCategory[] = ['SEATER_4', 'SEATER_7', 'SEATER_12_PLUS'];
-
-const AI_QUICK_SAMPLES: Array<{ label: string; prompt: string }> = [
-  { label: 'பழனி 7S நாளை 6AM', prompt: 'நாளை காலை 6 மணிக்கு பழனிக்கு 7 சீட்டர் வேணும்' },
-  { label: 'Madurai Airport 5:30 AM', prompt: 'Madurai Airport tomorrow 5:30 AM 4 seater' },
-  { label: 'Kodaikanal Round Trip', prompt: 'Kodaikanal round trip tomorrow 7 AM 6 pax Innova' }
+const WIZARD_QUICK_PRESETS: Array<{ labelEn: string; labelTa: string; fullName: string }> = [
+  { labelEn: 'Bus Stand', labelTa: 'பஸ் ஸ்டாண்ட்', fullName: 'Dindigul Bus Stand' },
+  { labelEn: 'Railway Jn', labelTa: 'ரயில்வே ஜங்ஷன்', fullName: 'Dindigul Railway Junction' },
+  { labelEn: 'Malaikottai', labelTa: 'மலைக்கோட்டை', fullName: 'Dindigul Rockfort' },
+  { labelEn: 'Palani', labelTa: 'பழனி', fullName: 'Palani Murugan Temple' },
+  { labelEn: 'Kodaikanal', labelTa: 'கொடைக்கானல்', fullName: 'Kodaikanal Hill Station' },
+  { labelEn: 'Madurai Airport', labelTa: 'மதுரை ஏர்போர்ட்', fullName: 'Madurai Airport (IXM)' }
 ];
+
+const SAMPLE_TAMIL_QUERY =
+  'நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும், என்னென்ன கார் இருக்கு?';
+
+interface ConfirmedDispatchState {
+  booking: Booking;
+  assignedVehicle: FleetVehicle;
+  acVariant: AcVariant;
+  routeMode: TripRouteMode;
+  fareInr: number;
+  dispatchStatus: 'AWAITING_ACCEPT' | 'ACCEPTED' | 'REASSIGNING' | 'NO_FALLBACK';
+  remainingSec: number;
+  fallbackHistory: string[];
+  declinedVehicleIds: string[];
+}
 
 export const BookCabView: React.FC<BookCabViewProps> = ({
   strings,
   tariffs,
+  vehicles,
   existingBookings,
   availableCabsCount,
+  rebookPreset,
+  onConsumeRebookPreset,
   onCreateBooking,
+  onAssignBookingVehicle,
   onNavigateTrips,
+  onNavigateTrack,
   onNavigateFleet,
   onNotify
 }) => {
-  const [tripType, setTripType] = useState<TripType>('LOCAL');
+  const isTa = strings.language === 'ta';
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+
+  // Page 1: Trip Blueprint state
   const [pickupLocation, setPickupLocation] = useState('Dindigul Bus Stand');
-  const [dropLocation, setDropLocation] = useState('');
-  const [presetTarget, setPresetTarget] = useState<'pickup' | 'drop'>('drop');
-  const [journeyIsoDate, setJourneyIsoDate] = useState<string>(() => todayIsoDate());
-  const [pickupTime, setPickupTime] = useState<string>(() => currentPickupTime12h());
-  const [passengerCount, setPassengerCount] = useState(2);
-  const [vehicleCategory, setVehicleCategory] = useState<VehicleSeatCategory>('SEATER_4');
+  const [dropLocation, setDropLocation] = useState('Palani Murugan Temple');
+  const [activeLocTarget, setActiveLocTarget] = useState<'pickup' | 'drop'>('drop');
+  const [isoDate, setIsoDate] = useState(todayIsoDate);
+  const [pickupTime, setPickupTime] = useState(() => currentPickupTime12h());
+  const [routeMode, setRouteMode] = useState<TripRouteMode>('ONE_WAY');
+  const [passengerCount, setPassengerCount] = useState(4);
+  const [hasSightseeingHalt, setHasSightseeingHalt] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [gpsStatusNote, setGpsStatusNote] = useState<string | null>(null);
+
+  // Bilingual AI Concierge state (Page 1)
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiParsing, setAiParsing] = useState(false);
+  const [aiParsedBanner, setAiParsedBanner] = useState<ParsedQuickBooking | null>(null);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<'ta-IN' | 'en-IN'>(() =>
+    isTa ? 'ta-IN' : 'en-IN'
+  );
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  // Page 2: Car & AC/Non-AC Variant selection state
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
+  const [acVariantByVehicle, setAcVariantByVehicle] = useState<Record<string, AcVariant>>({});
+  const [aiCarAdvice, setAiCarAdvice] = useState<{
+    title: string;
+    advice: string;
+    usedCloudAi: boolean;
+  } | null>(null);
+  const [loadingCarAdvice, setLoadingCarAdvice] = useState(false);
+
+  // Page 3: Confirmation, OTP & Auto-Dispatch state
   const [customerName, setCustomerName] = useState('');
   const [customerMobile, setCustomerMobile] = useState('');
-  const [notes, setNotes] = useState('');
-
+  const [otpSent, setOtpSent] = useState(false);
+  const [generatedOtp, setGeneratedOtp] = useState('');
+  const [enteredOtp, setEnteredOtp] = useState('');
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [stepError, setStepError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [confirmedRef, setConfirmedRef] = useState<string | null>(null);
+  const [confirmedState, setConfirmedState] = useState<ConfirmedDispatchState | null>(null);
+  const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
 
-  // AI Quick Book & Fare Advisor state
-  const [aiOpen, setAiOpen] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState('');
-  const [aiVoiceLang, setAiVoiceLang] = useState<'ta-IN' | 'en-IN'>(() =>
-    strings.language === 'ta' ? 'ta-IN' : 'en-IN'
+  useEffect(() => {
+    setVoiceLang(isTa ? 'ta-IN' : 'en-IN');
+  }, [isTa]);
+
+  useEffect(() => {
+    if (!rebookPreset) return;
+    setPickupLocation(rebookPreset.pickup);
+    setDropLocation(rebookPreset.drop);
+    setPassengerCount(Math.min(16, Math.max(1, rebookPreset.passengers)));
+    setConfirmedState(null);
+    setStep(1);
+    onConsumeRebookPreset?.();
+  }, [rebookPreset, onConsumeRebookPreset]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore cleanup error
+      }
+    };
+  }, []);
+
+  const tripType = useMemo(
+    () => inferTripTypeFromRoute(pickupLocation, dropLocation),
+    [pickupLocation, dropLocation]
   );
-  const [aiParsing, setAiParsing] = useState(false);
-  const [aiListening, setAiListening] = useState(false);
-  const [aiFeedback, setAiFeedback] = useState<{ engine: string; summary: string } | null>(null);
-  const [aiVoiceNotice, setAiVoiceNotice] = useState<string | null>(null);
-  const [fareAdvisorOpen, setFareAdvisorOpen] = useState(false);
-  const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
 
-  const handleAiQuickFill = async (overridePrompt?: string) => {
-    const query = (overridePrompt ?? aiPrompt).trim();
+  const journeyDateEpochDay = useMemo(() => isoDateToEpochDay(isoDate), [isoDate]);
+
+  // Real-Time Slot Availability Engine (filters all 20 TN57 cabs by time overlap + seat capacity + duty/status)
+  const slotResult = useMemo(
+    () =>
+      evaluateFleetSlotAvailability({
+        vehicles,
+        existingBookings,
+        tariffs,
+        pickup: pickupLocation,
+        drop: dropLocation,
+        tripType,
+        routeMode,
+        journeyDateEpochDay,
+        pickupTime12h: pickupTime,
+        passengerCount,
+        hasSightseeingHalt
+      }),
+    [
+      vehicles,
+      existingBookings,
+      tariffs,
+      pickupLocation,
+      dropLocation,
+      tripType,
+      routeMode,
+      journeyDateEpochDay,
+      pickupTime,
+      passengerCount,
+      hasSightseeingHalt
+    ]
+  );
+
+  // Keep selectedVehicleId synced with activeOffers
+  useEffect(() => {
+    if (slotResult.activeOffers.length === 0) {
+      setSelectedVehicleId('');
+      return;
+    }
+    if (!slotResult.activeOffers.some((o) => o.vehicle.id === selectedVehicleId)) {
+      setSelectedVehicleId(slotResult.activeOffers[0].vehicle.id);
+    }
+  }, [slotResult.activeOffers, selectedVehicleId]);
+
+  const selectedOffer: SlotVehicleOffer | undefined = useMemo(
+    () =>
+      slotResult.activeOffers.find((o) => o.vehicle.id === selectedVehicleId) ??
+      slotResult.activeOffers[0],
+    [slotResult.activeOffers, selectedVehicleId]
+  );
+
+  const getAcVariant = useCallback(
+    (vehicleId: string): AcVariant => acVariantByVehicle[vehicleId] ?? 'AC',
+    [acVariantByVehicle]
+  );
+
+  const setAcVariantForVehicle = (vehicleId: string, variant: AcVariant) => {
+    setAcVariantByVehicle((prev) => ({ ...prev, [vehicleId]: variant }));
+  };
+
+  const selectedAcVariant: AcVariant = selectedOffer
+    ? getAcVariant(selectedOffer.vehicle.id)
+    : 'AC';
+
+  const selectedFinalFareInr = selectedOffer
+    ? selectedAcVariant === 'AC'
+      ? selectedOffer.acFareInr
+      : selectedOffer.nonAcFareInr
+    : 0;
+
+  const isOtpVerified = otpSent && enteredOtp.trim().length === 4 && enteredOtp.trim() === generatedOtp;
+
+  // --- 1-Tap GPS "Use My Current Location" (OpenStreetMap Nominatim) ---
+  const handleUseCurrentLocation = () => {
+    setStepError(null);
+    setLocatingGps(true);
+    setGpsStatusNote(null);
+
+    const applyCoords = async (lat: number, lng: number, notePrefix: string) => {
+      try {
+        const readable = await reverseGeocodeNominatim(lat, lng);
+        setPickupLocation(readable);
+        setGpsStatusNote(`${notePrefix}: ${readable}`);
+        onNotify?.(isTa ? `GPS இடம் அமைக்கப்பட்டது: ${readable}` : `Pickup set via GPS: ${readable}`);
+      } finally {
+        setLocatingGps(false);
+      }
+    };
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      void applyCoords(10.3624, 77.9752, isTa ? 'திண்டுக்கல் GPS' : 'Dindigul Hub');
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        void applyCoords(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          isTa ? 'நேரடி GPS' : 'Live GPS'
+        );
+      },
+      () => {
+        // Graceful fallback to Dindigul Town Center if permission denied or desktop without GPS
+        void applyCoords(10.3624, 77.9752, isTa ? 'திண்டுக்கல் மையம்' : 'Dindigul Center');
+      },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 }
+    );
+  };
+
+  // --- Bilingual AI Trip & Fleet Concierge (Text + Voice) ---
+  const handleRunAiConcierge = async (overrideText?: string) => {
+    const query = (overrideText ?? aiPrompt).trim();
     if (!query) return;
     setAiParsing(true);
-    setAiVoiceNotice(null);
+    setStepError(null);
     try {
-      const parsed = await parseQuickBookPrompt(query, strings.language);
+      const parsed = await parseQuickBookPrompt(query, strings.language, {
+        vehicles,
+        existingBookings,
+        tariffs
+      });
       setPickupLocation(parsed.pickup);
       setDropLocation(parsed.drop);
-      setTripType(parsed.tripType);
-      setJourneyIsoDate(parsed.isoDate);
+      setIsoDate(parsed.isoDate);
       setPickupTime(parsed.time);
-      setPassengerCount(parsed.passengers);
-      setVehicleCategory(parsed.vehicleCategory);
-      setNotes(parsed.notes);
-      setValidationError(null);
-      setAiFeedback({ engine: parsed.engineLabel, summary: parsed.summaryText });
+      setRouteMode(parsed.routeMode);
+      setPassengerCount(Math.min(16, Math.max(1, parsed.passengers)));
+      setHasSightseeingHalt(parsed.hasSightseeingHalt);
+      setAiParsedBanner(parsed);
       onNotify?.(parsed.summaryText);
     } finally {
       setAiParsing(false);
     }
   };
 
-  const handleVoiceToggle = () => {
-    if (aiListening) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // ignore stop failure
-      }
-      setAiListening(false);
+  const handleToggleVoice = () => {
+    if (voiceListening) {
+      recognitionRef.current?.stop();
+      setVoiceListening(false);
       return;
     }
-
-    const speechWin = typeof window !== 'undefined' ? (window as SpeechWindow) : undefined;
-    const SpeechCtor = speechWin?.SpeechRecognition ?? speechWin?.webkitSpeechRecognition;
+    const w = window as SpeechWindow;
+    const SpeechCtor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
     if (!SpeechCtor) {
-      setAiVoiceNotice(
-        strings.language === 'ta'
-          ? 'இந்த உலாவியில் குரல் உள்ளீடு இல்லை — கீழே நேரடியாக தமிழ்/English-இல் தட்டச்சு செய்யவும்.'
-          : 'Browser voice dictation is unavailable here — type directly in Tamil or English below.'
+      setAiPrompt(SAMPLE_TAMIL_QUERY);
+      void handleRunAiConcierge(SAMPLE_TAMIL_QUERY);
+      onNotify?.(
+        isTa
+          ? 'உலாவியில் குரல் ஆதரவு இல்லை — பழனி 5 பேர் மாதிரி கோரிக்கை நிரப்பப்பட்டது.'
+          : 'Browser speech API unavailable — loaded Tamil Palani sample request.'
       );
       return;
     }
 
     try {
       const rec = new SpeechCtor();
-      rec.lang = aiVoiceLang;
+      rec.lang = voiceLang;
       rec.interimResults = false;
       rec.maxAlternatives = 1;
-      rec.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript?.trim() ?? '';
+      rec.onresult = (ev) => {
+        const transcript = ev.results[0]?.[0]?.transcript?.trim() ?? '';
         if (transcript) {
           setAiPrompt(transcript);
-          void handleAiQuickFill(transcript);
+          void handleRunAiConcierge(transcript);
         }
       };
-      rec.onerror = () => {
-        setAiListening(false);
-        setAiVoiceNotice(
-          strings.language === 'ta'
-            ? 'குரலை கேட்க முடியவில்லை — மைக்ரோஃபோன் அனுமதியை சரிபார்க்கவும்.'
-            : 'Could not capture voice — check microphone permission or type below.'
-        );
-      };
-      rec.onend = () => {
-        setAiListening(false);
-      };
+      rec.onerror = () => setVoiceListening(false);
+      rec.onend = () => setVoiceListening(false);
       recognitionRef.current = rec;
-      setAiVoiceNotice(null);
-      setAiListening(true);
+      setVoiceListening(true);
       rec.start();
     } catch {
-      setAiListening(false);
-      setAiVoiceNotice('Voice dictation unavailable on this browser.');
+      setVoiceListening(false);
     }
   };
 
-  const selectedTariff = useMemo(
-    () => tariffs.find((t) => t.category === vehicleCategory),
-    [tariffs, vehicleCategory]
-  );
+  // --- Step transitions ---
+  const handleGoStep2 = () => {
+    setStepError(null);
+    const p = pickupLocation.trim();
+    const d = dropLocation.trim();
+    if (p.length < 2) {
+      setStepError(strings.errPickupRequired);
+      return;
+    }
+    if (d.length < 2) {
+      setStepError(strings.errDropRequired);
+      return;
+    }
+    if (p.toLowerCase() === d.toLowerCase()) {
+      setStepError(strings.errSamePickupDrop);
+      return;
+    }
+    if (journeyDateEpochDay < currentEpochDay()) {
+      setStepError(strings.errPastDate);
+      return;
+    }
+    setAiCarAdvice(null);
+    setStep(2);
+  };
 
-  const estimatedDistanceKm = useMemo(
-    () => estimateDistanceKm(pickupLocation, dropLocation, tripType),
-    [pickupLocation, dropLocation, tripType]
-  );
+  const handleGoStep3 = () => {
+    setStepError(null);
+    if (!selectedOffer) {
+      setStepError(
+        isTa
+          ? 'தயவுசெய்து ஒரு தயார் காரை தேர்ந்தெடுக்கவும்.'
+          : 'Please select an available vehicle to proceed.'
+      );
+      return;
+    }
+    setStep(3);
+  };
 
-  const estimatedFareInr = useMemo(
-    () => calculateEstimatedFare(tripType, estimatedDistanceKm, selectedTariff),
-    [tripType, estimatedDistanceKm, selectedTariff]
-  );
-
-  // Matches Android BookCabScreen: range 1..17; increment auto-upgrades category, decrement does not downgrade
-  const adjustPassengers = (delta: number) => {
-    if (delta > 0 && passengerCount < 17) {
-      const next = passengerCount + 1;
-      setPassengerCount(next);
-      if (next > 7) setVehicleCategory('SEATER_12_PLUS');
-      else if (next > 4 && vehicleCategory === 'SEATER_4') setVehicleCategory('SEATER_7');
-    } else if (delta < 0 && passengerCount > 1) {
-      setPassengerCount(passengerCount - 1);
+  const handleAskAiAboutCars = async () => {
+    setLoadingCarAdvice(true);
+    try {
+      const res = await explainAvailableCars({
+        offers: slotResult.activeOffers,
+        pickup: pickupLocation,
+        drop: dropLocation,
+        routeMode,
+        passengers: passengerCount,
+        durationLabel: slotResult.duration.formattedDuration,
+        language: strings.language
+      });
+      setAiCarAdvice(res);
+    } finally {
+      setLoadingCarAdvice(false);
     }
   };
 
-  const swapLocations = () => {
-    const prevPickup = pickupLocation;
-    setPickupLocation(dropLocation);
-    setDropLocation(prevPickup);
+  const handleShiftOneHour = () => {
+    const t24 = format12hTo24h(pickupTime);
+    const [hStr, mStr] = t24.split(':');
+    const nextH = (Number(hStr) + 1) % 24;
+    setPickupTime(format24hTo12h(`${String(nextH).padStart(2, '0')}:${mStr}`));
   };
 
-  const localizedValidationError = (code: string, fallback: string): string => {
-    switch (code) {
-      case 'NAME_REQUIRED': return strings.errNameRequired;
-      case 'INVALID_MOBILE': return strings.errInvalidMobile;
-      case 'PICKUP_REQUIRED': return strings.errPickupRequired;
-      case 'DROP_REQUIRED': return strings.errDropRequired;
-      case 'SAME_PICKUP_DROP': return strings.errSamePickupDrop;
-      case 'PAST_DATE': return strings.errPastDate;
-      case 'DUPLICATE_BOOKING': return strings.errDuplicateBooking;
-      default: return fallback;
+  // --- Inline OTP flow on Page 3 ---
+  const handleSendOtp = () => {
+    setOtpError(null);
+    setStepError(null);
+    if (!isValidIndianMobile(normalizePhoneDigits(customerMobile))) {
+      setOtpError(strings.errInvalidMobile);
+      return;
     }
+    // Deterministic-length 4-digit OTP (1000..9999)
+    const code = String(Math.floor(1000 + Math.random() * 9000));
+    setGeneratedOtp(code);
+    setEnteredOtp('');
+    setOtpSent(true);
+    onNotify?.(
+      isTa
+        ? `OTP ${code} உங்கள் எண் ${customerMobile} க்கு அனுப்பப்பட்டது.`
+        : `4-digit OTP ${code} sent to ${customerMobile}.`
+    );
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const epochDay = isoDateToEpochDay(journeyIsoDate);
-    const check = validateBookingInput({
-      customerName,
+  // --- Auto-Fallback Reassignment Engine (60-second timeout OR Owner/Driver marks Unavailable) ---
+  const triggerAutoFallback = useCallback(
+    async (reason: 'TIMEOUT' | 'UNAVAILABLE') => {
+      if (!confirmedState || confirmedState.dispatchStatus !== 'AWAITING_ACCEPT') return;
+
+      const currentVeh = confirmedState.assignedVehicle;
+      const nextDeclined = Array.from(
+        new Set([...confirmedState.declinedVehicleIds, currentVeh.id])
+      );
+      const excludedSet = new Set(nextDeclined);
+
+      setConfirmedState((prev) =>
+        prev ? { ...prev, dispatchStatus: 'REASSIGNING' } : prev
+      );
+
+      // Re-evaluate slot availability excluding declined/timed-out cars
+      const refreshedSlots = evaluateFleetSlotAvailability({
+        vehicles,
+        existingBookings: existingBookings.filter(
+          (b) => b.bookingRef !== confirmedState.booking.bookingRef
+        ),
+        tariffs,
+        pickup: confirmedState.booking.pickupLocation,
+        drop: confirmedState.booking.dropLocation,
+        tripType: confirmedState.booking.tripType,
+        routeMode: confirmedState.routeMode,
+        journeyDateEpochDay: confirmedState.booking.journeyDateEpochDay,
+        pickupTime12h: confirmedState.booking.pickupTime,
+        passengerCount: confirmedState.booking.passengerCount,
+        hasSightseeingHalt,
+        excludedVehicleIds: excludedSet
+      });
+
+      // Prefer same seat category first, otherwise closest active matching car
+      const sameCategoryNext =
+        refreshedSlots.activeOffers.find(
+          (o) => o.seatCategory === confirmedState.booking.vehicleCategory
+        ) ?? refreshedSlots.activeOffers[0];
+
+      if (!sameCategoryNext) {
+        setConfirmedState((prev) =>
+          prev
+            ? {
+                ...prev,
+                dispatchStatus: 'NO_FALLBACK',
+                declinedVehicleIds: nextDeclined,
+                fallbackHistory: [
+                  ...prev.fallbackHistory,
+                  `${currentVeh.modelName} (${currentVeh.regNumber}) ${
+                    reason === 'TIMEOUT' ? 'did not respond in 60s' : 'marked unavailable'
+                  } — escalated to 24x7 Dindigul Desk.`
+                ]
+              }
+            : prev
+        );
+        onNotify?.('Escalated to Dindigul 24x7 Dispatch Desk (0451-2 888 777).');
+        return;
+      }
+
+      const nextVeh = sameCategoryNext.vehicle;
+      const liveBooking =
+        existingBookings.find((b) => b.bookingRef === confirmedState.booking.bookingRef) ??
+        confirmedState.booking;
+
+      const updatedBookingObj: Booking = {
+        ...liveBooking,
+        status: 'ASSIGNED',
+        assignedVehicleId: nextVeh.id,
+        assignedVehicleReg: nextVeh.regNumber,
+        assignedDriverName: nextVeh.driverName,
+        assignedDriverMobile: nextVeh.driverMobile
+      };
+
+      try {
+        await onAssignBookingVehicle(liveBooking, nextVeh);
+      } catch {
+        // Fallback smoothly even if offline queue delays batch
+      }
+
+      const nextFare =
+        confirmedState.acVariant === 'AC'
+          ? sameCategoryNext.acFareInr
+          : sameCategoryNext.nonAcFareInr;
+
+      const eventNote =
+        reason === 'TIMEOUT'
+          ? `60s auto-fallback: ${currentVeh.modelName} (${currentVeh.regNumber}) released → reassigned to ${nextVeh.modelName} (${nextVeh.regNumber}, ${nextVeh.driverName}).`
+          : `Driver unavailable: ${currentVeh.modelName} (${currentVeh.regNumber}) released → reassigned to ${nextVeh.modelName} (${nextVeh.regNumber}, ${nextVeh.driverName}).`;
+
+      setConfirmedState((prev) =>
+        prev
+          ? {
+              ...prev,
+              booking: updatedBookingObj,
+              assignedVehicle: nextVeh,
+              fareInr: nextFare,
+              dispatchStatus: 'AWAITING_ACCEPT',
+              remainingSec: 60,
+              declinedVehicleIds: nextDeclined,
+              fallbackHistory: [...prev.fallbackHistory, eventNote]
+            }
+          : prev
+      );
+      onNotify?.(eventNote);
+    },
+    [
+      confirmedState,
+      vehicles,
+      existingBookings,
+      tariffs,
+      hasSightseeingHalt,
+      onAssignBookingVehicle,
+      onNotify
+    ]
+  );
+
+  // Live 60-second Auto-Fallback countdown timer
+  useEffect(() => {
+    if (!confirmedState || confirmedState.dispatchStatus !== 'AWAITING_ACCEPT') return;
+    if (confirmedState.remainingSec <= 0) {
+      void triggerAutoFallback('TIMEOUT');
+      return;
+    }
+    const id = window.setInterval(() => {
+      setConfirmedState((prev) => {
+        if (!prev || prev.dispatchStatus !== 'AWAITING_ACCEPT') return prev;
+        return { ...prev, remainingSec: Math.max(0, prev.remainingSec - 1) };
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [confirmedState?.dispatchStatus, confirmedState?.remainingSec, triggerAutoFallback]);
+
+  // --- Final Booking Confirmation + Immediate Auto-Dispatch ---
+  const handleConfirmBooking = async () => {
+    setStepError(null);
+    if (!selectedOffer) {
+      setStepError('No active cab selected.');
+      return;
+    }
+    if (!isOtpVerified) {
+      setOtpError(
+        isTa
+          ? 'சரியான 4 இலக்க OTP எண்ணை உள்ளிடவும்.'
+          : 'Please verify the 4-digit OTP to unlock booking confirmation.'
+      );
+      return;
+    }
+
+    const finalCustomerName = customerName.trim() || 'MAX TRACK Guest';
+    const validation = validateBookingInput({
+      customerName: finalCustomerName,
       customerMobile,
       pickupLocation,
       dropLocation,
-      journeyDateEpochDay: epochDay,
+      journeyDateEpochDay,
       todayEpochDay: currentEpochDay(),
       pickupTime,
       passengerCount,
       existingBookings
     });
-
-    if (!check.valid) {
-      setValidationError(localizedValidationError(check.code, check.message));
+    if (!validation.valid) {
+      setStepError(validation.message);
       return;
     }
 
-    setValidationError(null);
     setSubmitting(true);
     try {
-      const refCode = await onCreateBooking({
-        customerName,
-        customerMobile,
-        pickupLocation,
-        dropLocation,
+      const notes = buildBookingWizardNotes({
+        routeMode,
+        acVariant: selectedAcVariant,
+        durationMinutes: slotResult.duration.totalMinutes,
+        selectedModel: selectedOffer.vehicle.modelName,
+        otpVerified: true,
+        extraNotes: hasSightseeingHalt ? 'Sightseeing/Temple halt' : undefined
+      });
+
+      const payload: CreateBookingPayload = {
+        customerName: finalCustomerName,
+        customerMobile: normalizePhoneDigits(customerMobile),
+        pickupLocation: pickupLocation.trim(),
+        dropLocation: dropLocation.trim(),
         tripType,
-        journeyDate: formatIsoDateDisplay(journeyIsoDate),
-        journeyDateEpochDay: epochDay,
+        journeyDate: formatIsoDateDisplay(isoDate),
+        journeyDateEpochDay,
         pickupTime,
         passengerCount,
-        vehicleCategory,
-        estimatedDistanceKm,
-        estimatedFareInr,
+        vehicleCategory: selectedOffer.seatCategory,
+        estimatedDistanceKm: slotResult.duration.billedDistanceKm,
+        estimatedFareInr: selectedFinalFareInr,
         notes
+      };
+
+      const ref = await onCreateBooking(payload);
+
+      // Build immediate booking object matching Firestore doc id (`bkg_${ref.toLowerCase()}`)
+      const createdBooking: Booking = {
+        id: `bkg_${ref.toLowerCase()}`,
+        workspaceId: selectedOffer.vehicle.workspaceId,
+        bookingRef: ref,
+        customerName: payload.customerName,
+        customerMobile: payload.customerMobile,
+        pickupLocation: payload.pickupLocation,
+        dropLocation: payload.dropLocation,
+        tripType: payload.tripType,
+        journeyDate: payload.journeyDate,
+        journeyDateEpochDay: payload.journeyDateEpochDay,
+        pickupTime: payload.pickupTime,
+        passengerCount: payload.passengerCount,
+        vehicleCategory: payload.vehicleCategory,
+        status: 'PENDING',
+        assignedVehicleId: '',
+        assignedVehicleReg: '',
+        assignedDriverName: '',
+        assignedDriverMobile: '',
+        estimatedDistanceKm: payload.estimatedDistanceKm,
+        estimatedFareInr: payload.estimatedFareInr,
+        finalFareInr: 0,
+        etaMinutes: 10,
+        progressPercent: 0,
+        notes: payload.notes
+      };
+
+      // Auto-dispatch to the chosen active vehicle right away
+      try {
+        await onAssignBookingVehicle(createdBooking, selectedOffer.vehicle);
+      } catch {
+        // Proceed with confirmation even if dispatch update retries asynchronously
+      }
+
+      const assignedBooking: Booking = {
+        ...createdBooking,
+        status: 'ASSIGNED',
+        assignedVehicleId: selectedOffer.vehicle.id,
+        assignedVehicleReg: selectedOffer.vehicle.regNumber,
+        assignedDriverName: selectedOffer.vehicle.driverName,
+        assignedDriverMobile: selectedOffer.vehicle.driverMobile
+      };
+
+      setConfirmedState({
+        booking: assignedBooking,
+        assignedVehicle: selectedOffer.vehicle,
+        acVariant: selectedAcVariant,
+        routeMode,
+        fareInr: selectedFinalFareInr,
+        dispatchStatus: 'AWAITING_ACCEPT',
+        remainingSec: 60,
+        fallbackHistory: [],
+        declinedVehicleIds: []
       });
-      setConfirmedRef(refCode);
-      setDropLocation('');
-      setNotes('');
     } catch (err) {
-      setValidationError(err instanceof Error ? err.message : 'Unable to save booking to Firestore.');
+      setStepError(err instanceof Error ? err.message : 'Unable to confirm booking.');
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleResetWizard = () => {
+    setConfirmedState(null);
+    setOtpSent(false);
+    setGeneratedOtp('');
+    setEnteredOtp('');
+    setOtpError(null);
+    setStepError(null);
+    setAiCarAdvice(null);
+    setStep(1);
+  };
+
+  const liveConfirmedBooking = useMemo(() => {
+    if (!confirmedState) return null;
+    return (
+      existingBookings.find((b) => b.bookingRef === confirmedState.booking.bookingRef) ??
+      confirmedState.booking
+    );
+  }, [confirmedState, existingBookings]);
+
   return (
-    <section data-testid="book-cab-screen">
-      {/* 0. Collapsible AI Quick Book (Tamil / English + Voice) */}
-      <div className="mt-card mt-ai-card" data-testid="ai-quick-book-card">
-        <button
-          type="button"
-          className="mt-row"
-          style={{
-            width: '100%',
-            background: 'transparent',
-            border: 'none',
-            padding: 0,
-            color: 'var(--mt-white)',
-            cursor: 'pointer',
-            textAlign: 'left',
-            minHeight: 40
-          }}
-          data-testid="ai-quick-book-toggle"
-          onClick={() => setAiOpen((prev) => !prev)}
-        >
-          <div className="mt-row-start" style={{ gap: 9 }}>
-            <div
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                background: 'linear-gradient(135deg, rgba(255,193,7,0.28), rgba(0,229,255,0.22))',
-                border: '1px solid rgba(255,193,7,0.55)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0
+    <div className="mt-wizard-shell" data-testid="book-cab-wizard">
+      {/* Compact 3-Step Interactive Progress Header */}
+      <div className="mt-wizard-stepper" role="tablist" aria-label="Booking Steps">
+        {[
+          { num: 1 as const, en: '1. Trip', ta: '1. பயணம்' },
+          { num: 2 as const, en: '2. Cars', ta: '2. கார்கள்' },
+          { num: 3 as const, en: '3. Confirm', ta: '3. உறுதி' }
+        ].map((item) => {
+          const isCurrent = step === item.num;
+          const isDone = step > item.num || Boolean(confirmedState);
+          const canJump =
+            !confirmedState &&
+            (item.num === 1 ||
+              (item.num === 2 && pickupLocation.trim().length >= 2 && dropLocation.trim().length >= 2) ||
+              (item.num === 3 && Boolean(selectedOffer)));
+          return (
+            <button
+              key={item.num}
+              type="button"
+              role="tab"
+              aria-selected={isCurrent}
+              disabled={!canJump}
+              className={`mt-wizard-step-pill ${isCurrent ? 'active' : isDone ? 'done' : ''}`}
+              onClick={() => {
+                if (!canJump) return;
+                setStepError(null);
+                setStep(item.num);
               }}
+              data-testid={`wizard-tab-${item.num}`}
             >
-              <Sparkles size={17} color="#FFC107" />
-            </div>
-            <div>
-              <div style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--mt-gold)' }}>
-                {strings.aiQuickBookTitle}
-              </div>
-              <div className="mt-muted" style={{ fontSize: 11 }}>
-                {strings.language === 'ta'
-                  ? 'தமிழ் / English தட்டச்சு அல்லது குரலில் சொல்லி படிவத்தை தானாக நிரப்பவும்'
-                  : 'Type or speak in Tamil / Tanglish / English to auto-fill booking'}
-              </div>
-            </div>
-          </div>
-          {aiOpen ? <ChevronUp size={18} color="#00E5FF" /> : <ChevronDown size={18} color="#FFC107" />}
-        </button>
+              <span className="mt-wizard-step-num">{isDone && !isCurrent ? '✓' : item.num}</span>
+              <span>{isTa ? item.ta : item.en}</span>
+            </button>
+          );
+        })}
+      </div>
 
-        {aiOpen && (
-          <div style={{ marginTop: 10, display: 'grid', gap: 8 }} data-testid="ai-quick-book-body">
-            <div className="mt-hscroll">
-              {AI_QUICK_SAMPLES.map((sample) => (
-                <button
-                  key={sample.label}
-                  type="button"
-                  className="mt-chip"
-                  style={{ flexShrink: 0, fontSize: 11 }}
-                  onClick={() => {
-                    setAiPrompt(sample.prompt);
-                    void handleAiQuickFill(sample.prompt);
-                  }}
-                >
-                  ✨ {sample.label}
-                </button>
-              ))}
+      {/* Inline Validation Error Pill */}
+      {stepError && (
+        <div
+          className="mt-banner mt-banner-red"
+          style={{ padding: '7px 10px', fontSize: 11.5, flexShrink: 0 }}
+          role="alert"
+          data-testid="wizard-error"
+        >
+          <span>{stepError}</span>
+          <button
+            type="button"
+            className="mt-icon-btn"
+            style={{ minWidth: 26, minHeight: 26 }}
+            onClick={() => setStepError(null)}
+            aria-label="Close error"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* PAGE 1: TRIP BLUEPRINT (Zero-Scroll Layout)                          */}
+      {/* ==================================================================== */}
+      {step === 1 && (
+        <div className="mt-wizard-stage" data-testid="wizard-step-1">
+          {/* Bilingual AI Trip & Fleet Concierge Bar */}
+          <div className="mt-wizard-card mt-wizard-card-gold" style={{ flexShrink: 0 }}>
+            <div className="mt-row" style={{ marginBottom: 6 }}>
+              <span className="mt-row-start" style={{ gap: 5 }}>
+                <Sparkles size={13} color="#ffc107" />
+                <span style={{ fontSize: 11, fontWeight: 800, color: '#ffc107', letterSpacing: 0.4 }}>
+                  {isTa ? 'AI பயண & கார் உதவியாளர் (தமிழ் / EN)' : 'AI TRIP & FLEET CONCIERGE (TA / EN)'}
+                </span>
+              </span>
+              <span className="mt-badge mt-badge-green" style={{ fontSize: 9.5, padding: '2px 7px' }}>
+                {availableCabsCount} {isTa ? 'தயார்' : 'LIVE'}
+              </span>
             </div>
 
-            <textarea
-              rows={2}
-              className="mt-input"
-              style={{ minHeight: 58, resize: 'vertical' }}
-              data-testid="ai-quick-book-input"
-              value={aiPrompt}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder={strings.aiQuickBookPlaceholder}
-            />
-
-            <div className="mt-row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', gap: 5 }}>
-                <button
-                  type="button"
-                  className={`mt-chip ${aiVoiceLang === 'ta-IN' ? 'active' : ''}`}
-                  onClick={() => setAiVoiceLang('ta-IN')}
-                >
-                  தமிழ் Voice
-                </button>
-                <button
-                  type="button"
-                  className={`mt-chip ${aiVoiceLang === 'en-IN' ? 'active' : ''}`}
-                  onClick={() => setAiVoiceLang('en-IN')}
-                >
-                  EN Voice
-                </button>
-              </div>
+            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+              <input
+                type="text"
+                className="mt-wizard-input-sm"
+                style={{ flex: 1, fontSize: 12 }}
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleRunAiConcierge();
+                  }
+                }}
+                placeholder={
+                  isTa
+                    ? 'எ.கா: 5 பேர் மாலை 5 மணிக்கு பழனி போய் வர கார்...'
+                    : 'Ask in Tamil/EN: "5 pax 5 PM Palani round trip..."'
+                }
+                data-testid="ai-concierge-input"
+              />
               <button
                 type="button"
-                className="mt-pill-btn mt-pill-cyan"
-                data-testid="ai-voice-button"
-                onClick={handleVoiceToggle}
+                className="mt-icon-btn"
+                style={{
+                  minWidth: 38,
+                  minHeight: 38,
+                  borderRadius: 10,
+                  borderColor: voiceListening ? '#ff5252' : 'rgba(0,229,255,0.45)',
+                  background: voiceListening ? 'rgba(255,82,82,0.2)' : undefined
+                }}
+                onClick={handleToggleVoice}
+                aria-label="Voice input Tamil or English"
+                data-testid="ai-voice-btn"
               >
-                {aiListening ? <MicOff size={14} /> : <Mic size={14} />}
-                <span>{aiListening ? strings.aiVoiceListening : strings.aiVoiceListenCta}</span>
+                {voiceListening ? <MicOff size={15} color="#ff5252" /> : <Mic size={15} color="#00e5ff" />}
+              </button>
+              <button
+                type="button"
+                className="mt-pill-btn mt-pill-gold"
+                style={{ minHeight: 38, padding: '0 11px', fontSize: 11.5 }}
+                disabled={aiParsing || !aiPrompt.trim()}
+                onClick={() => void handleRunAiConcierge()}
+                data-testid="ai-concierge-parse-btn"
+              >
+                <Sparkles size={13} />
+                <span>{aiParsing ? '...' : isTa ? 'நிரப்பு' : 'ASK'}</span>
               </button>
             </div>
 
+            {/* One-tap Tamil sample chip + AI Result summary */}
+            {!aiParsedBanner ? (
+              <div className="mt-row-start" style={{ marginTop: 5, gap: 6, flexWrap: 'nowrap', overflowX: 'auto' }}>
+                <button
+                  type="button"
+                  className="mt-chip"
+                  style={{ fontSize: 10.5, padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  onClick={() => {
+                    setAiPrompt(SAMPLE_TAMIL_QUERY);
+                    void handleRunAiConcierge(SAMPLE_TAMIL_QUERY);
+                  }}
+                  data-testid="ai-sample-tamil-btn"
+                >
+                  ✨ &quot;5 பேர் பழனி கோயில் போய் வர 5 PM&quot;
+                </button>
+                <button
+                  type="button"
+                  className="mt-chip"
+                  style={{ fontSize: 10.5, padding: '3px 8px', whiteSpace: 'nowrap' }}
+                  onClick={() => {
+                    const q = 'Need Innova for 6 people tomorrow 7 AM to Kodaikanal round trip';
+                    setAiPrompt(q);
+                    void handleRunAiConcierge(q);
+                  }}
+                >
+                  ✨ &quot;6 pax Kodai Return&quot;
+                </button>
+              </div>
+            ) : (
+              <div
+                style={{
+                  marginTop: 6,
+                  padding: '6px 8px',
+                  borderRadius: 9,
+                  background: 'rgba(0, 229, 255, 0.1)',
+                  border: '1px solid rgba(0, 229, 255, 0.35)',
+                  fontSize: 11,
+                  lineHeight: 1.35
+                }}
+                data-testid="ai-parsed-banner"
+              >
+                <div className="mt-row" style={{ gap: 4 }}>
+                  <strong className="mt-gold-text">{aiParsedBanner.summaryText}</strong>
+                  <button
+                    type="button"
+                    onClick={() => setAiParsedBanner(null)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#a7bce2',
+                      cursor: 'pointer',
+                      padding: 2
+                    }}
+                    aria-label="Clear AI summary"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+                {aiParsedBanner.matchingCarsSummary && (
+                  <div style={{ color: '#e6f0ff', marginTop: 2, fontSize: 10.5 }}>
+                    {aiParsedBanner.matchingCarsSummary}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 3-Way Location Card (GPS + Manual + Quick Dindigul Presets) */}
+          <div className="mt-wizard-card" style={{ flexShrink: 0 }}>
+            <div className="mt-row" style={{ marginBottom: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 800, color: '#00e5ff' }}>
+                {isTa ? 'பயண வழித்தடம்' : 'ROUTE & PICKUP'}
+              </span>
+              <button
+                type="button"
+                className="mt-chip active"
+                style={{ fontSize: 10.5, padding: '4px 9px', gap: 4 }}
+                onClick={handleUseCurrentLocation}
+                disabled={locatingGps}
+                data-testid="use-my-location-btn"
+              >
+                <Crosshair size={12} />
+                <span>
+                  {locatingGps
+                    ? isTa
+                      ? 'கண்டறிகிறது...'
+                      : 'Locating...'
+                    : isTa
+                      ? 'என் இருப்பிடம் (GPS)'
+                      : 'Use My Current Location'}
+                </span>
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 6, alignItems: 'center' }}>
+              <div style={{ display: 'grid', gap: 6 }}>
+                <input
+                  type="text"
+                  className="mt-wizard-input-sm"
+                  value={pickupLocation}
+                  onFocus={() => setActiveLocTarget('pickup')}
+                  onChange={(e) => setPickupLocation(e.target.value)}
+                  placeholder={strings.pickupLabel}
+                  aria-label="Pickup Location"
+                  data-testid="pickup-input"
+                />
+                <input
+                  type="text"
+                  className="mt-wizard-input-sm"
+                  value={dropLocation}
+                  onFocus={() => setActiveLocTarget('drop')}
+                  onChange={(e) => setDropLocation(e.target.value)}
+                  placeholder={strings.dropLabel}
+                  aria-label="Drop Location"
+                  data-testid="drop-input"
+                />
+              </div>
+              <button
+                type="button"
+                className="mt-icon-btn"
+                style={{ minWidth: 38, minHeight: 74, borderRadius: 10 }}
+                onClick={() => {
+                  setPickupLocation(dropLocation);
+                  setDropLocation(pickupLocation);
+                }}
+                aria-label="Swap pickup and drop"
+                data-testid="swap-locations-btn"
+              >
+                <ArrowUpDown size={15} />
+              </button>
+            </div>
+
+            {gpsStatusNote && (
+              <div style={{ fontSize: 10.5, color: '#00e676', marginTop: 4 }} data-testid="gps-status-note">
+                📍 {gpsStatusNote}
+              </div>
+            )}
+
+            {/* Quick-Tap Dindigul Presets */}
+            <div className="mt-scroll-row" style={{ marginTop: 7, paddingBottom: 0 }}>
+              {WIZARD_QUICK_PRESETS.map((preset) => {
+                const isSelected =
+                  (activeLocTarget === 'pickup' ? pickupLocation : dropLocation) === preset.fullName;
+                return (
+                  <button
+                    key={preset.fullName}
+                    type="button"
+                    className={`mt-chip ${isSelected ? 'active' : ''}`}
+                    style={{ fontSize: 10.5, padding: '4px 8px' }}
+                    onClick={() => {
+                      if (activeLocTarget === 'pickup') setPickupLocation(preset.fullName);
+                      else setDropLocation(preset.fullName);
+                    }}
+                  >
+                    {isTa ? preset.labelTa : preset.labelEn}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Compact Date/Time + Trip Mode + Passengers Card */}
+          <div className="mt-wizard-card" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 7 }}>
+            {/* Date & Time 2-Column Row */}
+            <div className="mt-grid-2" style={{ gap: 7 }}>
+              <div>
+                <label
+                  htmlFor="wizard-date"
+                  style={{ fontSize: 10, color: '#a7bce2', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4, marginBottom: 3 }}
+                >
+                  <Calendar size={11} color="#00e5ff" />
+                  {isTa ? 'தேதி' : 'DATE'}
+                </label>
+                <input
+                  id="wizard-date"
+                  type="date"
+                  className="mt-wizard-input-sm"
+                  value={isoDate}
+                  min={todayIsoDate()}
+                  onChange={(e) => setIsoDate(e.target.value)}
+                  data-testid="date-input"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="wizard-time"
+                  style={{ fontSize: 10, color: '#a7bce2', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4, marginBottom: 3 }}
+                >
+                  <Clock size={11} color="#ffc107" />
+                  {isTa ? 'நேரம்' : 'TIME'}
+                </label>
+                <input
+                  id="wizard-time"
+                  type="time"
+                  className="mt-wizard-input-sm"
+                  value={format12hTo24h(pickupTime)}
+                  onChange={(e) => setPickupTime(format24hTo12h(e.target.value))}
+                  data-testid="time-input"
+                />
+              </div>
+            </div>
+
+            {/* One-Way vs Round-Trip Toggle */}
+            <div className="mt-grid-2" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className={`mt-chip ${routeMode === 'ONE_WAY' ? 'active' : ''}`}
+                style={{ justifyContent: 'center', minHeight: 36, fontSize: 11.5 }}
+                onClick={() => setRouteMode('ONE_WAY')}
+                data-testid="mode-one-way"
+              >
+                {isTa ? 'ஒரு வழி (One-Way)' : 'One-Way (Single Trip)'}
+              </button>
+              <button
+                type="button"
+                className={`mt-chip ${routeMode === 'ROUND_TRIP' ? 'active' : ''}`}
+                style={{ justifyContent: 'center', minHeight: 36, fontSize: 11.5 }}
+                onClick={() => setRouteMode('ROUND_TRIP')}
+                data-testid="mode-round-trip"
+              >
+                {isTa ? 'போய் வர (Round-Trip)' : 'Round-Trip (Return)'}
+              </button>
+            </div>
+
+            {/* Passenger Quick-Tap Pills (1, 2, 3, 4, 5, 6+) */}
+            <div>
+              <div className="mt-row" style={{ marginBottom: 4 }}>
+                <span style={{ fontSize: 10.5, fontWeight: 700, color: '#a7bce2', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <Users size={11} color="#ffc107" />
+                  {isTa ? 'பயணிகள் எண்ணிக்கை' : 'PASSENGERS'}
+                </span>
+                {passengerCount >= 6 && (
+                  <span className="mt-row-start" style={{ gap: 5 }}>
+                    <button
+                      type="button"
+                      className="mt-chip"
+                      style={{ padding: '2px 8px', fontSize: 11 }}
+                      onClick={() => setPassengerCount((p) => Math.max(1, p - 1))}
+                      aria-label="Decrease passengers"
+                    >
+                      −
+                    </button>
+                    <strong className="mt-gold-text" style={{ fontSize: 11.5 }}>
+                      {passengerCount} {isTa ? 'பேர்' : 'Pax'}
+                    </strong>
+                    <button
+                      type="button"
+                      className="mt-chip"
+                      style={{ padding: '2px 8px', fontSize: 11 }}
+                      onClick={() => setPassengerCount((p) => Math.min(16, p + 1))}
+                      aria-label="Increase passengers"
+                    >
+                      +
+                    </button>
+                  </span>
+                )}
+              </div>
+              <div className="mt-pax-row">
+                {[1, 2, 3, 4, 5, 6].map((n) => {
+                  const isSixPlus = n === 6;
+                  const active = isSixPlus ? passengerCount >= 6 : passengerCount === n;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      className={`mt-pax-pill ${active ? 'active' : ''}`}
+                      onClick={() => setPassengerCount(isSixPlus ? Math.max(6, passengerCount) : n)}
+                      data-testid={`pax-pill-${isSixPlus ? '6plus' : n}`}
+                    >
+                      {isSixPlus ? (passengerCount > 6 ? `${passengerCount}` : '6+') : n}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Pinned Page 1 CTA */}
+          <div className="mt-wizard-footer">
             <button
               type="button"
               className="mt-btn-gold"
-              style={{ minHeight: 44 }}
-              disabled={aiParsing || !aiPrompt.trim()}
-              data-testid="ai-quick-book-fill-btn"
-              onClick={() => void handleAiQuickFill()}
+              style={{ minHeight: 46, fontSize: 13 }}
+              onClick={handleGoStep2}
+              data-testid="wizard-step1-next"
             >
-              <Sparkles size={16} />
-              <span>{aiParsing ? strings.aiThinkingLabel : strings.aiQuickBookFillCta}</span>
-            </button>
-
-            {aiVoiceNotice && (
-              <div className="mt-muted" style={{ fontSize: 11.5, color: '#FFD54F' }}>
-                {aiVoiceNotice}
-              </div>
-            )}
-
-            {aiFeedback && (
-              <div
-                className="mt-banner mt-banner-cyan"
-                style={{ marginBottom: 0, fontSize: 12 }}
-                data-testid="ai-quick-book-feedback"
-              >
-                <div>
-                  <strong style={{ color: 'var(--mt-gold)' }}>{aiFeedback.engine}:</strong>{' '}
-                  {aiFeedback.summary}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 1. Hero & Trip Type Selector */}
-      <div className="mt-card mt-card-gold">
-        <div className="mt-row">
-          <div>
-            <div className="mt-section-label">{strings.bookHeroSubtitle}</div>
-            <h1 className="mt-heading" style={{ marginBottom: 4 }}>{strings.bookHeroTitle}</h1>
-          </div>
-          <span className="mt-badge mt-badge-green">
-            {availableCabsCount} {strings.cabsReadySuffix}
-          </span>
-        </div>
-
-        <div className="mt-seg-row mt-seg-3" style={{ marginTop: 10 }}>
-          {(
-            [
-              { id: 'LOCAL', label: strings.tripLocal, Icon: CarTaxiFront },
-              { id: 'OUTSTATION', label: strings.tripOutstation, Icon: Route },
-              { id: 'AIRPORT', label: strings.tripAirport, Icon: PlaneTakeoff }
-            ] as { id: TripType; label: string; Icon: typeof CarTaxiFront }[]
-          ).map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className={`mt-seg-btn ${tripType === id ? 'active' : ''}`}
-              data-testid={`trip-type-${id.toLowerCase()}`}
-              onClick={() => setTripType(id)}
-            >
-              <Icon size={14} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <form onSubmit={handleSubmit} noValidate>
-        {/* 2. Route & Dindigul Presets */}
-        <div className="mt-card">
-          <div className="mt-row" style={{ marginBottom: 8 }}>
-            <div className="mt-section-label" style={{ marginBottom: 0 }}>
-              {strings.routeSectionTitle}
-            </div>
-            <button
-              type="button"
-              className="mt-icon-btn"
-              style={{ minWidth: 36, minHeight: 36, borderColor: 'var(--mt-border-gold)', color: 'var(--mt-gold)' }}
-              aria-label="Swap pickup and drop"
-              title="Swap pickup and drop"
-              data-testid="swap-locations-button"
-              onClick={swapLocations}
-            >
-              <ArrowUpDown size={16} />
+              <span>
+                {isTa ? 'வழித்தடம் உறுதி & கார்கள் பார்க்க' : 'CONFIRM ROUTE & CHECK CABS'}
+              </span>
+              <ArrowRight size={16} />
             </button>
           </div>
-
-          <div className="mt-field">
-            <label className="mt-label" htmlFor="pickup-input">
-              <MapPin size={13} style={{ verticalAlign: '-2px', marginRight: 4, color: '#00E676' }} />
-              {strings.pickupLabel}
-            </label>
-            <input
-              id="pickup-input"
-              className="mt-input"
-              data-testid="pickup-location-input"
-              value={pickupLocation}
-              onChange={(e) => setPickupLocation(e.target.value)}
-              placeholder="e.g., Dindigul Bus Stand, Palani Road"
-            />
-          </div>
-
-          <div className="mt-field">
-            <label className="mt-label" htmlFor="drop-input">
-              <MapPin size={13} style={{ verticalAlign: '-2px', marginRight: 4, color: '#FFC107' }} />
-              {strings.dropLabel}
-            </label>
-            <input
-              id="drop-input"
-              className="mt-input"
-              data-testid="drop-location-input"
-              value={dropLocation}
-              onChange={(e) => setDropLocation(e.target.value)}
-              placeholder="e.g., Madurai Airport, Palani, Kodaikanal"
-            />
-          </div>
-
-          <div className="mt-row" style={{ marginBottom: 8 }}>
-            <span className="mt-muted" style={{ fontSize: 11.5 }}>{strings.quickPresetsLabel}</span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                className={`mt-chip ${presetTarget === 'pickup' ? 'active' : ''}`}
-                onClick={() => setPresetTarget('pickup')}
-              >
-                {strings.setPickup}
-              </button>
-              <button
-                type="button"
-                className={`mt-chip ${presetTarget === 'drop' ? 'active' : ''}`}
-                onClick={() => setPresetTarget('drop')}
-              >
-                {strings.setDrop}
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-hscroll">
-            {DINDIGUL_PRESETS.map((preset) => (
-              <button
-                key={preset.name}
-                type="button"
-                onClick={() => {
-                  if (presetTarget === 'pickup') {
-                    setPickupLocation(preset.name);
-                  } else {
-                    setDropLocation(preset.name);
-                    if (preset.defaultTripType !== 'LOCAL') {
-                      setTripType(preset.defaultTripType);
-                    }
-                  }
-                }}
-                style={{
-                  flexShrink: 0,
-                  textAlign: 'left',
-                  padding: '7px 11px',
-                  borderRadius: 12,
-                  border: '1px solid rgba(0, 229, 255, 0.35)',
-                  background: 'rgba(6, 20, 64, 0.8)',
-                  color: '#ffffff',
-                  cursor: 'pointer'
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>{preset.name}</div>
-                <div style={{ fontSize: 10, color: 'var(--mt-cyan)', fontWeight: 600 }}>{preset.areaTag}</div>
-              </button>
-            ))}
-          </div>
         </div>
+      )}
 
-        {/* 3. Schedule, Passengers & Customer Details */}
-        <div className="mt-card">
-          <div className="mt-section-label">{strings.scheduleSectionTitle}</div>
-
-          <div className="mt-grid-2">
-            <div className="mt-field">
-              <label className="mt-label" htmlFor="journey-date-input">
-                <Calendar size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                {strings.journeyDateLabel}
-              </label>
-              <input
-                id="journey-date-input"
-                type="date"
-                className="mt-input"
-                data-testid="journey-date-input"
-                value={journeyIsoDate}
-                onChange={(e) => setJourneyIsoDate(e.target.value)}
-              />
-            </div>
-
-            <div className="mt-field">
-              <label className="mt-label" htmlFor="pickup-time-select">
-                <Clock size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                {strings.pickupTimeLabel} ({pickupTime})
-              </label>
-              <input
-                id="pickup-time-select"
-                type="time"
-                className="mt-input"
-                data-testid="pickup-time-select"
-                value={format12hTo24h(pickupTime)}
-                onChange={(e) => {
-                  if (e.target.value) setPickupTime(format24hTo12h(e.target.value));
-                }}
-              />
-            </div>
-          </div>
-
-          <div
-            className="mt-row"
-            style={{
-              marginBottom: 12,
-              padding: '8px 10px',
-              borderRadius: 12,
-              background: 'rgba(3,11,38,0.6)',
-              border: '1px solid rgba(0,229,255,0.22)'
-            }}
-          >
-            <div>
-              <div style={{ fontWeight: 700, fontSize: 13 }}>
-                <Users size={14} style={{ verticalAlign: '-2px', marginRight: 6, color: '#00E5FF' }} />
-                {strings.passengersLabel}: <span className="mt-gold-text">{passengerCount}</span>
-              </div>
-              <div className="mt-muted" style={{ fontSize: 11 }}>{strings.passengersHint}</div>
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                type="button"
-                className="mt-icon-btn"
-                aria-label="Decrease passengers"
-                data-testid="passengers-minus"
-                onClick={() => adjustPassengers(-1)}
-              >
-                <Minus size={16} />
-              </button>
-              <button
-                type="button"
-                className="mt-icon-btn"
-                aria-label="Increase passengers"
-                data-testid="passengers-plus"
-                onClick={() => adjustPassengers(1)}
-              >
-                <Plus size={16} />
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-field">
-            <label className="mt-label" htmlFor="customer-name-input">{strings.customerNameLabel}</label>
-            <input
-              id="customer-name-input"
-              className="mt-input"
-              data-testid="customer-name-input"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              placeholder="Enter passenger full name"
-            />
-          </div>
-
-          <div className="mt-field">
-            <label className="mt-label" htmlFor="customer-mobile-input">{strings.customerMobileLabel}</label>
-            <input
-              id="customer-mobile-input"
-              className="mt-input"
-              type="tel"
-              inputMode="numeric"
-              data-testid="customer-mobile-input"
-              value={customerMobile}
-              onChange={(e) => setCustomerMobile(e.target.value)}
-              placeholder="e.g., 9842188999"
-            />
-          </div>
-
-          <div className="mt-field" style={{ marginBottom: 0 }}>
-            <label className="mt-label" htmlFor="booking-notes-input">{strings.notesLabel}</label>
-            <input
-              id="booking-notes-input"
-              className="mt-input"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Flight number, temple gate, luggage..."
-            />
-          </div>
-        </div>
-
-        {/* 4. Select Vehicle Category */}
-        <div className="mt-card">
-          <div className="mt-section-label">{strings.selectCategoryTitle}</div>
-          <div style={{ display: 'grid', gap: 8 }}>
-            {SEAT_CATEGORIES.map((cat) => {
-              const meta = SEAT_CATEGORY_META[cat];
-              const tariff = tariffs.find((t) => t.category === cat);
-              const catFare = calculateEstimatedFare(tripType, estimatedDistanceKm, tariff);
-              const selected = vehicleCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  data-testid={`vehicle-cat-${cat.toLowerCase()}`}
-                  onClick={() => setVehicleCategory(cat)}
+      {/* ==================================================================== */}
+      {/* PAGE 2: LIVE AVAILABLE CARS & AC/NON-AC VARIANT SELECTION            */}
+      {/* ==================================================================== */}
+      {step === 2 && (
+        <div className="mt-wizard-stage" data-testid="wizard-step-2">
+          {/* Compact Route & Slot Window Header */}
+          <div className="mt-wizard-card" style={{ flexShrink: 0, padding: '8px 10px' }}>
+            <div className="mt-row" style={{ gap: 6 }}>
+              <div style={{ minWidth: 0 }}>
+                <div
                   style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '12px 14px',
-                    borderRadius: 14,
-                    border: selected ? '1.5px solid var(--mt-gold)' : '1px solid var(--mt-border-cyan)',
-                    background: selected ? 'rgba(255, 193, 7, 0.14)' : 'rgba(3, 11, 38, 0.65)',
-                    color: 'var(--mt-white)',
-                    cursor: 'pointer'
+                    fontSize: 12,
+                    fontWeight: 800,
+                    color: '#ffffff',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
                   }}
                 >
-                  <div className="mt-row">
-                    <div className="mt-row-start" style={{ gap: 11 }}>
-                      <div
-                        style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 12,
-                          background: selected
-                            ? 'linear-gradient(135deg, #FFC107, #FF9800)'
-                            : 'rgba(0, 229, 255, 0.14)',
-                          color: selected ? '#030B26' : '#00E5FF',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0
-                        }}
-                      >
-                        <CarTaxiFront size={22} />
+                  {pickupLocation} ➔ {dropLocation}
+                </div>
+                <div style={{ fontSize: 10.5, color: '#a7bce2', marginTop: 2 }}>
+                  {formatIsoDateDisplay(isoDate)} • {slotResult.window.startLabel}–{slotResult.window.endLabel} (~{slotResult.duration.formattedDuration}) •{' '}
+                  <span className="mt-gold-text">
+                    {routeMode === 'ROUND_TRIP' ? (isTa ? 'போய் வர' : 'Round-Trip') : isTa ? 'ஒரு வழி' : 'One-Way'}
+                  </span>{' '}
+                  • {passengerCount} {isTa ? 'பேர்' : 'Pax'}
+                </div>
+              </div>
+              <span className="mt-badge mt-badge-green" style={{ flexShrink: 0, fontSize: 10 }} data-testid="active-slot-count">
+                {slotResult.activeOffers.length} {isTa ? 'தயார்' : 'ACTIVE'}
+              </span>
+            </div>
+
+            <div className="mt-row" style={{ marginTop: 6, gap: 6 }}>
+              <span style={{ fontSize: 10, color: '#a7bce2' }}>
+                {slotResult.inactiveVehicles.length}{' '}
+                {isTa ? 'வண்டிகள் மறைக்கப்பட்டது (பிஸி/இருக்கை)' : 'hidden (busy / seat / off-duty)'}
+              </span>
+              <button
+                type="button"
+                className="mt-chip active"
+                style={{ fontSize: 10.5, padding: '4px 9px', gap: 4 }}
+                onClick={() => void handleAskAiAboutCars()}
+                disabled={loadingCarAdvice}
+                data-testid="ask-ai-cars-btn"
+              >
+                <Sparkles size={11} />
+                <span>
+                  {loadingCarAdvice
+                    ? '...'
+                    : isTa
+                      ? 'AI கார் ஆலோசனை'
+                      : 'Ask AI About Available Cars'}
+                </span>
+              </button>
+            </div>
+
+            {aiCarAdvice && (
+              <div
+                style={{
+                  marginTop: 6,
+                  padding: '7px 9px',
+                  borderRadius: 10,
+                  background: 'rgba(0, 229, 255, 0.1)',
+                  border: '1px solid rgba(255, 193, 7, 0.45)',
+                  fontSize: 11,
+                  lineHeight: 1.4
+                }}
+                data-testid="ai-car-advice-card"
+              >
+                <div className="mt-row" style={{ marginBottom: 3 }}>
+                  <strong className="mt-gold-text">{aiCarAdvice.title}</strong>
+                  <button
+                    type="button"
+                    onClick={() => setAiCarAdvice(null)}
+                    style={{ background: 'none', border: 'none', color: '#a7bce2', cursor: 'pointer' }}
+                    aria-label="Close AI car advice"
+                  >
+                    <X size={12} />
+                  </button>
+                </div>
+                <div style={{ color: '#e6f0ff' }}>{aiCarAdvice.advice}</div>
+              </div>
+            )}
+          </div>
+
+          {/* Internal Scrollable Deck of Live Slot-Filtered Vehicles */}
+          <div className="mt-wizard-car-deck" data-testid="available-cars-list">
+            {slotResult.activeOffers.length === 0 ? (
+              <div
+                className="mt-wizard-card"
+                style={{ textAlign: 'center', padding: '18px 14px', display: 'grid', gap: 8 }}
+                data-testid="no-slot-cars-empty"
+              >
+                <AlertTriangle size={26} color="#ffc107" style={{ margin: '0 auto' }} />
+                <div style={{ fontWeight: 800, fontSize: 13 }}>
+                  {isTa
+                    ? `${passengerCount} பேருக்கு இந்த நேரத்தில் கார்கள் பிஸியாக உள்ளன`
+                    : `No ${passengerCount}+ seater cabs free in this exact slot`}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#a7bce2' }}>
+                  {isTa
+                    ? 'நேரத்தை 1 மணி நேரம் மாற்றிப் பார்க்கவும் அல்லது 24x7 மையத்தை அழைக்கவும்.'
+                    : 'Shift pickup time by 1 hour or contact our 24x7 Dindigul Dispatch Desk.'}
+                </div>
+                <div className="mt-row-start" style={{ justifyContent: 'center', gap: 8 }}>
+                  <button type="button" className="mt-pill-btn mt-pill-gold" onClick={handleShiftOneHour}>
+                    <RefreshCw size={12} />
+                    <span>{isTa ? '+1 மணி நேரம் மாற்று' : 'Shift +1 Hour'}</span>
+                  </button>
+                  <a href="tel:04512888777" className="mt-pill-btn mt-pill-cyan" style={{ textDecoration: 'none' }}>
+                    <Phone size={12} />
+                    <span>0451-2 888 777</span>
+                  </a>
+                </div>
+              </div>
+            ) : (
+              slotResult.activeOffers.map((offer) => {
+                const isSelected = selectedOffer?.vehicle.id === offer.vehicle.id;
+                const variant = getAcVariant(offer.vehicle.id);
+                const activeFare = variant === 'AC' ? offer.acFareInr : offer.nonAcFareInr;
+                const activeRate = variant === 'AC' ? offer.perKmAcInr : offer.perKmNonAcInr;
+                return (
+                  <div
+                    key={offer.vehicle.id}
+                    role="button"
+                    tabIndex={0}
+                    className={`mt-car-offer-card ${isSelected ? 'selected' : ''}`}
+                    onClick={() => setSelectedVehicleId(offer.vehicle.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedVehicleId(offer.vehicle.id);
+                      }
+                    }}
+                    data-testid={`car-offer-${offer.vehicle.id}`}
+                  >
+                    <div className="mt-row" style={{ alignItems: 'flex-start', gap: 8 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="mt-row-start" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          <Car size={14} color={isSelected ? '#ffc107' : '#00e5ff'} />
+                          <strong style={{ fontSize: 13.5, color: '#ffffff' }}>
+                            {offer.vehicle.modelName}
+                          </strong>
+                          <span className="mt-badge mt-badge-cyan" style={{ fontSize: 9.5, padding: '1px 6px' }}>
+                            {offer.highlightTag}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 10.5, color: '#a7bce2', marginTop: 3 }}>
+                          {offer.vehicle.regNumber} • {offer.vehicle.driverName} •{' '}
+                          <span style={{ color: '#00e676', fontWeight: 700 }}>Active Slot</span>
+                        </div>
                       </div>
-                      <div>
+
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
                         <div
                           style={{
+                            fontFamily: "'Orbitron', sans-serif",
+                            fontSize: 15.5,
                             fontWeight: 800,
-                            fontSize: 14.5,
-                            color: selected ? 'var(--mt-gold)' : 'var(--mt-white)'
+                            color: '#ffc107'
                           }}
+                          data-testid={`car-fare-${offer.vehicle.id}`}
                         >
-                          {meta.displayName}
+                          {formatInr(activeFare)}
                         </div>
-                        <div className="mt-muted" style={{ fontSize: 11.5 }}>
-                          {tariff?.subtitle ?? meta.fleetLabel}
+                        <div style={{ fontSize: 10, color: '#a7bce2' }}>
+                          ₹{activeRate}/km • {variant === 'AC' ? 'AC' : 'Non-AC'}
                         </div>
                       </div>
                     </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--mt-gold)' }}>
-                        {formatInr(catFare)}
+
+                    <div className="mt-row" style={{ marginTop: 7, gap: 6 }}>
+                      <div className="mt-row-start" style={{ gap: 10, fontSize: 11, color: '#d8e6ff' }}>
+                        <span className="mt-row-start" style={{ gap: 3 }}>
+                          <Users size={11} color="#00e5ff" />
+                          {offer.vehicle.seatCapacity} {isTa ? 'இருக்கை' : 'Seats'}
+                        </span>
+                        <span className="mt-row-start" style={{ gap: 3 }}>
+                          <Briefcase size={11} color="#ffc107" />
+                          {offer.luggageBags} {isTa ? 'பைகள்' : 'Bags'}
+                        </span>
                       </div>
-                      <div className="mt-muted" style={{ fontSize: 10.5 }}>
-                        Est. {Math.floor(estimatedDistanceKm)} km
+
+                      {/* Instant AC / Non-AC Toggle Switch inside every Car Card */}
+                      <div
+                        className="mt-ac-switch"
+                        onClick={(e) => e.stopPropagation()}
+                        role="group"
+                        aria-label={`AC variant for ${offer.vehicle.modelName}`}
+                      >
+                        <button
+                          type="button"
+                          className={`mt-ac-opt ${variant === 'AC' ? 'active-ac' : ''}`}
+                          onClick={() => {
+                            setSelectedVehicleId(offer.vehicle.id);
+                            setAcVariantForVehicle(offer.vehicle.id, 'AC');
+                          }}
+                          data-testid={`ac-toggle-${offer.vehicle.id}`}
+                        >
+                          <Wind size={10} style={{ marginRight: 2, verticalAlign: 'middle' }} />
+                          AC
+                        </button>
+                        <button
+                          type="button"
+                          className={`mt-ac-opt ${variant === 'NON_AC' ? 'active-nonac' : ''}`}
+                          onClick={() => {
+                            setSelectedVehicleId(offer.vehicle.id);
+                            setAcVariantForVehicle(offer.vehicle.id, 'NON_AC');
+                          }}
+                          data-testid={`nonac-toggle-${offer.vehicle.id}`}
+                        >
+                          Non-AC
+                        </button>
                       </div>
                     </div>
                   </div>
-                </button>
-              );
-            })}
+                );
+              })
+            )}
+          </div>
+
+          {/* Pinned Page 2 Footer */}
+          <div className="mt-wizard-footer">
+            <button
+              type="button"
+              className="mt-btn-outline"
+              style={{ minHeight: 46, padding: '0 14px', flexShrink: 0 }}
+              onClick={() => setStep(1)}
+              data-testid="wizard-step2-back"
+            >
+              <ArrowLeft size={15} />
+              <span>{isTa ? 'பின்' : 'Back'}</span>
+            </button>
+            <button
+              type="button"
+              className="mt-btn-gold"
+              style={{ minHeight: 46, fontSize: 12.5, flex: 1 }}
+              disabled={!selectedOffer}
+              onClick={handleGoStep3}
+              data-testid="wizard-step2-next"
+            >
+              <span>
+                {isTa ? 'உறுதிப்படுத்த தொடரவும்' : 'PROCEED TO CONFIRMATION'}
+              </span>
+              <ArrowRight size={16} />
+            </button>
           </div>
         </div>
-
-        {validationError && (
-          <div className="mt-banner mt-banner-red" role="alert" data-testid="booking-validation-error">
-            <span className="mt-row-start">
-              <AlertTriangle size={16} />
-              <span>{validationError}</span>
-            </span>
-          </div>
-        )}
-
-        {/* 5. Fare Summary + Book Cab Now */}
-        <div className="mt-card mt-card-gold">
-          <div className="mt-row" style={{ marginBottom: 10 }}>
-            <div>
-              <div className="mt-muted" style={{ fontSize: 11, fontWeight: 700 }}>
-                {strings.estimatedFarePrefix} ({TRIP_TYPE_META[tripType].shortLabel.toUpperCase()})
-              </div>
-              <div style={{ fontSize: 25, fontWeight: 800, color: 'var(--mt-gold)' }}>
-                {formatInr(estimatedFareInr)}
-              </div>
-            </div>
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontWeight: 700, fontSize: 13 }}>
-                {SEAT_CATEGORY_META[vehicleCategory].displayName}
-              </div>
-              <div className="mt-muted" style={{ fontSize: 11.5 }}>
-                Approx. {Math.floor(estimatedDistanceKm)} km • {passengerCount} Pax
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="mt-btn-ai"
-            style={{ marginBottom: 10 }}
-            data-testid="open-fare-advisor-button"
-            onClick={() => setFareAdvisorOpen(true)}
-          >
-            <Sparkles size={16} />
-            <span>{strings.aiFareAdvisorCta}</span>
-          </button>
-
-          <button
-            type="submit"
-            className="mt-btn-gold"
-            disabled={submitting}
-            data-testid="book-cab-now-button"
-          >
-            <CarTaxiFront size={19} />
-            <span>{submitting ? 'CONFIRMING...' : strings.bookCabNowCta}</span>
-          </button>
-        </div>
-      </form>
-
-      {fareAdvisorOpen && (
-        <FareAdvisorModal
-          strings={strings}
-          tariffs={tariffs}
-          initialPickup={pickupLocation}
-          initialDrop={dropLocation || 'Kodaikanal Hill Station'}
-          initialTripType={tripType}
-          initialCategory={vehicleCategory}
-          onApplyRoute={(p, d, tType, cat) => {
-            setPickupLocation(p);
-            setDropLocation(d);
-            setTripType(tType);
-            setVehicleCategory(cat);
-            setValidationError(null);
-          }}
-          onClose={() => setFareAdvisorOpen(false)}
-        />
       )}
 
-      {confirmedRef && (
-        <div className="mt-overlay" role="dialog" aria-modal="true" data-testid="booking-confirmed-modal">
-          <div className="mt-modal" style={{ textAlign: 'center' }}>
-            <CheckCircle2 size={46} color="#00E676" style={{ marginBottom: 8 }} />
-            <div className="mt-section-label">{strings.bookingConfirmedTitle}</div>
-            <div className="mt-muted" style={{ marginBottom: 14 }}>{strings.bookingConfirmedBody}</div>
+      {/* ==================================================================== */}
+      {/* PAGE 3: CLEAN CONFIRMATION, INLINE OTP & 60s AUTO-FALLBACK DISPATCH  */}
+      {/* ==================================================================== */}
+      {step === 3 && !confirmedState && selectedOffer && (
+        <div className="mt-wizard-stage" data-testid="wizard-step-3">
+          {/* Booking Summary Card */}
+          <div className="mt-wizard-card mt-wizard-card-gold" style={{ flexShrink: 0 }}>
+            <div className="mt-row" style={{ marginBottom: 6 }}>
+              <span style={{ fontSize: 11, fontWeight: 800, color: '#ffc107', letterSpacing: 0.5 }}>
+                {isTa ? 'முன்பதிவு சுருக்கம்' : 'BOOKING SUMMARY'}
+              </span>
+              <span className="mt-badge mt-badge-cyan" style={{ fontSize: 10 }}>
+                {routeMode === 'ROUND_TRIP' ? (isTa ? 'போய் வர' : 'ROUND-TRIP') : isTa ? 'ஒரு வழி' : 'ONE-WAY'}
+              </span>
+            </div>
+
+            <div style={{ fontSize: 13, fontWeight: 800, color: '#ffffff' }}>
+              {pickupLocation} ➔ {dropLocation}
+            </div>
+            <div style={{ fontSize: 11, color: '#a7bce2', marginTop: 3 }}>
+              {formatIsoDateDisplay(isoDate)} • {pickupTime} (~{slotResult.duration.formattedDuration}) • {passengerCount} {isTa ? 'பயணிகள்' : 'Pax'}
+            </div>
+
             <div
+              className="mt-row"
               style={{
-                padding: '12px 16px',
-                borderRadius: 14,
-                background: 'rgba(255,193,7,0.14)',
-                border: '1px solid var(--mt-gold)',
-                marginBottom: 16
+                marginTop: 8,
+                paddingTop: 8,
+                borderTop: '1px solid rgba(0,229,255,0.22)'
               }}
             >
-              <div style={{ fontSize: 10.5, letterSpacing: 1.2, color: 'var(--mt-silver)', fontWeight: 700 }}>
-                {strings.bookingRefLabel}
+              <div>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#ffffff' }}>
+                  {selectedOffer.vehicle.modelName}{' '}
+                  <span className="mt-badge mt-badge-gold" style={{ fontSize: 9.5, marginLeft: 4 }}>
+                    {selectedAcVariant === 'AC' ? 'AC' : 'Non-AC'}
+                  </span>
+                </div>
+                <div style={{ fontSize: 10.5, color: '#a7bce2' }}>
+                  {selectedOffer.vehicle.regNumber} • {selectedOffer.vehicle.driverName}
+                </div>
               </div>
-              <div
-                data-testid="confirmed-booking-ref"
-                style={{ fontSize: 24, fontWeight: 800, color: 'var(--mt-gold)', fontFamily: "'Orbitron', sans-serif" }}
-              >
-                {confirmedRef}
+              <div style={{ textAlign: 'right' }}>
+                <div
+                  style={{
+                    fontFamily: "'Orbitron', sans-serif",
+                    fontSize: 18,
+                    fontWeight: 900,
+                    color: '#ffc107'
+                  }}
+                  data-testid="summary-final-fare"
+                >
+                  {formatInr(selectedFinalFareInr)}
+                </div>
+                <div style={{ fontSize: 10, color: '#00e5ff' }}>
+                  {slotResult.duration.billedDistanceKm} km est.
+                </div>
               </div>
             </div>
-            <div className="mt-grid-2">
+          </div>
+
+          {/* Inline 10-Digit Mobile + GET OTP + 4-Digit OTP Verification */}
+          <div className="mt-wizard-card" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div className="mt-row">
+              <span className="mt-row-start" style={{ gap: 5 }}>
+                <ShieldCheck size={14} color="#00e5ff" />
+                <span style={{ fontSize: 11.5, fontWeight: 800, color: '#00e5ff' }}>
+                  {isTa ? 'மொபைல் எண் & விரைவு OTP உறுதிப்படுத்தல்' : 'MOBILE & QUICK OTP VERIFICATION'}
+                </span>
+              </span>
+              {isOtpVerified && (
+                <span className="mt-badge mt-badge-green" data-testid="otp-verified-badge">
+                  ✓ {isTa ? 'உறுதி' : 'VERIFIED'}
+                </span>
+              )}
+            </div>
+
+            <input
+              type="text"
+              className="mt-wizard-input-sm"
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              placeholder={isTa ? 'பயணி பெயர் (விருப்பம்)' : 'Passenger Name (Optional)'}
+              aria-label="Passenger Name"
+              data-testid="wizard-name-input"
+            />
+
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={13}
+                className="mt-wizard-input-sm"
+                style={{ flex: 1 }}
+                value={customerMobile}
+                onChange={(e) => {
+                  setCustomerMobile(e.target.value);
+                  setOtpError(null);
+                  if (otpSent) {
+                    setOtpSent(false);
+                    setEnteredOtp('');
+                  }
+                }}
+                placeholder={isTa ? '10 இலக்க மொபைல் எண் (எ.கா: 9876543210)' : '10-Digit Mobile Number (e.g. 9876543210)'}
+                aria-label="10-Digit Mobile Number"
+                data-testid="wizard-mobile-input"
+              />
               <button
                 type="button"
-                className="mt-btn-gold"
-                style={{ minHeight: 44 }}
-                onClick={() => {
-                  setConfirmedRef(null);
-                  onNavigateTrips();
-                }}
+                className="mt-pill-btn mt-pill-cyan"
+                style={{ minHeight: 38, padding: '0 13px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                onClick={handleSendOtp}
+                data-testid="get-otp-btn"
               >
-                {strings.viewMyTrips}
-              </button>
-              <button
-                type="button"
-                className="mt-btn-outline"
-                onClick={() => {
-                  setConfirmedRef(null);
-                  onNavigateFleet();
-                }}
-              >
-                {strings.openDispatchQueue}
+                {otpSent ? (isTa ? 'மீண்டும் OTP' : 'RESEND') : isTa ? 'OTP பெறு' : 'GET OTP'}
               </button>
             </div>
+
+            {otpSent && (
+              <div style={{ display: 'grid', gap: 6 }} data-testid="otp-verification-box">
+                <div className="mt-row" style={{ fontSize: 11, color: '#a7bce2' }}>
+                  <span>
+                    {isTa ? '4 இலக்க OTP எண்ணை உள்ளிடவும்:' : 'Enter 4-Digit OTP sent to mobile:'}
+                  </span>
+                  <span
+                    className="mt-badge mt-badge-gold"
+                    style={{ fontSize: 10.5 }}
+                    data-testid="trial-otp-hint"
+                  >
+                    OTP: {generatedOtp}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  className="mt-wizard-input-sm mt-otp-box"
+                  value={enteredOtp}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                    setEnteredOtp(digits);
+                    setOtpError(null);
+                  }}
+                  placeholder="• • • •"
+                  aria-label="Enter 4-digit OTP"
+                  data-testid="otp-code-input"
+                />
+              </div>
+            )}
+
+            {otpError && (
+              <div style={{ fontSize: 11, color: '#ff6e6e', fontWeight: 700 }} role="alert">
+                {otpError}
+              </div>
+            )}
+
+            <div style={{ fontSize: 10.5, color: '#a7bce2', marginTop: 'auto', lineHeight: 1.4 }}>
+              ⚡ {isTa
+                ? 'உறுதிசெய்தவுடன் உரிமையாளர் & ஓட்டுநருக்கு உடனடி எச்சரிக்கை அனுப்பப்படும். 60 வினாடிகளில் ஏற்காவிட்டால் அடுத்த தயார் கார் தானாக ஒதுக்கப்படும்.'
+                : 'Auto-Dispatch alerts Owner & Driver instantly. If unavailable or unanswered within 60 seconds, MAX TRACK auto-assigns the next active cab in your class.'}
+            </div>
+          </div>
+
+          {/* Pinned Page 3 Footer */}
+          <div className="mt-wizard-footer">
+            <button
+              type="button"
+              className="mt-btn-outline"
+              style={{ minHeight: 46, padding: '0 14px', flexShrink: 0 }}
+              onClick={() => setStep(2)}
+              data-testid="wizard-step3-back"
+            >
+              <ArrowLeft size={15} />
+              <span>{isTa ? 'பின்' : 'Back'}</span>
+            </button>
+            <button
+              type="button"
+              className="mt-btn-gold"
+              style={{ minHeight: 46, fontSize: 13, flex: 1 }}
+              disabled={!isOtpVerified || submitting}
+              onClick={() => void handleConfirmBooking()}
+              data-testid="confirm-booking-btn"
+            >
+              <CheckCircle2 size={16} />
+              <span>
+                {submitting
+                  ? isTa
+                    ? 'பதிவு செய்கிறது...'
+                    : 'CONFIRMING...'
+                  : isTa
+                    ? 'முன்பதிவை உறுதி செய்'
+                    : 'CONFIRM BOOKING'}
+              </span>
+            </button>
           </div>
         </div>
       )}
-    </section>
+
+      {/* ==================================================================== */}
+      {/* POST-BOOKING CONFIRMATION + OWNER/DRIVER 60s AUTO-FALLBACK TRACKER   */}
+      {/* ==================================================================== */}
+      {confirmedState && (
+        <div className="mt-wizard-stage" style={{ overflowY: 'auto' }} data-testid="booking-confirmed-panel">
+          <div className="mt-wizard-card mt-wizard-card-gold">
+            <div className="mt-row">
+              <div className="mt-row-start" style={{ gap: 7 }}>
+                <CheckCircle2 size={20} color="#00e676" />
+                <div>
+                  <div style={{ fontSize: 13.5, fontWeight: 900, color: '#00e676' }}>
+                    {isTa ? 'முன்பதிவு உறுதி செய்யப்பட்டது!' : 'BOOKING CONFIRMED!'}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#a7bce2' }}>
+                    Ref: <strong className="mt-gold-text" data-testid="confirmed-booking-ref">{confirmedState.booking.bookingRef}</strong> •{' '}
+                    {formatInr(confirmedState.fareInr)} ({confirmedState.acVariant === 'AC' ? 'AC' : 'Non-AC'})
+                  </div>
+                </div>
+              </div>
+              <span className="mt-badge mt-badge-cyan" style={{ fontSize: 10 }}>
+                {confirmedState.routeMode === 'ROUND_TRIP' ? 'ROUND-TRIP' : 'ONE-WAY'}
+              </span>
+            </div>
+
+            <div
+              style={{
+                marginTop: 8,
+                padding: '8px 10px',
+                borderRadius: 10,
+                background: 'rgba(3, 11, 38, 0.72)',
+                border: '1px solid rgba(0, 229, 255, 0.25)',
+                fontSize: 11.5
+              }}
+            >
+              <div style={{ fontWeight: 800, color: '#ffffff' }}>
+                {confirmedState.booking.pickupLocation} ➔ {confirmedState.booking.dropLocation}
+              </div>
+              <div style={{ color: '#a7bce2', fontSize: 11, marginTop: 2 }}>
+                {confirmedState.booking.journeyDate} • {confirmedState.booking.pickupTime} • {confirmedState.booking.passengerCount} Pax
+              </div>
+              <div className="mt-row" style={{ marginTop: 7, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                <div>
+                  <div style={{ fontWeight: 800, color: '#ffc107' }} data-testid="assigned-car-label">
+                    {confirmedState.assignedVehicle.modelName} • {confirmedState.assignedVehicle.regNumber}
+                  </div>
+                  <div style={{ fontSize: 10.5, color: '#e6f0ff' }}>
+                    Driver: {confirmedState.assignedVehicle.driverName} ({confirmedState.assignedVehicle.driverMobile})
+                  </div>
+                </div>
+                <a
+                  href={`tel:${confirmedState.assignedVehicle.driverMobile}`}
+                  className="mt-pill-btn mt-pill-cyan"
+                  style={{ textDecoration: 'none', minHeight: 32, fontSize: 11 }}
+                >
+                  <Phone size={12} />
+                  <span>Call</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          {/* Live Owner & Driver Dispatch Alert + 60-Second Auto-Fallback Rule */}
+          <div className="mt-wizard-card" data-testid="dispatch-alert-panel">
+            <div className="mt-row">
+              <span style={{ fontSize: 11, fontWeight: 800, color: '#00e5ff' }}>
+                {isTa ? 'உரிமையாளர் & ஓட்டுநர் Dispatch எச்சரிக்கை' : 'OWNER & DRIVER DISPATCH ALERT'}
+              </span>
+              {confirmedState.dispatchStatus === 'AWAITING_ACCEPT' && (
+                <span className="mt-badge mt-badge-gold" data-testid="dispatch-countdown">
+                  ⏱ {confirmedState.remainingSec}s
+                </span>
+              )}
+              {confirmedState.dispatchStatus === 'ACCEPTED' && (
+                <span className="mt-badge mt-badge-green" data-testid="dispatch-accepted-badge">
+                  ✓ ACCEPTED
+                </span>
+              )}
+            </div>
+
+            {confirmedState.dispatchStatus === 'AWAITING_ACCEPT' && (
+              <>
+                <div style={{ fontSize: 11, color: '#a7bce2', marginTop: 5 }}>
+                  {isTa
+                    ? '60 வினாடிகளுக்குள் ஏற்காவிட்டாலோ அல்லது "Unavailable" என குறித்தாலோ அடுத்த தயார் கார் தானாக ஒதுக்கப்படும்.'
+                    : 'Auto-Fallback active: If unanswered in 60s or marked Unavailable, MAX TRACK auto-reassigns the next active cab in this class.'}
+                </div>
+                <div className="mt-dispatch-timer-bar">
+                  <div
+                    className="mt-dispatch-timer-fill"
+                    style={{ width: `${Math.round((confirmedState.remainingSec / 60) * 100)}%` }}
+                  />
+                </div>
+                <div className="mt-grid-2" style={{ gap: 7, marginTop: 8 }}>
+                  <button
+                    type="button"
+                    className="mt-pill-btn mt-pill-gold"
+                    style={{ justifyContent: 'center', minHeight: 38, fontSize: 11.5 }}
+                    onClick={() => {
+                      setConfirmedState((prev) =>
+                        prev ? { ...prev, dispatchStatus: 'ACCEPTED' } : prev
+                      );
+                      onNotify?.(
+                        `Driver ${confirmedState.assignedVehicle.driverName} (${confirmedState.assignedVehicle.regNumber}) accepted dispatch!`
+                      );
+                    }}
+                    data-testid="driver-accept-btn"
+                  >
+                    <CheckCircle2 size={13} />
+                    <span>{isTa ? 'ஓட்டுநர் ஏற்றுக்கொள்' : 'Accept Dispatch'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mt-btn-outline"
+                    style={{
+                      minHeight: 38,
+                      fontSize: 11.5,
+                      borderColor: 'rgba(255, 82, 82, 0.55)',
+                      color: '#ff8a80'
+                    }}
+                    onClick={() => void triggerAutoFallback('UNAVAILABLE')}
+                    data-testid="driver-unavailable-btn"
+                  >
+                    <RefreshCw size={13} />
+                    <span>{isTa ? 'கிடைக்கவில்லை (மாற்று)' : 'Mark Unavailable'}</span>
+                  </button>
+                </div>
+              </>
+            )}
+
+            {confirmedState.dispatchStatus === 'ACCEPTED' && (
+              <div style={{ fontSize: 11.5, color: '#00e676', marginTop: 6, fontWeight: 700 }}>
+                ✓ {confirmedState.assignedVehicle.driverName} ({confirmedState.assignedVehicle.regNumber}) is confirmed and ready for pickup.
+              </div>
+            )}
+
+            {confirmedState.fallbackHistory.length > 0 && (
+              <div
+                style={{
+                  marginTop: 7,
+                  padding: '6px 8px',
+                  borderRadius: 9,
+                  background: 'rgba(255, 193, 7, 0.12)',
+                  border: '1px solid rgba(255, 193, 7, 0.4)',
+                  fontSize: 10.5,
+                  color: '#ffe082',
+                  display: 'grid',
+                  gap: 3
+                }}
+                data-testid="fallback-history-banner"
+              >
+                {confirmedState.fallbackHistory.map((item, idx) => (
+                  <div key={idx}>⚡ {item}</div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Quick Post-Booking Navigation Actions */}
+          <div className="mt-grid-2" style={{ gap: 7, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="mt-btn-gold"
+              style={{ minHeight: 42, fontSize: 12 }}
+              onClick={() => onNavigateTrack(confirmedState.booking.id)}
+              data-testid="post-book-live-track-btn"
+            >
+              <Navigation size={14} />
+              <span>{isTa ? 'நேரடி கண்காணிப்பு' : 'LIVE TRACK'}</span>
+            </button>
+            <button
+              type="button"
+              className="mt-btn-outline mt-btn-whatsapp"
+              style={{ minHeight: 42, fontSize: 12 }}
+              onClick={() => setShowWhatsAppModal(true)}
+            >
+              <MessageCircle size={14} />
+              <span>WhatsApp Card</span>
+            </button>
+          </div>
+
+          <div className="mt-grid-2" style={{ gap: 7, flexShrink: 0 }}>
+            <button
+              type="button"
+              className="mt-btn-outline"
+              style={{ minHeight: 40, fontSize: 11.5 }}
+              onClick={onNavigateTrips}
+            >
+              {strings.viewMyTrips}
+            </button>
+            <button
+              type="button"
+              className="mt-btn-outline"
+              style={{ minHeight: 40, fontSize: 11.5 }}
+              onClick={handleResetWizard}
+              data-testid="book-another-cab-btn"
+            >
+              {isTa ? '+ புதிய முன்பதிவு' : '+ New Booking'}
+            </button>
+          </div>
+          <button
+            type="button"
+            className="mt-chip"
+            style={{ justifyContent: 'center', fontSize: 10.5 }}
+            onClick={onNavigateFleet}
+          >
+            {strings.openDispatchQueue}
+          </button>
+        </div>
+      )}
+
+      {showWhatsAppModal && liveConfirmedBooking && (
+        <WhatsAppDispatchModal
+          booking={liveConfirmedBooking}
+          vehicles={vehicles}
+          strings={strings}
+          onClose={() => setShowWhatsAppModal(false)}
+        />
+      )}
+    </div>
   );
 };

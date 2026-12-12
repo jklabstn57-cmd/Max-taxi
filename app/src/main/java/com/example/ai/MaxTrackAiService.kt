@@ -4,7 +4,10 @@ import com.example.data.model.Booking
 import com.example.data.model.BookingStatus
 import com.example.data.model.DindigulLocations
 import com.example.data.model.FleetVehicle
+import com.example.data.model.SlotAvailabilityEngine
+import com.example.data.model.SlotVehicleOffer
 import com.example.data.model.TariffPlan
+import com.example.data.model.TripRouteMode
 import com.example.data.model.TripType
 import com.example.data.model.VehicleAvailability
 import com.example.data.model.VehicleSeatCategory
@@ -36,12 +39,16 @@ data class ParsedQuickBooking(
     val pickup: String,
     val drop: String,
     val tripType: TripType,
+    val routeMode: TripRouteMode = TripRouteMode.ONE_WAY,
+    val hasSightseeingHalt: Boolean = false,
+    val estimatedDurationLabel: String = "",
     val journeyDateLabel: String,
     val journeyDateEpochDay: Long,
     val pickupTime: String,
     val passengers: Long,
     val vehicleCategory: VehicleSeatCategory,
     val notes: String,
+    val matchingCarsSummary: String = "",
     val usedCloudAi: Boolean,
     val engineLabel: String,
     val summaryText: String
@@ -267,10 +274,13 @@ object MaxTrackAiService {
 
     suspend fun parseQuickBook(
         userPrompt: String,
-        language: AppLanguage
+        language: AppLanguage,
+        vehicles: List<FleetVehicle> = emptyList(),
+        existingBookings: List<Booking> = emptyList(),
+        tariffs: List<TariffPlan> = emptyList()
     ): ParsedQuickBooking {
         val trimmed = userPrompt.trim()
-        val fallback = parseLocalQuickBook(trimmed, language)
+        val fallback = parseLocalQuickBook(trimmed, language, vehicles, existingBookings, tariffs)
         if (trimmed.isEmpty()) return fallback
 
         val schema = Schema.obj(
@@ -278,16 +288,18 @@ object MaxTrackAiService {
                 "pickup" to Schema.string("Pickup location in or around Dindigul"),
                 "drop" to Schema.string("Drop destination"),
                 "tripType" to Schema.enumeration(listOf("LOCAL", "OUTSTATION", "AIRPORT")),
+                "routeMode" to Schema.enumeration(listOf("ONE_WAY", "ROUND_TRIP")),
+                "hasSightseeingHalt" to Schema.boolean("True if customer mentions temple visit, darshan, or sightseeing halt"),
                 "dayOffset" to Schema.integer("Days from today: 0 for today, 1 for tomorrow, 2 for day after"),
-                "pickupTime" to Schema.string("Time in hh:mm AM/PM format, e.g., 06:00 AM"),
+                "pickupTime" to Schema.string("Time in hh:mm AM/PM format, e.g., 05:00 PM"),
                 "passengers" to Schema.integer("Passenger count between 1 and 17"),
                 "vehicleCategory" to Schema.enumeration(listOf("SEATER_4", "SEATER_7", "SEATER_12_PLUS")),
-                "notes" to Schema.string("Short optional trip note like Round Trip or flight info")
+                "notes" to Schema.string("Short optional trip note like Round Trip with temple halt")
             )
         )
 
         val aiPrompt = """
-            You are MAX TRACK Call Taxi Dindigul (Tamil Nadu, India) booking extractor.
+            You are MAX TRACK Call Taxi Dindigul (Tamil Nadu, India) bilingual AI Trip & Fleet Concierge.
             Parse this Tamil, Tanglish, or English taxi booking request:
             "$trimmed"
             Default pickup is "Dindigul Bus Stand" if omitted.
@@ -303,6 +315,14 @@ object MaxTrackAiService {
             val pickup = obj.optString("pickup").ifBlank { fallback.pickup }
             val drop = obj.optString("drop").ifBlank { fallback.drop }
             val tripType = TripType.fromRaw(obj.optString("tripType").ifBlank { fallback.tripType.name })
+            val routeMode = if (obj.optString("routeMode").equals("ROUND_TRIP", ignoreCase = true)) {
+                TripRouteMode.ROUND_TRIP
+            } else if (obj.optString("routeMode").equals("ONE_WAY", ignoreCase = true)) {
+                TripRouteMode.ONE_WAY
+            } else {
+                fallback.routeMode
+            }
+            val hasHalt = if (obj.has("hasSightseeingHalt")) obj.optBoolean("hasSightseeingHalt") else fallback.hasSightseeingHalt
             val dayOffset = obj.optInt("dayOffset", 0).coerceIn(0, 60)
             val epochDay = currentEpochDay() + dayOffset
             val dateLabel = formatEpochDayLabel(epochDay)
@@ -312,28 +332,42 @@ object MaxTrackAiService {
                 obj.optString("vehicleCategory").ifBlank { fallback.vehicleCategory.name }
             )
             val notes = obj.optString("notes").ifBlank { fallback.notes }
+            val (carsSummary, durLabel) = buildCarsSummary(
+                pickup, drop, tripType, routeMode, epochDay, time, pax.toInt(), hasHalt,
+                vehicles, existingBookings, tariffs, language
+            )
             ParsedQuickBooking(
                 pickup = pickup,
                 drop = drop,
                 tripType = tripType,
+                routeMode = routeMode,
+                hasSightseeingHalt = hasHalt,
+                estimatedDurationLabel = durLabel,
                 journeyDateLabel = dateLabel,
                 journeyDateEpochDay = epochDay,
                 pickupTime = time,
                 passengers = pax,
                 vehicleCategory = category,
                 notes = notes,
+                matchingCarsSummary = carsSummary,
                 usedCloudAi = true,
-                engineLabel = "Firebase Gemini AI",
+                engineLabel = "Firebase Gemini Concierge",
                 summaryText = if (language == AppLanguage.TA) {
-                    "✨ AI நிரப்பியது: $pickup → $drop • $dateLabel $time"
+                    "✨ AI நிரப்பியது: $pickup → $drop • ${if (routeMode == TripRouteMode.ROUND_TRIP) "போய் வர" else "ஒரு வழி"} • $time"
                 } else {
-                    "✨ Gemini AI filled: $pickup → $drop • $dateLabel $time"
+                    "✨ Gemini AI filled: $pickup → $drop • ${if (routeMode == TripRouteMode.ROUND_TRIP) "Round-Trip" else "One-Way"} • $time"
                 }
             )
         }.getOrElse { fallback }
     }
 
-    fun parseLocalQuickBook(prompt: String, language: AppLanguage): ParsedQuickBooking {
+    fun parseLocalQuickBook(
+        prompt: String,
+        language: AppLanguage,
+        vehicles: List<FleetVehicle> = emptyList(),
+        existingBookings: List<Booking> = emptyList(),
+        tariffs: List<TariffPlan> = emptyList()
+    ): ParsedQuickBooking {
         val lower = prompt.lowercase()
         val matched = findPlaces(prompt)
 
@@ -372,52 +406,192 @@ object MaxTrackAiService {
         val dateLabel = formatEpochDayLabel(epochDay)
         val pickupTime = parseTimeString(prompt)
 
-        val paxRegex = Regex("(\\d{1,2})\\s*(pax|people|persons|members|passengers|பேர்|நபர்|seats)", RegexOption.IGNORE_CASE)
-        var passengers = paxRegex.find(prompt)?.groupValues?.get(1)?.toLongOrNull()?.coerceIn(1L, 17L) ?: 2L
+        var passengers = parsePassengersCount(lower)
 
         val category = when {
             "tempo" in lower || "12" in lower || "14" in lower || "டெம்போ" in lower || passengers > 7L -> {
                 if (passengers <= 7L) passengers = 10L
                 VehicleSeatCategory.SEATER_12_PLUS
             }
-            "innova" in lower || "suv" in lower || "7 seater" in lower || "7-seater" in lower ||
-                "7 சீட்டர்" in lower || "இன்னோவா" in lower || passengers > 4L -> {
-                if (passengers <= 4L) passengers = 6L
+            "innova" in lower || "suv" in lower || "tavera" in lower || "marazzo" in lower ||
+                "7 seater" in lower || "7-seater" in lower || "7 சீட்டர்" in lower ||
+                "இன்னோவா" in lower || passengers > 4L -> {
+                if (passengers <= 4L) passengers = 5L
                 VehicleSeatCategory.SEATER_7
             }
             else -> VehicleSeatCategory.SEATER_4
         }
 
+        val isRound = "round" in lower || "return" in lower || "back to" in lower ||
+            "போய் வர" in lower || "திரும்ப" in lower || "விட்ரனும்" in lower || "சுத்தி பார்த்துட்டு" in lower
+        val hasHalt = "கோயிலை" in lower || "கோவில்" in lower || "சுத்தி" in lower ||
+            "darshan" in lower || "sightseeing" in lower || "temple" in lower || "viewpoint" in lower
+        val routeMode = if (isRound) TripRouteMode.ROUND_TRIP else TripRouteMode.ONE_WAY
+
         val dropPlace = matched.firstOrNull { it.first.canonical == drop }?.first
         val tripType = when {
             "airport" in lower || "flight" in lower || "விமான" in lower || "ஏர்போர்ட்" in lower ||
                 dropPlace?.tripType == TripType.AIRPORT -> TripType.AIRPORT
-            "outstation" in lower || "round" in lower || "வெளியூர்" in lower ||
+            "outstation" in lower || isRound || "வெளியூர்" in lower ||
                 dropPlace?.tripType == TripType.OUTSTATION -> TripType.OUTSTATION
             else -> TripType.LOCAL
         }
 
-        val isRound = "round" in lower || "return" in lower || "போய் வர" in lower || "திரும்ப" in lower
-        val notes = if (isRound) "AI Quick Book: Round Trip requested" else "AI Quick Book auto-filled"
+        val notes = when {
+            isRound && hasHalt -> "Round-Trip with temple/sightseeing halt"
+            isRound -> "Round-Trip return booking"
+            else -> "AI Concierge auto-filled"
+        }
+
+        val (carsSummary, durLabel) = buildCarsSummary(
+            pickup, drop, tripType, routeMode, epochDay, pickupTime, passengers.toInt(), hasHalt,
+            vehicles, existingBookings, tariffs, language
+        )
 
         return ParsedQuickBooking(
             pickup = pickup,
             drop = drop,
             tripType = tripType,
+            routeMode = routeMode,
+            hasSightseeingHalt = hasHalt,
+            estimatedDurationLabel = durLabel,
             journeyDateLabel = dateLabel,
             journeyDateEpochDay = epochDay,
             pickupTime = pickupTime,
             passengers = passengers,
             vehicleCategory = category,
             notes = notes,
+            matchingCarsSummary = carsSummary,
             usedCloudAi = false,
-            engineLabel = if (language == AppLanguage.TA) "ஸ்மார்ட் உள்ளூர் AI (ஆஃப்லைன்)" else "Smart Offline Parser",
+            engineLabel = if (language == AppLanguage.TA) "ஸ்மார்ட் தமிழ்/EN AI Concierge" else "MAX TRACK Smart Concierge",
             summaryText = if (language == AppLanguage.TA) {
-                "$pickup → $drop • $dateLabel $pickupTime • $passengers பேர்"
+                "$pickup → $drop • ${if (isRound) "போய் வர (Return)" else "ஒரு வழி"} • $pickupTime • $passengers பேர்"
             } else {
-                "$pickup → $drop • $dateLabel $pickupTime • $passengers Pax"
+                "$pickup → $drop • ${if (isRound) "Round-Trip" else "One-Way"} • $pickupTime • $passengers Pax"
             }
         )
+    }
+
+    private fun parsePassengersCount(lower: String): Long {
+        val paxRegex = Regex("(\\d{1,2})\\s*(pax|people|persons|members|passengers|பேர்|நபர்|seats)", RegexOption.IGNORE_CASE)
+        paxRegex.find(lower)?.groupValues?.get(1)?.toLongOrNull()?.let { return it.coerceIn(1L, 17L) }
+        val words = listOf(
+            Regex("\\b(twelve|12)\\b|பன்னிரண்டு|பன்னெண்டு") to 12L,
+            Regex("\\b(ten|10)\\b|பத்து") to 10L,
+            Regex("\\b(nine|9)\\b|ஒன்பது") to 9L,
+            Regex("\\b(eight|8)\\b|எட்டு") to 8L,
+            Regex("\\b(seven|7)\\b|ஏழு") to 7L,
+            Regex("\\b(six|6)\\b|ஆறு") to 6L,
+            Regex("\\b(five|5)\\b|அஞ்சு|ஐந்து") to 5L,
+            Regex("\\b(four|4)\\b|நாலு|நான்கு") to 4L,
+            Regex("\\b(three|3)\\b|மூணு|மூன்று") to 3L,
+            Regex("\\b(two|2)\\b|ரெண்டு|இரண்டு") to 2L,
+            Regex("\\b(one|1)\\b|ஒண்ணு|ஒருவர்") to 1L
+        )
+        for ((rx, count) in words) {
+            if (rx.containsMatchIn(lower)) return count
+        }
+        return 2L
+    }
+
+    private fun buildCarsSummary(
+        pickup: String,
+        drop: String,
+        tripType: TripType,
+        routeMode: TripRouteMode,
+        epochDay: Long,
+        pickupTime: String,
+        passengers: Int,
+        hasHalt: Boolean,
+        vehicles: List<FleetVehicle>,
+        existingBookings: List<Booking>,
+        tariffs: List<TariffPlan>,
+        language: AppLanguage
+    ): Pair<String, String> {
+        val dur = SlotAvailabilityEngine.estimateTripDuration(pickup, drop, tripType, routeMode, hasHalt)
+        val durLabel = if (dur.haltMinutes > 0) {
+            "${dur.formattedDuration} (incl. ${dur.haltMinutes / 60}h halt)"
+        } else {
+            dur.formattedDuration
+        }
+        if (vehicles.isEmpty()) return "" to durLabel
+
+        val slot = SlotAvailabilityEngine.evaluateFleetSlotAvailability(
+            vehicles = vehicles,
+            existingBookings = existingBookings,
+            tariffs = tariffs,
+            pickup = pickup,
+            drop = drop,
+            tripType = tripType,
+            routeMode = routeMode,
+            journeyDateEpochDay = epochDay,
+            pickupTime12h = pickupTime,
+            passengerCount = passengers,
+            hasSightseeingHalt = hasHalt
+        )
+        if (slot.activeOffers.isEmpty()) {
+            val emptyMsg = if (language == AppLanguage.TA) {
+                "இந்த நேரத்திற்கு $passengers பேருக்கான கார்கள் பிஸியாக உள்ளன — நேரத்தை சிறிது மாற்றவும்."
+            } else {
+                "No active ${passengers}+ seater cabs free in this exact slot — try shifting pickup time."
+            }
+            return emptyMsg to durLabel
+        }
+        val topModels = slot.activeOffers.take(3).joinToString(" • ") {
+            "${it.vehicle.modelName} (₹${it.acFareInr} AC / ₹${it.nonAcFareInr} Non-AC)"
+        }
+        val summary = if (language == AppLanguage.TA) {
+            "${slot.activeOffers.size} கார்கள் தயார் (${slot.window.startLabel}–${slot.window.endLabel}, ~$durLabel): $topModels"
+        } else {
+            "${slot.activeOffers.size} active cabs available (${slot.window.startLabel}–${slot.window.endLabel}, ~$durLabel): $topModels"
+        }
+        return summary to durLabel
+    }
+
+    suspend fun explainAvailableCars(
+        offers: List<SlotVehicleOffer>,
+        pickup: String,
+        drop: String,
+        routeMode: TripRouteMode,
+        passengers: Int,
+        durationLabel: String,
+        language: AppLanguage
+    ): Pair<String, String> {
+        if (offers.isEmpty()) {
+            return (if (language == AppLanguage.TA) "AI கார் ஆலோசகர்" else "AI Car Advisor") to
+                (if (language == AppLanguage.TA) {
+                    "இந்த நேரத்தில் கார்கள் கிடைக்கவில்லை. நேரத்தை சிறிது மாற்றி பார்க்கவும்."
+                } else {
+                    "All matching vehicles have overlapping slots. Adjust pickup time by 30–60 mins."
+                })
+        }
+        val top = offers.take(4)
+        val best = top.first()
+        val premium = top.firstOrNull {
+            val m = it.vehicle.modelName.lowercase()
+            "crysta" in m || "hycross" in m || "urbania" in m
+        } ?: top.last()
+
+        val localAdvice = if (language == AppLanguage.TA) {
+            "$pickup → $drop (${if (routeMode == TripRouteMode.ROUND_TRIP) "போய் வர" else "ஒரு வழி"}, $passengers பேர், ~$durationLabel): ${offers.size} கார்கள் தயார். சிக்கன தேர்வு: ${best.vehicle.modelName} (${best.vehicle.seatCapacity}S) — AC ₹${best.acFareInr} (₹${best.perKmAcInr}/km) / Non-AC ₹${best.nonAcFareInr}. சொகுசு தேர்வு: ${premium.vehicle.modelName} — ${premium.comfortNote} (AC ₹${premium.acFareInr})."
+        } else {
+            "For $pickup → $drop (${if (routeMode == TripRouteMode.ROUND_TRIP) "Round-Trip" else "One-Way"}, $passengers Pax, ~$durationLabel), ${offers.size} active cabs fit your slot. Best Value: ${best.vehicle.modelName} (${best.vehicle.seatCapacity} seats, ${best.luggageBags} bags) at ₹${best.acFareInr} AC (₹${best.perKmAcInr}/km) or ₹${best.nonAcFareInr} Non-AC (save ₹${best.acFareInr - best.nonAcFareInr}). Comfort Pick: ${premium.vehicle.modelName} (${premium.comfortNote}) at ₹${premium.acFareInr} AC."
+        }
+
+        val prompt = """
+            You are MAX TRACK Call Taxi Dindigul's AI Fleet Concierge.
+            Trip: $pickup to $drop, ${routeMode.name}, $passengers passengers, est. duration $durationLabel.
+            Active available cars:
+            ${top.joinToString("\n") { "- ${it.vehicle.modelName} (${it.vehicle.regNumber}, ${it.vehicle.seatCapacity}S, ${it.luggageBags} bags): AC ₹${it.acFareInr} (₹${it.perKmAcInr}/km), Non-AC ₹${it.nonAcFareInr} — ${it.comfortNote}" }}
+            Write a crisp 3-sentence comparison in ${if (language == AppLanguage.TA) "Tamil (தமிழ்)" else "English"} covering comfort, AC vs Non-AC rate savings, and best pick. Plain text only.
+        """.trimIndent()
+
+        val aiText = generateStreamedTextWithFailover(prompt, responseSchema = null)
+        return if (!aiText.isNullOrBlank()) {
+            "Firebase Gemini Car Advisor" to aiText.replace("**", "").trim()
+        } else {
+            (if (language == AppLanguage.TA) "MAX TRACK AI கார் ஆலோசகர்" else "MAX TRACK AI Car Advisor") to localAdvice
+        }
     }
 
     suspend fun adviseTripFare(
@@ -521,23 +695,33 @@ object MaxTrackAiService {
             }
         }
 
+        val isHill = com.example.data.model.TourAndTariffEngine.isHillDestination("$pickup $drop")
+        val ownerHillCharge = if (isHill) com.example.data.model.TourAndTariffEngine.extractHillChargeInr(tariff) else 0L
         val singleToll = dropKnown?.tollPermitInr ?: if (tripMode == AdvisorTripMode.LOCAL_PACKAGE) 0L else 90L
-        val tollPermit = if (tripMode == AdvisorTripMode.ROUND_TRIP) (singleToll * 1.6).roundToLong() else singleToll
+        val tollPermit = (if (tripMode == AdvisorTripMode.ROUND_TRIP) (singleToll * 1.6).roundToLong() else singleToll) + ownerHillCharge
         val oneWayMins = dropKnown?.durationMinutes ?: maxOf(20, (oneWayKm * 60) / 48)
         val totalMins = if (tripMode == AdvisorTripMode.ROUND_TRIP) oneWayMins * 2 else oneWayMins
         val durationStr = formatDuration(totalMins, language)
 
-        val tollNotes = listOf(
-            if (dropKnown != null) {
-                if (language == AppLanguage.TA) dropKnown.permitNoteTa else dropKnown.permitNoteEn
-            } else if (tollPermit > 0L) {
-                if (language == AppLanguage.TA) "நெடுஞ்சாலை சுங்கம் & பார்க்கிங் சுமார் ₹$tollPermit (உண்மையான ரசீதுப்படி)."
-                else "Highway FASTag tolls & parking approx. ₹$tollPermit (billed at actuals)."
-            } else {
-                if (language == AppLanguage.TA) "உள்ளூர் வழித்தடம் — சுங்கக் கட்டணம் இல்லை."
-                else "Dindigul local zone — no highway tolls."
+        val tollNotes = buildList {
+            if (ownerHillCharge > 0L) {
+                add(
+                    if (language == AppLanguage.TA) "உரிமையாளர் மலைப்பாதை கட்டணம் (Hill Charge): ₹$ownerHillCharge சேர்க்கப்பட்டுள்ளது."
+                    else "Owner live Hill Station Charge applied: ₹$ownerHillCharge."
+                )
             }
-        )
+            add(
+                if (dropKnown != null) {
+                    if (language == AppLanguage.TA) dropKnown.permitNoteTa else dropKnown.permitNoteEn
+                } else if (tollPermit > 0L) {
+                    if (language == AppLanguage.TA) "நெடுஞ்சாலை சுங்கம் & பார்க்கிங் சுமார் ₹$tollPermit (உண்மையான ரசீதுப்படி)."
+                    else "Highway FASTag tolls & parking approx. ₹$tollPermit (billed at actuals)."
+                } else {
+                    if (language == AppLanguage.TA) "உள்ளூர் வழித்தடம் — சுங்கக் கட்டணம் இல்லை."
+                    else "Dindigul local zone — no highway tolls."
+                }
+            )
+        }
 
         val highlights = if (language == AppLanguage.TA) {
             listOf(
@@ -739,12 +923,13 @@ object MaxTrackAiService {
             val suffix = m.groupValues[3].uppercase()
             return String.format(Locale.US, "%02d:%02d %s", hr, min, suffix)
         }
-        val tamilRegex = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(மணி|mani|o'?clock)", RegexOption.IGNORE_CASE)
+        val tamilRegex = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(மணி|மணிக்கு|mani|o'?clock)", RegexOption.IGNORE_CASE)
         tamilRegex.find(lower)?.let { m ->
             val hr = m.groupValues[1].toIntOrNull()?.coerceIn(1, 12) ?: 8
             val min = m.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
-            val isPm = "மாலை" in lower || "இரவு" in lower || "மதியம்" in lower || "evening" in lower || "night" in lower
-            val isAm = "காலை" in lower || "morning" in lower || "early" in lower
+            val isPm = "சாயந்திரம்" in lower || "சாயங்காலம்" in lower || "மாலை" in lower ||
+                "இரவு" in lower || "மதியம்" in lower || "evening" in lower || "night" in lower || "afternoon" in lower
+            val isAm = "காலை" in lower || "அதிகாலை" in lower || "morning" in lower || "early" in lower
             val suffix = if (isPm) "PM" else if (isAm) "AM" else if (hr in 5..11) "AM" else "PM"
             return String.format(Locale.US, "%02d:%02d %s", hr, min, suffix)
         }
@@ -752,7 +937,7 @@ object MaxTrackAiService {
             "அதிகாலை" in lower || "early morning" in lower -> "05:30 AM"
             "காலை" in lower || "morning" in lower -> "07:00 AM"
             "மதியம்" in lower || "afternoon" in lower -> "02:00 PM"
-            "மாலை" in lower || "evening" in lower -> "06:00 PM"
+            "மாலை" in lower || "சாயந்திரம்" in lower || "சாயங்காலம்" in lower || "evening" in lower -> "05:00 PM"
             "இரவு" in lower || "night" in lower -> "09:00 PM"
             else -> "08:00 AM"
         }
