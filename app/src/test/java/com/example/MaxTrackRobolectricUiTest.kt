@@ -71,7 +71,7 @@ class MaxTrackRobolectricUiTest {
     }
 
     @Test
-    fun `positive - bilingual Tamil and English toggle and 4-role Profiles modal from Global Title Card`() {
+    fun `positive - Tamil default core language, segmented Tamil-EN toggle, minimalist header, and decluttered Tab 1`() {
         val fake = FakeMaxTrackDataSource()
         composeRule.setContent {
             MaxTrackTheme {
@@ -80,25 +80,32 @@ class MaxTrackRobolectricUiTest {
         }
         composeRule.waitForIdle()
 
-        // Toggle English -> Tamil live without restart
-        composeRule.onNodeWithTag("header_language_toggle").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("திண்டுக்கல்").assertIsDisplayed()
+        // Default language MUST be Tamil on launch
+        composeRule.onNodeWithTag("header_language_toggle").assertIsDisplayed()
+        composeRule.onNodeWithTag("lang_opt_ta").assertIsDisplayed()
+        composeRule.onNodeWithTag("lang_opt_en").assertIsDisplayed()
+        composeRule.onNodeWithTag("header_emergency_call_button").assertIsDisplayed()
+        composeRule.onNodeWithText("பிக்-அப் இடம்").assertIsDisplayed()
+        composeRule.onNodeWithText("செல்லும் இடம்").assertIsDisplayed()
+        composeRule.onNodeWithText("கார்களைப் பார்க்கவும்").assertIsDisplayed()
+        composeRule.onNodeWithTag("use_my_location_btn").assertIsDisplayed()
 
-        // Toggle back Tamil -> English
-        composeRule.onNodeWithTag("header_language_toggle").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("DINDIGUL").assertIsDisplayed()
+        // Zero header clutter or floating suggestion / preset location chips
+        assertTrue(composeRule.onAllNodesWithTag("header_profile_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("ai_sample_tamil_btn").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("ai_sample_sabarimala_btn").fetchSemanticsNodes().isEmpty())
 
-        // Open User Profiles from Home Screen Global Title Card avatar
-        composeRule.onNodeWithTag("header_profile_button").performClick()
+        // Switch Tamil -> English via segmented pill
+        composeRule.onNodeWithTag("lang_opt_en").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("user_profiles_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("profile_role_tab_customer").assertIsDisplayed()
-        composeRule.onNodeWithTag("profile_role_tab_driver").assertIsDisplayed()
-        composeRule.onNodeWithTag("profile_role_tab_manager").assertIsDisplayed()
-        composeRule.onNodeWithTag("profile_role_tab_owner").assertIsDisplayed()
-        composeRule.onNodeWithTag("profile_pick_photo_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Pickup Location").assertIsDisplayed()
+        composeRule.onNodeWithText("Drop Location").assertIsDisplayed()
+        composeRule.onNodeWithText("View Available Cabs").assertIsDisplayed()
+
+        // Switch back English -> Tamil via segmented pill
+        composeRule.onNodeWithTag("lang_opt_ta").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("பிக்-அப் இடம்").assertIsDisplayed()
     }
 
     @Test
@@ -125,7 +132,7 @@ class MaxTrackRobolectricUiTest {
     }
 
     @Test
-    fun `positive - Travel Consultant dialog opens, shows Sabarimala live-tariff breakdown, and dispatches booking to Fleet`() {
+    fun `positive - Travel Consultant dialog opens from clean AI bar, shows Sabarimala live-tariff breakdown, and dispatches booking to Fleet`() {
         val fake = FakeMaxTrackDataSource()
         val initialCount = fake.bookingsFlow.value.size
 
@@ -136,12 +143,12 @@ class MaxTrackRobolectricUiTest {
         }
         composeRule.waitForIdle()
 
-        // Open Live Travel Consultant dialog from Tab 1
-        composeRule.onNodeWithTag("open_travel_consultant_btn").performClick()
+        // Open Live Travel Consultant dialog from the minimalist Tab 1 AI bar sparkle button
+        composeRule.onNodeWithTag("ai_concierge_parse_btn").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("travel_consultant_dialog").assertIsDisplayed()
 
-        // Tap Sabarimala 2d • 7 Pax AC sample chip
+        // Tap Sabarimala 2d • 7 Pax AC sample chip inside Consultant modal
         composeRule.onNodeWithTag("consultant_sample_sabarimala_en").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             composeRule.onAllNodesWithTag("consultant_fare_breakdown").fetchSemanticsNodes().isNotEmpty()
@@ -158,5 +165,42 @@ class MaxTrackRobolectricUiTest {
                 it.dropLocation == "Sabarimala (Pamba / Nilakkal)" && it.passengerCount == 7L
             }
         )
+    }
+
+    @Test
+    fun `positive - 6-tile quick destination bar auto-fills route, More tile opens 100+ directory in Tab 3, and tapping any tile transfers back to My Trip`() {
+        val fake = FakeMaxTrackDataSource()
+        assertTrue(com.example.data.model.DestinationDirectory.allDestinations.size >= 100)
+
+        composeRule.setContent {
+            MaxTrackTheme {
+                MaxTrackAppRoot(dataSource = fake, startOnSplash = false)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 3x2 Quick Destination Grid appears directly on Tab 1
+        composeRule.onNodeWithTag("quick_dest_grid_6").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_tile_quick_tirupati_temple").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_dest_badge").assertIsDisplayed()
+
+        // Tap Tile 6 ("மேலும் / More +") -> switches directly to Tab 3 ("Tour") 100+ Directory
+        composeRule.onNodeWithTag("quick_tile_quick_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tour_packages_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("tour_search_input").assertIsDisplayed()
+
+        // Filter by Railway Stations & search Madurai Junction
+        composeRule.onNodeWithTag("tour_cat_tab_railway").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tour_search_input").performTextInput("Madurai")
+        composeRule.waitForIdle()
+
+        // Tap Madurai Junction tile -> transfers directly into Tab 1 ("My Trip")
+        composeRule.onNodeWithTag("tour_card_dest_madurai_jn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("wizard_step_1").assertIsDisplayed()
+        composeRule.onNodeWithText("Madurai Railway Junction (MDU)").assertExists()
     }
 }

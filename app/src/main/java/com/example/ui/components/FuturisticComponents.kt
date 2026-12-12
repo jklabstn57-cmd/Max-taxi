@@ -444,18 +444,18 @@ fun NetworkStatusBanner(
 
 @Composable
 fun MaxTrackTopHeader(
-    activeRole: UserRole,
-    onMenuClick: () -> Unit,
-    onProfileClick: () -> Unit,
+    onSelectLanguage: (com.example.ui.i18n.AppLanguage) -> Unit,
     onToggleLanguage: () -> Unit,
     onEmergencyCallClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val isTa = strings.language == com.example.ui.i18n.AppLanguage.TA
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = GlassSurfaceDark,
-        border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.35f))
+        border = BorderStroke(0.8.dp, MaxGoldBorder)
     ) {
         Column(
             modifier = Modifier
@@ -465,161 +465,115 @@ fun MaxTrackTopHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("header_menu_button")
+                // Brand Logo + Clean MAX TRACK Wordmark
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Menu,
-                        contentDescription = stringResource(R.string.cd_open_drawer),
-                        tint = MaxGold
+                    Image(
+                        painter = painterResource(id = R.drawable.max_track_logo),
+                        contentDescription = stringResource(R.string.cd_brand_logo),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, MaxGold.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
                     )
+                    MaxTrackWordmark(fontSize = 15.5.sp)
                 }
 
-                Image(
-                    painter = painterResource(id = R.drawable.max_track_logo),
-                    contentDescription = stringResource(R.string.cd_brand_logo),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .border(1.dp, MaxGold.copy(alpha = 0.85f), RoundedCornerShape(9.dp))
-                )
-
-                Spacer(Modifier.width(6.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MaxTrackWordmark(fontSize = 13.5.sp)
-                        Spacer(Modifier.width(4.dp))
+                // Minimalist Actions: Sleek [ தமிழ் | EN ] Segmented Pill + Emergency Call
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onToggleLanguage)
+                            .testTag("header_language_toggle"),
+                        color = MidnightNavy.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(ElectricBlue.copy(alpha = 0.25f))
-                                .border(0.6.dp, ElectricCyan.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (isTa) MaxGold else Color.Transparent)
+                                    .clickable { onSelectLanguage(com.example.ui.i18n.AppLanguage.TA) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("lang_opt_ta"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "தமிழ்",
+                                    color = if (isTa) MidnightNavy else TextSilverBlue,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (!isTa) MaxGold else Color.Transparent)
+                                    .clickable { onSelectLanguage(com.example.ui.i18n.AppLanguage.EN) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("lang_opt_en"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "EN",
+                                    color = if (!isTa) MidnightNavy else TextSilverBlue,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    // Compact 24x7 SOS Call Button
+                    Surface(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onEmergencyCallClick)
+                            .testTag("header_emergency_call_button"),
+                        color = StatusRedBg,
+                        border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.8f)),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.LocationOn,
-                                contentDescription = null,
-                                tint = ElectricCyan,
-                                modifier = Modifier.size(9.dp)
+                                imageVector = Icons.Rounded.Call,
+                                contentDescription = stringResource(R.string.cd_emergency_call),
+                                tint = MaxGold,
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(Modifier.width(2.dp))
                             Text(
-                                text = strings.locationShort,
+                                text = strings.sosBadge,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 7.5.sp,
-                                    color = ElectricCyan
+                                    fontSize = 10.sp,
+                                    color = TextPureWhite,
+                                    fontWeight = FontWeight.ExtraBold
                                 ),
                                 maxLines = 1
                             )
                         }
-                    }
-                    Text(
-                        text = strings.tagline,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
-                            color = TextSilverBlue,
-                            letterSpacing = 0.7.sp
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                // Instant EN / தமிழ் Language Switcher Pill
-                Surface(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onToggleLanguage)
-                        .testTag("header_language_toggle"),
-                    color = ElectricBlue.copy(alpha = 0.28f),
-                    border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.65f)),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = strings.language.toggleLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextPureWhite,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 10.sp
-                            ),
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(4.dp))
-
-                // User Profile Avatar Icon on Home Screen Global Title Card
-                Surface(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .clickable(onClick = onProfileClick)
-                        .testTag("header_profile_button"),
-                    color = MaxGold.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, MaxGold.copy(alpha = 0.85f)),
-                    shape = CircleShape
-                ) {
-                    Box(
-                        modifier = Modifier.size(40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccountCircle,
-                            contentDescription = "User Profiles (${activeRole.displayName})",
-                            tint = MaxGold,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(4.dp))
-
-                // Compact 24x7 SOS Call Button
-                Surface(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onEmergencyCallClick)
-                        .testTag("header_emergency_call_button"),
-                    color = StatusRedBg,
-                    border = BorderStroke(1.dp, StatusRed.copy(alpha = 0.8f)),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Call,
-                            contentDescription = stringResource(R.string.cd_emergency_call),
-                            tint = MaxGold,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = "SOS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
-                                color = TextPureWhite,
-                                fontWeight = FontWeight.ExtraBold
-                            ),
-                            maxLines = 1
-                        )
                     }
                 }
             }

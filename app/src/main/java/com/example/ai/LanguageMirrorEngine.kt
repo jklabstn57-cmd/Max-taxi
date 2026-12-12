@@ -45,11 +45,12 @@ STRICT AUTOMATIC LANGUAGE MIRRORING RULE (MANDATORY — NEVER VIOLATE):
 
     private val latinLetterRegex = Regex("[a-zA-Z]")
 
-    fun detectPromptLanguage(prompt: String, fallbackUiLanguage: AppLanguage = AppLanguage.EN): AppLanguage {
+    fun detectPromptLanguage(prompt: String, fallbackUiLanguage: AppLanguage = AppLanguage.TA): AppLanguage {
         val trimmed = prompt.trim()
         if (trimmed.isEmpty()) return fallbackUiLanguage
         if (tamilScriptRegex.containsMatchIn(trimmed)) return AppLanguage.TA
         if (tanglishWordRegex.containsMatchIn(trimmed)) return AppLanguage.TA
+        if (fallbackUiLanguage == AppLanguage.TA) return AppLanguage.TA
         if (latinLetterRegex.containsMatchIn(trimmed)) return AppLanguage.EN
         return fallbackUiLanguage
     }
@@ -62,9 +63,9 @@ STRICT AUTOMATIC LANGUAGE MIRRORING RULE (MANDATORY — NEVER VIOLATE):
 
     fun buildLanguageMirrorSystemInstruction(detectedLanguage: AppLanguage): String {
         val enforced = if (detectedLanguage == AppLanguage.TA) {
-            "DETECTED USER LANGUAGE: TAMIL / TANGLISH -> OUTPUT MUST BE 100% PURE NATURAL TAMIL SCRIPT (தமிழ்) ONLY. DO NOT WRITE ENGLISH SENTENCES."
+            "DETECTED / ACTIVE LANGUAGE: TAMIL (ta-IN) -> UNDERSTAND TAMIL, TANGLISH & MIXED ENGLISH WORDS SEAMLESSLY, AND OUTPUT 100% PURE NATURAL TAMIL SCRIPT (தமிழ்) ONLY. DO NOT WRITE ENGLISH SENTENCES."
         } else {
-            "DETECTED USER LANGUAGE: ENGLISH -> OUTPUT MUST BE 100% PURE NATURAL ENGLISH ONLY. DO NOT WRITE TAMIL SCRIPT."
+            "DETECTED / ACTIVE LANGUAGE: ENGLISH (en-IN) -> OUTPUT MUST BE 100% PURE NATURAL ENGLISH ONLY. DO NOT WRITE TAMIL SCRIPT."
         }
         return "${MAX_TRACK_LANGUAGE_MIRROR_SYSTEM_RULE.trim()}\n\n$enforced"
     }

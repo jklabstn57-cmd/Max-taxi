@@ -13,13 +13,19 @@ import com.example.data.model.FleetCategory
 import com.example.data.model.FleetExpansionConfig
 import com.example.data.model.FleetTier
 import com.example.data.model.FleetVehicle
+import com.example.data.model.GpsFixSample
+import com.example.data.model.GpsTelemetryStore
 import com.example.data.model.TariffPlan
+import com.example.data.model.TaxiMasterTelemetry
+import com.example.data.model.TollgateAnalyzer
+import com.example.data.model.TollgateRemoteConfig
 import com.example.data.model.TripType
 import com.example.data.model.UserProfileRecord
 import com.example.data.model.UserRole
 import com.example.data.model.ValidationResult
 import com.example.data.model.VehicleAvailability
 import com.example.data.model.VehicleSeatCategory
+import com.example.data.model.VehicleShiftTelemetry
 import com.example.data.model.currentEpochDay
 import com.example.ui.components.MainNavTab
 import com.example.ui.i18n.AppLanguage
@@ -58,7 +64,7 @@ class MaxTrackViewModel(
     private val _selectedTab = MutableStateFlow(MainNavTab.BOOK)
     val selectedTab: StateFlow<MainNavTab> = _selectedTab.asStateFlow()
 
-    private val _language = MutableStateFlow(AppLanguage.EN)
+    private val _language = MutableStateFlow(AppLanguage.TA)
     val language: StateFlow<AppLanguage> = _language.asStateFlow()
 
     private val _activeProfileRole = MutableStateFlow(UserRole.OWNER)
@@ -87,6 +93,11 @@ class MaxTrackViewModel(
 
     private val _expansionConfig = MutableStateFlow(FleetExpansionConfig())
     val expansionConfig: StateFlow<FleetExpansionConfig> = _expansionConfig.asStateFlow()
+
+    private val _tollgateConfig = MutableStateFlow(TollgateAnalyzer.getActiveConfig())
+    val tollgateConfig: StateFlow<TollgateRemoteConfig> = _tollgateConfig.asStateFlow()
+
+    val vehicleTelemetryMap: StateFlow<Map<String, VehicleShiftTelemetry>> = GpsTelemetryStore.telemetryMap
 
     val fleetSummary: StateFlow<FleetSummaryMetrics> = combine(
         _vehiclesState,
@@ -534,6 +545,80 @@ class MaxTrackViewModel(
             }.onFailure {
                 _statusBanner.value = it.localizedMessage ?: "Unable to update tariff"
             }
+        }
+    }
+
+    fun updateTollgateConfig(config: TollgateRemoteConfig) {
+        val sanitized = config.copy(
+            tollBufferPercent = config.tollBufferPercent.coerceIn(0, 50),
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        TollgateAnalyzer.updateActiveConfig(sanitized)
+        _tollgateConfig.value = sanitized
+        _statusBanner.value = if (_language.value == AppLanguage.TA) {
+            "டோல்கேட் விதிகள் (+${sanitized.tollBufferPercent}% பஃபர்) அனைத்து பக்கங்களிலும் புதுப்பிக்கப்பட்டது!"
+        } else {
+            "Tollgate rules (+${sanitized.tollBufferPercent}% buffer) synced across Booking, Tour, AI & Invoices!"
+        }
+    }
+
+    fun ensureTelemetryInitialized(
+        vehicles: List<FleetVehicle>,
+        taxiTelemetry: Map<String, TaxiMasterTelemetry>
+    ) {
+        GpsTelemetryStore.ensureInitialized(vehicles, taxiTelemetry)
+    }
+
+    fun startDriverShift(vehicle: FleetVehicle, morningOdometerKm: Int) {
+        GpsTelemetryStore.startDriverShift(vehicle, morningOdometerKm)
+        _statusBanner.value = if (_language.value == AppLanguage.TA) {
+            "${vehicle.regNumber} காலை ஓடோமீட்டர் $morningOdometerKm km — ஷிப்ட் & GPS தொடங்கியது!"
+        } else {
+            "Shift started for ${vehicle.regNumber} at $morningOdometerKm km with Live GPS."
+        }
+    }
+
+    fun recordGpsFix(vehicleId: String, fix: GpsFixSample) {
+        GpsTelemetryStore.recordGpsFix(vehicleId, fix)
+    }
+
+    fun endDriverShift(vehicleId: String) {
+        GpsTelemetryStore.endDriverShift(vehicleId)
+        _statusBanner.value = if (_language.value == AppLanguage.TA) {
+            "ஓட்டுநர் ஷிப்ட் முடிந்து பதிவானது."
+        } else {
+            "Driver shift ended & logged."
+        }
+    }
+
+    fun updateManualClosingOdometer(vehicleId: String, manualClosingOdometerKm: Int) {
+        GpsTelemetryStore.updateManualClosingOdometer(vehicleId, manualClosingOdometerKm)
+    }
+
+    fun verifyShiftAudit(vehicleId: String) {
+        GpsTelemetryStore.verifyShiftAudit(vehicleId)
+        _statusBanner.value = if (_language.value == AppLanguage.TA) {
+            "ஓடோமீட்டர் ஷிப்ட் பதிவு சரிபார்க்கப்பட்டது."
+        } else {
+            "Shift odometer audit verified."
+        }
+    }
+
+    fun flagShiftDiscrepancy(vehicleId: String, note: String? = null) {
+        GpsTelemetryStore.flagShiftDiscrepancy(vehicleId, note)
+        _statusBanner.value = if (_language.value == AppLanguage.TA) {
+            "ஓடோமீட்டர் முரண்பாடு கொடியிடப்பட்டது!"
+        } else {
+            "Odometer vs GPS discrepancy flagged for inspection."
+        }
+    }
+
+    fun resetDailyShift(vehicle: FleetVehicle, fallbackOdometerKm: Int) {
+        GpsTelemetryStore.resetDailyShift(vehicle, fallbackOdometerKm)
+        _statusBanner.value = if (_language.value == AppLanguage.TA) {
+            "${vehicle.regNumber} தினசரி ஷிப்ட் & நிறுத்தப் பதிவு மீட்டமைக்கப்பட்டது."
+        } else {
+            "Daily shift & stoppage log reset for ${vehicle.regNumber}."
         }
     }
 

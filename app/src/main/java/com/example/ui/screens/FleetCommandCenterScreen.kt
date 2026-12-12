@@ -67,10 +67,13 @@ import com.example.data.model.FleetTier
 import com.example.data.model.FleetVehicle
 import com.example.data.model.TariffPlan
 import com.example.data.model.TaxiMasterTelemetry
+import com.example.data.model.TollgateAnalyzer
+import com.example.data.model.TollgateRemoteConfig
 import com.example.data.model.TourAndTariffEngine
 import com.example.data.model.TourPackageDefinition
 import com.example.data.model.UserProfileRecord
 import com.example.data.model.VehicleAvailability
+import com.example.data.model.VehicleShiftTelemetry
 import com.example.ui.components.GlassCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.i18n.AppLanguage
@@ -116,10 +119,19 @@ fun FleetCommandCenterScreen(
     tariffs: List<TariffPlan>,
     profiles: List<UserProfileRecord>,
     expansionConfig: FleetExpansionConfig,
+    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
+    onSaveTollgateConfig: (TollgateRemoteConfig) -> Unit = { TollgateAnalyzer.updateActiveConfig(it) },
     tourPackages: List<TourPackageDefinition>,
     expenses: List<FleetExpenseEntry>,
     corporateAccounts: List<CorporateAccountRecord>,
     taxiTelemetry: Map<String, TaxiMasterTelemetry>,
+    vehicleTelemetryMap: Map<String, VehicleShiftTelemetry> = emptyMap(),
+    onStartDriverShift: (FleetVehicle, Int) -> Unit = { _, _ -> },
+    onEndDriverShift: (String) -> Unit = {},
+    onUpdateManualClosingOdometer: (String, Int) -> Unit = { _, _ -> },
+    onVerifyShiftAudit: (String) -> Unit = {},
+    onFlagShiftDiscrepancy: (String, String?) -> Unit = { _, _ -> },
+    onResetDailyShift: (FleetVehicle) -> Unit = {},
     selectedDriverVehicleId: String,
     onSelectDriverVehicle: (String) -> Unit,
     onAssignBooking: (Booking, FleetVehicle) -> Unit,
@@ -276,13 +288,18 @@ fun FleetCommandCenterScreen(
                     vehicles = vehicles,
                     bookings = bookings,
                     tariffs = tariffs,
+                    tollgateConfig = tollgateConfig,
+                    telemetryMap = vehicleTelemetryMap,
+                    showFleetRadarList = true,
                     selectedDriverVehicleId = selectedDriverVehicleId,
                     focusedBookingId = null,
                     onSelectDriverVehicle = onSelectDriverVehicle,
                     onToggleVehicleDuty = onToggleVehicleDuty,
                     onStartTrip = onStartTrip,
                     onAdvanceTripProgress = onAdvanceTripProgress,
-                    onCompleteTrip = onCompleteTrip
+                    onCompleteTrip = onCompleteTrip,
+                    onStartDriverShift = onStartDriverShift,
+                    onEndDriverShift = onEndDriverShift
                 )
 
                 else -> Box(
@@ -306,6 +323,8 @@ fun FleetCommandCenterScreen(
                                 vehicles = vehicles,
                                 tariffs = tariffs,
                                 expansionConfig = expansionConfig,
+                                tollgateConfig = tollgateConfig,
+                                onSaveTollgateConfig = onSaveTollgateConfig,
                                 onUpdateTariff = onUpdateTariff,
                                 onToggleVehicleDuty = onToggleVehicleDuty,
                                 onUpdateFleetExpansion = onUpdateFleetExpansion
@@ -313,8 +332,13 @@ fun FleetCommandCenterScreen(
                             FleetCommandTileId.TAXI -> TaxiMasterTilePanelAndroid(
                                 vehicles = vehicles,
                                 taxiTelemetry = taxiTelemetry,
+                                vehicleTelemetryMap = vehicleTelemetryMap,
                                 onLogSparePart = onLogSparePart,
-                                onAddVehicle = onAddVehicle
+                                onAddVehicle = onAddVehicle,
+                                onUpdateManualClosingOdometer = onUpdateManualClosingOdometer,
+                                onVerifyShiftAudit = onVerifyShiftAudit,
+                                onFlagShiftDiscrepancy = onFlagShiftDiscrepancy,
+                                onResetDailyShift = onResetDailyShift
                             )
                             FleetCommandTileId.DRIVER -> DriverManagerTilePanelAndroid(
                                 vehicles = vehicles,

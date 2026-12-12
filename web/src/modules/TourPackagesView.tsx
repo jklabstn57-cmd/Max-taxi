@@ -1,15 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Calculator,
   CarTaxiFront,
   Compass,
+  Landmark,
   Mountain,
   PhoneCall,
   Plane,
-  Sparkles
+  Search,
+  Sparkles,
+  TrainFront,
+  X
 } from 'lucide-react';
-import { FareAdvisorModal } from '../components/FareAdvisorModal';
+import {
+  analyzeDirectoryDestinationToll,
+  computeDirectoryDestinationFare,
+  DESTINATION_DIRECTORY_100,
+  DestinationCategory,
+  DirectoryDestination
+} from '../data/destinationDirectory';
 import { AppStrings } from '../i18n/strings';
 import {
   formatInr,
@@ -17,8 +26,8 @@ import {
   TariffPlan,
   VehicleSeatCategory
 } from '../types/maxtrack';
+import { getActiveTollgateConfig, TollgateRemoteConfig } from '../utils/tollgateAnalyzer';
 import {
-  computeDynamicTourPackage,
   extractHillChargeInr,
   TourPackageDefinition
 } from '../utils/tourAndTariffEngine';
@@ -26,55 +35,125 @@ import {
 interface TourPackagesViewProps {
   packages: TourPackageDefinition[];
   tariffs: TariffPlan[];
+  tollgateConfig?: TollgateRemoteConfig;
   strings: AppStrings;
   onBookTour: (params: {
     pickup: string;
     drop: string;
     passengers: number;
+    routeMode?: 'ONE_WAY' | 'ROUND_TRIP';
   }) => void;
 }
 
 const SEAT_OPTIONS: VehicleSeatCategory[] = ['SEATER_4', 'SEATER_7', 'SEATER_12_PLUS'];
 
+const CATEGORY_TABS: Array<{
+  id: DestinationCategory;
+  labelTa: string;
+  labelEn: string;
+}> = [
+  { id: 'ALL', labelTa: 'அனைத்தும்', labelEn: 'All' },
+  { id: 'TEMPLES', labelTa: 'ஆன்மீகத் தலங்கள்', labelEn: 'Temples' },
+  { id: 'TOURISM', labelTa: 'சுற்றுலா', labelEn: 'Tourism' },
+  { id: 'AIRPORTS', labelTa: 'ஏர்போர்ட்', labelEn: 'Airports' },
+  { id: 'RAILWAY', labelTa: 'ரயில்வே ஸ்டேஷன்', labelEn: 'Railway Stations' }
+];
+
 export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
   packages,
   tariffs,
+  tollgateConfig,
   strings,
   onBookTour
 }) => {
+  const effectiveTollConfig = tollgateConfig ?? getActiveTollgateConfig();
   const isTa = strings.language === 'ta';
   const [selectedCategory, setSelectedCategory] = useState<VehicleSeatCategory>('SEATER_4');
-  const [advisorPkg, setAdvisorPkg] = useState<TourPackageDefinition | null>(null);
+  const [activeDirCat, setActiveDirCat] = useState<DestinationCategory>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const activeTariff = useMemo(
     () => tariffs.find((t) => t.category === selectedCategory),
     [tariffs, selectedCategory]
   );
 
-  const computedTours = useMemo(
-    () =>
-      packages
-        .filter((p) => p.enabled)
-        .map((pkg) => computeDynamicTourPackage(pkg, selectedCategory, tariffs)),
-    [packages, selectedCategory, tariffs]
-  );
-
   const liveRate = activeTariff?.outstationPerKmInr ?? 14;
   const liveBatta = activeTariff?.driverBattaInr ?? 400;
   const liveHill = extractHillChargeInr(activeTariff);
 
+  // Order featured Dindigul flagship destinations first in ALL view, then all 100+ places cleanly
+  const orderedDirectory = useMemo(() => {
+    const featuredOrder = [
+      'tour_kodaikanal',
+      'tour_palani',
+      'tour_madurai_airport',
+      'dest_sabarimala',
+      'dest_tirupati',
+      'tour_munnar',
+      'tour_rameshwaram'
+    ];
+    const featuredMap = new Map(featuredOrder.map((id, idx) => [id, idx]));
+    return [...DESTINATION_DIRECTORY_100].sort((a, b) => {
+      const ia = featuredMap.has(a.id) ? featuredMap.get(a.id)! : 999;
+      const ib = featuredMap.has(b.id) ? featuredMap.get(b.id)! : 999;
+      return ia - ib;
+    });
+  }, []);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<DestinationCategory, number> = {
+      ALL: orderedDirectory.length,
+      TEMPLES: 0,
+      TOURISM: 0,
+      AIRPORTS: 0,
+      RAILWAY: 0
+    };
+    orderedDirectory.forEach((d) => {
+      counts[d.category] += 1;
+    });
+    return counts;
+  }, [orderedDirectory]);
+
+  const filteredDestinations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return orderedDirectory.filter((d) => {
+      if (activeDirCat !== 'ALL' && d.category !== activeDirCat) return false;
+      if (!q) return true;
+      return (
+        d.nameTa.toLowerCase().includes(q) ||
+        d.nameEn.toLowerCase().includes(q) ||
+        d.dropLocation.toLowerCase().includes(q) ||
+        d.regionTag.toLowerCase().includes(q)
+      );
+    });
+  }, [orderedDirectory, activeDirCat, searchQuery]);
+
+  const defaultPax =
+    selectedCategory === 'SEATER_12_PLUS' ? 12 : selectedCategory === 'SEATER_7' ? 6 : 4;
+
+  const handleSelectDestination = (dest: DirectoryDestination) => {
+    onBookTour({
+      pickup: 'Dindigul Bus Stand',
+      drop: dest.dropLocation,
+      passengers: defaultPax,
+      routeMode: dest.routeMode
+    });
+  };
+
   return (
     <section data-testid="tour-packages-screen">
-      {/* Header Hero */}
+      {/* Header Hero + Live Tariff Sync + Search + Category Filters */}
       <div className="mt-card mt-card-gold" style={{ marginBottom: 12 }}>
         <div className="mt-row" style={{ marginBottom: 8 }}>
           <div>
             <div className="mt-section-label" style={{ marginBottom: 2 }}>
               <Compass size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-              {isTa ? 'திண்டுக்கல் சுற்றுலா தொகுப்புகள்' : 'DINDIGUL-CENTERED TOUR PACKAGES'}
+              {isTa
+                ? `திண்டுக்கல் ${orderedDirectory.length}+ பயண இடங்கள்`
+                : `DINDIGUL ${orderedDirectory.length}+ DESTINATION DIRECTORY`}
             </div>
-            <h1 className="mt-heading" style={{ fontSize: 18, margin: 0 }}>
-              {isTa ? 'நேரடி கட்டண சுற்றுலா பேக்கேஜ்கள்' : 'Live-Priced Tamil Nadu Tours'}
+            <h1 className="mt-heading" style={{ fontSize: 17.5, margin: 0 }}>
+              {isTa ? 'ஆன்மீகம், சுற்றுலா, ஏர்போர்ட் & ரயில்வே' : 'Temples, Tourism, Airports & Railway'}
             </h1>
           </div>
           <span className="mt-badge mt-badge-green" data-testid="tour-live-tariff-pill">
@@ -82,27 +161,33 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
           </span>
         </div>
 
+        {/* Live Owner Tariff Strip */}
         <div
           className="mt-row"
           style={{
-            padding: '8px 10px',
+            padding: '7px 10px',
             borderRadius: 10,
             background: 'rgba(3,11,38,0.75)',
             border: '1px solid rgba(0,229,255,0.28)',
-            fontSize: 11.5,
+            fontSize: 11,
             marginBottom: 10
           }}
         >
           <span style={{ color: '#a7bce2' }}>
             {isTa
-              ? `உரிமையாளர் நேரடி கட்டணம்: ₹${liveRate}/கி.மீ • பட்டா ₹${liveBatta} • மலை ₹${liveHill}`
-              : `Owner Live Tariff Synced: ₹${liveRate}/km • Batta ₹${liveBatta} • Hill ₹${liveHill}`}
+              ? `நேரடி கட்டணம்: ₹${liveRate}/கி.மீ • பட்டா ₹${liveBatta} • மலை ₹${liveHill} • டோல் ${effectiveTollConfig.autoIncludeToll ? `+${effectiveTollConfig.tollBufferPercent}%` : 'OFF'}`
+              : `Owner Live Tariff: ₹${liveRate}/km • Batta ₹${liveBatta} • Hill ₹${liveHill} • Toll ${effectiveTollConfig.autoIncludeToll ? `+${effectiveTollConfig.tollBufferPercent}%` : 'OFF'}`}
           </span>
-          <Sparkles size={14} color="#ffc107" />
+          <Sparkles size={13} color="#ffc107" />
         </div>
 
         {/* Vehicle Class Switcher */}
-        <div className="mt-seg-row mt-seg-3" role="tablist" aria-label="Select Tour Cab Class">
+        <div
+          className="mt-seg-row mt-seg-3"
+          role="tablist"
+          aria-label={isTa ? 'வாகன வகை தேர்வு' : 'Select Tour Cab Class'}
+          style={{ marginBottom: 10 }}
+        >
           {SEAT_OPTIONS.map((cat) => {
             const active = selectedCategory === cat;
             return (
@@ -121,125 +206,271 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
             );
           })}
         </div>
+
+        {/* Quick Search Bar */}
+        <div className="mt-dest-search-wrap">
+          <Search size={16} className="mt-dest-search-icon" aria-hidden="true" />
+          <input
+            type="search"
+            className="mt-dest-search-input"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              isTa
+                ? 'கோவில், மலை, ஏர்போர்ட், ரயில்வே தேடவும்... (எ.கா: பழனி, ஊட்டி, IXM)'
+                : 'Search 100+ temples, hills, airports, railway stations...'
+            }
+            aria-label={isTa ? 'பயண இடங்களைத் தேடு' : 'Search destinations'}
+            data-testid="tour-search-input"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label={isTa ? 'தேடலை அழி' : 'Clear search'}
+              style={{
+                position: 'absolute',
+                right: 10,
+                background: 'none',
+                border: 'none',
+                color: '#a7bce2',
+                cursor: 'pointer',
+                padding: 4
+              }}
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+
+        {/* 5 Category Filter Tabs */}
+        <div className="mt-cat-tabs-scroll" role="tablist" aria-label="Destination Categories">
+          {CATEGORY_TABS.map((tab) => {
+            const active = activeDirCat === tab.id;
+            const count = categoryCounts[tab.id];
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`mt-cat-tab-pill ${active ? 'active' : ''}`}
+                onClick={() => setActiveDirCat(tab.id)}
+                data-testid={`tour-cat-tab-${tab.id.toLowerCase()}`}
+              >
+                {tab.id === 'TEMPLES' && <Landmark size={13} />}
+                {tab.id === 'TOURISM' && <Mountain size={13} />}
+                {tab.id === 'AIRPORTS' && <Plane size={13} />}
+                {tab.id === 'RAILWAY' && <TrainFront size={13} />}
+                {tab.id === 'ALL' && <Compass size={13} />}
+                <span>
+                  {isTa ? tab.labelTa : tab.labelEn} ({tab.id === 'ALL' ? `${count}+` : count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* 5 Dynamic Dindigul Tour Package Cards */}
-      <div style={{ display: 'grid', gap: 12 }}>
-        {computedTours.map((item) => {
-          const { pkg } = item;
-          return (
-            <article
-              key={pkg.id}
-              className="mt-card mt-tour-card"
-              data-testid={`tour-card-${pkg.id}`}
-            >
-              <div className="mt-row" style={{ marginBottom: 6 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div className="mt-row-start" style={{ gap: 6, marginBottom: 3 }}>
-                    <span className={`mt-badge ${pkg.isHillStation ? 'mt-badge-amber' : pkg.isAirportTransfer ? 'mt-badge-cyan' : 'mt-badge-green'}`}>
-                      {pkg.isHillStation ? <Mountain size={11} /> : pkg.isAirportTransfer ? <Plane size={11} /> : <Compass size={11} />}
-                      <span>{isTa ? pkg.badgeTa : pkg.badgeEn}</span>
+      {/* Results Count Strip */}
+      <div
+        className="mt-row"
+        style={{ marginBottom: 8, padding: '0 2px', fontSize: 11.5, color: '#9cb4e0' }}
+      >
+        <span data-testid="tour-directory-count">
+          {isTa
+            ? `${filteredDestinations.length} இடங்கள் காட்டப்படுகின்றன • தட்டினால் உடனே முன்பதிவு`
+            : `Showing ${filteredDestinations.length} destinations • Tap any tile to auto-fill My Trip`}
+        </span>
+      </div>
+
+      {/* 100+ Scrollable Destination Tiles Grid */}
+      {filteredDestinations.length === 0 ? (
+        <div className="mt-card" style={{ textAlign: 'center', padding: 24 }}>
+          <div style={{ fontWeight: 800, color: '#ffffff', marginBottom: 4 }}>
+            {isTa ? 'பொருத்தமான இடம் கிடைக்கவில்லை' : 'No matching destination found'}
+          </div>
+          <div className="mt-muted" style={{ fontSize: 12 }}>
+            {isTa
+              ? 'வேறு பெயரில் தேடவும் அல்லது Tab 1-இல் நேரடியாக செல்லும் இடத்தை டைப் செய்யவும்.'
+              : 'Try another keyword or type any custom drop location directly in My Trip.'}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-dest-dir-grid" data-testid="tour-directory-grid">
+          {filteredDestinations.map((dest) => {
+            const tollInfo = analyzeDirectoryDestinationToll(
+              dest,
+              selectedCategory,
+              effectiveTollConfig
+            );
+            const liveFare = computeDirectoryDestinationFare(
+              dest,
+              selectedCategory,
+              tariffs,
+              packages,
+              effectiveTollConfig
+            );
+            const categoryBadgeTa =
+              dest.category === 'TEMPLES'
+                ? 'ஆன்மீகம்'
+                : dest.category === 'TOURISM'
+                  ? dest.isHill
+                    ? 'மலை சுற்றுலா'
+                    : 'சுற்றுலா'
+                  : dest.category === 'AIRPORTS'
+                    ? 'ஏர்போர்ட்'
+                    : 'ரயில்வே';
+            const categoryBadgeEn =
+              dest.category === 'TEMPLES'
+                ? 'Temple'
+                : dest.category === 'TOURISM'
+                  ? dest.isHill
+                    ? 'Hill Tour'
+                    : 'Tourism'
+                  : dest.category === 'AIRPORTS'
+                    ? 'Airport'
+                    : 'Railway';
+
+            return (
+              <article
+                key={dest.id}
+                className="mt-dest-tile"
+                data-testid={`tour-card-${dest.id}`}
+                onClick={() => handleSelectDestination(dest)}
+              >
+                <div>
+                  <div className="mt-row" style={{ gap: 4, marginBottom: 5 }}>
+                    <span
+                      className={`mt-badge ${
+                        dest.category === 'AIRPORTS'
+                          ? 'mt-badge-cyan'
+                          : dest.category === 'TEMPLES'
+                            ? 'mt-badge-amber'
+                            : dest.category === 'TOURISM'
+                              ? 'mt-badge-green'
+                              : 'mt-badge-cyan'
+                      }`}
+                      style={{ fontSize: 9.5, padding: '2px 6px' }}
+                    >
+                      {dest.category === 'AIRPORTS' ? (
+                        <Plane size={10} />
+                      ) : dest.category === 'RAILWAY' ? (
+                        <TrainFront size={10} />
+                      ) : dest.category === 'TOURISM' ? (
+                        <Mountain size={10} />
+                      ) : (
+                        <Landmark size={10} />
+                      )}
+                      <span>{isTa ? categoryBadgeTa : categoryBadgeEn}</span>
                     </span>
-                    <span className="mt-muted" style={{ fontSize: 11 }}>
-                      {pkg.roundTripKm} km • {pkg.days} {pkg.days > 1 ? (isTa ? 'நாட்கள்' : 'Days') : isTa ? 'நாள்' : 'Day'}
+                    <span style={{ fontSize: 10, color: '#9cb4e0', fontWeight: 700 }}>
+                      {dest.oneWayKm} {isTa ? 'கி.மீ' : 'km'}
                     </span>
                   </div>
-                  <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, color: '#ffffff' }}>
-                    {isTa ? pkg.titleTa : pkg.titleEn}
-                  </h2>
-                </div>
 
-                <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                  <div className="mt-muted" style={{ fontSize: 10 }}>
-                    {isTa ? 'நேரடி கட்டணம்' : 'LIVE ESTIMATE'}
+                  <div
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 800,
+                      color: '#ffffff',
+                      lineHeight: 1.25,
+                      marginBottom: 2
+                    }}
+                  >
+                    {isTa ? dest.nameTa : dest.nameEn}
                   </div>
                   <div
                     style={{
-                      fontFamily: "'Orbitron', sans-serif",
-                      fontSize: 20,
-                      fontWeight: 900,
-                      color: 'var(--mt-gold)'
+                      fontSize: 10.5,
+                      color: '#9cb4e0',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
                     }}
-                    data-testid={`tour-price-${pkg.id}`}
                   >
-                    {formatInr(item.totalPackageFareInr)}
+                    {isTa ? dest.nameEn : dest.nameTa}
                   </div>
                 </div>
-              </div>
 
-              <div className="mt-muted" style={{ fontSize: 12, marginBottom: 8 }}>
-                {isTa ? pkg.taglineTa : pkg.taglineEn}
-              </div>
-
-              {/* Dynamic Formula Transparency Box */}
-              <div
-                style={{
-                  padding: '7px 10px',
-                  borderRadius: 10,
-                  background: 'rgba(3,11,38,0.72)',
-                  border: '1px solid rgba(255,193,7,0.28)',
-                  fontSize: 11,
-                  color: '#d9e6ff',
-                  marginBottom: 9
-                }}
-              >
-                <strong style={{ color: '#ffc107' }}>{isTa ? 'கணக்கீடு:' : 'Formula:'}</strong>{' '}
-                {isTa ? item.formulaLabelTa : item.formulaLabelEn}
-              </div>
-
-              {/* Highlight Chips */}
-              <div className="mt-chips-wrap" style={{ marginBottom: 10 }}>
-                {(isTa ? pkg.highlightsTa : pkg.highlightsEn).map((h) => (
-                  <span
-                    key={h}
+                <div>
+                  <div
                     style={{
                       fontSize: 10.5,
-                      padding: '3px 8px',
-                      borderRadius: 999,
-                      background: 'rgba(0,229,255,0.1)',
-                      border: '1px solid rgba(0,229,255,0.3)',
                       color: '#bfefff',
+                      marginBottom: tollInfo.plazaCount > 0 ? 4 : 6,
                       fontWeight: 600
                     }}
                   >
-                    {h}
-                  </span>
-                ))}
-              </div>
+                    ⏱ {isTa ? dest.durationTa : dest.durationEn} •{' '}
+                    {dest.routeMode === 'ONE_WAY'
+                      ? isTa
+                        ? 'ஒரு வழி'
+                        : 'One-Way'
+                      : isTa
+                        ? 'சுற்றுப்பயணம்'
+                        : 'Round-Trip'}
+                  </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
-                <button
-                  type="button"
-                  className="mt-btn-gold"
-                  style={{ minHeight: 42, fontSize: 12.5 }}
-                  data-testid={`tour-book-btn-${pkg.id}`}
-                  onClick={() =>
-                    onBookTour({
-                      pickup: pkg.pickupDefault,
-                      drop: pkg.destination,
-                      passengers: selectedCategory === 'SEATER_12_PLUS' ? 12 : selectedCategory === 'SEATER_7' ? 6 : 4
-                    })
-                  }
-                >
-                  <span>{isTa ? 'இந்த சுற்றுலா முன்பதிவு செய்' : 'BOOK THIS TOUR'}</span>
-                  <ArrowRight size={15} />
-                </button>
+                  {tollInfo.plazaCount > 0 && (
+                    <div
+                      style={{
+                        fontSize: 9.5,
+                        color: effectiveTollConfig.autoIncludeToll ? '#ffe082' : '#9cb4e0',
+                        marginBottom: 6,
+                        fontWeight: 700
+                      }}
+                      data-testid={`tour-toll-${dest.id}`}
+                    >
+                      🚧{' '}
+                      {effectiveTollConfig.autoIncludeToll
+                        ? isTa
+                          ? `டோல் (${tollInfo.plazaCount} Plazas, +${tollInfo.bufferPercent}%): ${formatInr(tollInfo.totalTollWithBufferInr)}`
+                          : `Toll (${tollInfo.plazaCount} Plazas, +${tollInfo.bufferPercent}%): ${formatInr(tollInfo.totalTollWithBufferInr)}`
+                        : isTa
+                          ? `${tollInfo.plazaCount} டோல்கேட் (₹0 — நிறுத்தம்)`
+                          : `${tollInfo.plazaCount} Plazas (Excluded)`}
+                    </div>
+                  )}
 
-                <button
-                  type="button"
-                  className="mt-btn-outline"
-                  style={{ minHeight: 42, padding: '0 12px', fontSize: 11.5 }}
-                  onClick={() => setAdvisorPkg(pkg)}
-                  data-testid={`tour-ai-advisor-${pkg.id}`}
-                >
-                  <Calculator size={14} />
-                  <span>{isTa ? 'AI ஆலோசனை' : 'AI Quote'}</span>
-                </button>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+                  <div className="mt-row" style={{ gap: 6 }}>
+                    <div>
+                      <div style={{ fontSize: 9, color: '#9cb4e0', fontWeight: 700 }}>
+                        {isTa ? 'தொடக்க கட்டணம்' : 'STARTS AT'}
+                      </div>
+                      <div
+                        className="mt-dest-tile-fare"
+                        data-testid={`tour-price-${dest.id}`}
+                      >
+                        {formatInr(liveFare)}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="mt-pill-btn mt-pill-gold"
+                      style={{
+                        minHeight: 34,
+                        padding: '4px 9px',
+                        fontSize: 10.5,
+                        fontWeight: 900
+                      }}
+                      data-testid={`tour-book-btn-${dest.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelectDestination(dest);
+                      }}
+                    >
+                      <span>{isTa ? 'தேர்வு' : 'Book'}</span>
+                      <ArrowRight size={12} />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       {/* 24x7 Custom Tour Support Desk Strip */}
       <div className="mt-card" style={{ marginTop: 12 }}>
@@ -262,26 +493,6 @@ export const TourPackagesView: React.FC<TourPackagesViewProps> = ({
           </a>
         </div>
       </div>
-
-      {advisorPkg && (
-        <FareAdvisorModal
-          strings={strings}
-          tariffs={tariffs}
-          initialPickup={advisorPkg.pickupDefault}
-          initialDrop={advisorPkg.destination}
-          initialTripType={advisorPkg.tripType}
-          initialCategory={selectedCategory}
-          onApplyRoute={(pickup, drop) => {
-            setAdvisorPkg(null);
-            onBookTour({
-              pickup,
-              drop,
-              passengers: selectedCategory === 'SEATER_12_PLUS' ? 12 : selectedCategory === 'SEATER_7' ? 6 : 4
-            });
-          }}
-          onClose={() => setAdvisorPkg(null)}
-        />
-      )}
     </section>
   );
 };

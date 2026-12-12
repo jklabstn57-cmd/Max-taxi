@@ -558,12 +558,26 @@ export const TravelConsultantModal: React.FC<TravelConsultantModalProps> = ({
                           <strong>{formatInr(bd.ownerHillChargeInr)}</strong>
                         </div>
                       )}
-                      {bd.permitAndTollEstimateInr > 0 && (
+                      {bd.tollAnalysis && bd.tollAnalysis.plazaCount > 0 && (
+                        <div className="mt-row" data-testid="consultant-toll-line">
+                          <span className="mt-muted" style={{ maxWidth: '72%' }}>
+                            {isReplyTa ? bd.tollAnalysis.lineItemLabelTa : bd.tollAnalysis.lineItemLabelEn}
+                          </span>
+                          <strong style={{ color: '#ffc107' }}>
+                            {formatInr(bd.tollAnalysis.totalTollWithBufferInr)}
+                          </strong>
+                        </div>
+                      )}
+                      {bd.permitAndTollEstimateInr > (bd.tollAnalysis?.totalTollWithBufferInr ?? 0) && (
                         <div className="mt-row">
                           <span className="mt-muted">
-                            {isReplyTa ? 'மாநில அனுமதி / சுங்கம் உத்தேசம்' : 'Est. Permit / Tolls / Parking'}
+                            {isReplyTa ? 'மாநில அனுமதி / பார்க்கிங் உத்தேசம்' : 'Est. State Permit / Parking'}
                           </span>
-                          <strong>{formatInr(bd.permitAndTollEstimateInr)}</strong>
+                          <strong>
+                            {formatInr(
+                              bd.permitAndTollEstimateInr - (bd.tollAnalysis?.totalTollWithBufferInr ?? 0)
+                            )}
+                          </strong>
                         </div>
                       )}
                       <div

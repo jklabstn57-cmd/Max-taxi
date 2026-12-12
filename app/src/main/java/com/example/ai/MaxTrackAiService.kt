@@ -6,9 +6,12 @@ import com.example.data.model.Booking
 import com.example.data.model.BookingStatus
 import com.example.data.model.DindigulLocations
 import com.example.data.model.FleetVehicle
+import com.example.data.model.RouteTollAnalysis
 import com.example.data.model.SlotAvailabilityEngine
 import com.example.data.model.SlotVehicleOffer
 import com.example.data.model.TariffPlan
+import com.example.data.model.TollgateAnalyzer
+import com.example.data.model.TollgateRemoteConfig
 import com.example.data.model.TourAndTariffEngine
 import com.example.data.model.TripRouteMode
 import com.example.data.model.TripType
@@ -81,7 +84,8 @@ data class ConsultantFareBreakdown(
     val nonAcDiscountInr: Long,
     val totalEstimatedFareInr: Long,
     val acVariant: AcVariant,
-    val tariffRuleLabel: String
+    val tariffRuleLabel: String,
+    val tollAnalysis: RouteTollAnalysis? = null
 )
 
 data class TravelConsultantReply(
@@ -621,11 +625,12 @@ object MaxTrackAiService {
         vehicles: List<FleetVehicle> = emptyList(),
         existingBookings: List<Booking> = emptyList(),
         tariffs: List<TariffPlan> = emptyList(),
-        history: List<ConsultantHistoryTurn> = emptyList()
+        history: List<ConsultantHistoryTurn> = emptyList(),
+        tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig()
     ): TravelConsultantReply {
         val trimmed = query.trim()
         val parsed = parseQuickBook(trimmed, uiLanguage, vehicles, existingBookings, tariffs)
-        val localReply = buildLocalConsultantReply(trimmed, parsed, vehicles, existingBookings, tariffs)
+        val localReply = buildLocalConsultantReply(trimmed, parsed, vehicles, existingBookings, tariffs, tollgateConfig)
         if (trimmed.isEmpty()) return localReply
 
         val lang = localReply.detectedLanguage
@@ -653,6 +658,7 @@ object MaxTrackAiService {
             - Distance Fare: ₹${bd.distanceFareInr} (${bd.billedKm} km × ₹${bd.appliedPerKmRateInr}/km)
             - Driver Batta: ₹${bd.driverBattaTotalInr} (${bd.tripDays} day × ₹${bd.driverBattaPerDayInr}/day)
             - Owner Hill Charge: ₹${bd.ownerHillChargeInr}
+            - Automated Highway Toll (${bd.tollAnalysis?.plazaCount ?: 0} Plazas, +${bd.tollAnalysis?.bufferPercent ?: 10}% Buffer): ₹${bd.tollAnalysis?.totalTollWithBufferInr ?: 0}
             - Est. State Permit / Tolls / Parking: ₹${bd.permitAndTollEstimateInr}
             - Transparent Total Estimate: ₹${bd.totalEstimatedFareInr}
 
@@ -688,7 +694,8 @@ object MaxTrackAiService {
         parsed: ParsedQuickBooking,
         vehicles: List<FleetVehicle>,
         existingBookings: List<Booking>,
-        tariffs: List<TariffPlan>
+        tariffs: List<TariffPlan>,
+        tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig()
     ): TravelConsultantReply {
         val lang = parsed.detectedLanguage
         val ttsLocaleCode = LanguageMirrorEngine.ttsLocaleCode(lang)
@@ -752,19 +759,29 @@ object MaxTrackAiService {
         val isHill = TourAndTariffEngine.isHillDestination("${parsed.pickup} ${parsed.drop}")
         val ownerHillCharge = if (isHill) TourAndTariffEngine.extractHillChargeInr(tariff) else 0L
 
-        val basePermitToll = dropKnown?.tollPermitInr ?: if (parsed.tripType == TripType.LOCAL) 0L else 140L
-        val permitToll = when {
-            parsed.tripType == TripType.LOCAL -> 0L
-            isRound && basePermitToll <= 350L -> (basePermitToll * 1.4).roundToLong()
-            else -> basePermitToll
+        val tollAnalysis = TollgateAnalyzer.analyzeRoute(
+            pickup = parsed.pickup,
+            drop = parsed.drop,
+            routeMode = if (isRound) TripRouteMode.ROUND_TRIP else parsed.routeMode,
+            vehicleCategory = parsed.vehicleCategory,
+            oneWayKmHint = oneWayKm,
+            config = tollgateConfig
+        )
+        val automatedTollInr = tollAnalysis.totalTollWithBufferInr.toLong()
+        val basePermitOnly = if (parsed.tripType == TripType.LOCAL) {
+            0L
+        } else {
+            val rawPermit = dropKnown?.tollPermitInr ?: 0L
+            if (rawPermit > 450L) (rawPermit - tollAnalysis.baseTollInr).coerceAtLeast(0L) else 0L
         }
+        val permitToll = automatedTollInr + basePermitOnly
 
         val totalFare = ((distanceFare + battaTotal + ownerHillCharge + permitToll) / 10.0).roundToLong() * 10L
 
         val tariffRuleLabel = if (lang == AppLanguage.TA) {
-            "$billedKm கி.மீ × ₹$appliedPerKm/கி.மீ${if (battaTotal > 0L) " + ஓட்டுநர் பேட்டா ₹$battaTotal" else ""}${if (ownerHillCharge > 0L) " + மலைக் கட்டணம் ₹$ownerHillCharge" else ""}"
+            "$billedKm கி.மீ × ₹$appliedPerKm/கி.மீ${if (battaTotal > 0L) " + ஓட்டுநர் பேட்டா ₹$battaTotal" else ""}${if (ownerHillCharge > 0L) " + மலைக் கட்டணம் ₹$ownerHillCharge" else ""}${if (automatedTollInr > 0L) " + டோல்கேட் (${tollAnalysis.plazaCount} சாவடிகள், +${tollAnalysis.bufferPercent}%) ₹$automatedTollInr" else ""}"
         } else {
-            "$billedKm km × ₹$appliedPerKm/km${if (battaTotal > 0L) " + Driver Batta ₹$battaTotal" else ""}${if (ownerHillCharge > 0L) " + Hill ₹$ownerHillCharge" else ""}"
+            "$billedKm km × ₹$appliedPerKm/km${if (battaTotal > 0L) " + Driver Batta ₹$battaTotal" else ""}${if (ownerHillCharge > 0L) " + Hill ₹$ownerHillCharge" else ""}${if (automatedTollInr > 0L) " + Toll (${tollAnalysis.plazaCount} Plazas, +${tollAnalysis.bufferPercent}%) ₹$automatedTollInr" else ""}"
         }
 
         val breakdown = ConsultantFareBreakdown(
@@ -780,7 +797,8 @@ object MaxTrackAiService {
             nonAcDiscountInr = nonAcDiscount,
             totalEstimatedFareInr = totalFare,
             acVariant = parsed.acVariant,
-            tariffRuleLabel = tariffRuleLabel
+            tariffRuleLabel = tariffRuleLabel,
+            tollAnalysis = tollAnalysis
         )
 
         var recVehicle: FleetVehicle? = null
@@ -797,7 +815,8 @@ object MaxTrackAiService {
                 journeyDateEpochDay = parsed.journeyDateEpochDay,
                 pickupTime12h = parsed.pickupTime,
                 passengerCount = parsed.passengers.toInt(),
-                hasSightseeingHalt = parsed.hasSightseeingHalt
+                hasSightseeingHalt = parsed.hasSightseeingHalt,
+                tollgateConfig = tollgateConfig
             )
             availableCount = slot.activeOffers.size
             recVehicle = slot.activeOffers.firstOrNull()?.vehicle

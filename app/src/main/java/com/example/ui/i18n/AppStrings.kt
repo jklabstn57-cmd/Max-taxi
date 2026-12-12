@@ -474,4 +474,4 @@ val TamilStrings = AppStrings(
 fun stringsFor(language: AppLanguage): AppStrings =
     if (language == AppLanguage.TA) TamilStrings else EnglishStrings
 
-val LocalAppStrings = compositionLocalOf { EnglishStrings }
+val LocalAppStrings = compositionLocalOf { TamilStrings }

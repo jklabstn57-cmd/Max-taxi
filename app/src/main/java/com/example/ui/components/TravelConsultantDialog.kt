@@ -74,6 +74,8 @@ import com.example.data.model.Booking
 import com.example.data.model.BookingValidator
 import com.example.data.model.FleetVehicle
 import com.example.data.model.TariffPlan
+import com.example.data.model.TollgateAnalyzer
+import com.example.data.model.TollgateRemoteConfig
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.ElectricCyan
@@ -132,7 +134,8 @@ fun TravelConsultantDialog(
     onToggleVoiceMode: (Boolean) -> Unit,
     onAutoFillWizard: (TravelConsultantReply, Boolean) -> Unit,
     onConfirmAndDispatch: (TravelConsultantReply, String, String, (String) -> Unit) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig()
 ) {
     val strings = LocalAppStrings.current
     val isTaUi = strings.language == AppLanguage.TA
@@ -175,7 +178,8 @@ fun TravelConsultantDialog(
                 vehicles = vehicles,
                 existingBookings = existingBookings,
                 tariffs = tariffs,
-                history = history
+                history = history,
+                tollgateConfig = tollgateConfig
             )
             replies = replies + reply
             onAutoFillWizard(reply, false)
@@ -641,10 +645,31 @@ fun TravelConsultantDialog(
                                                     amount = "₹${bd.ownerHillChargeInr}"
                                                 )
                                             }
-                                            if (bd.permitAndTollEstimateInr > 0L) {
+                                            val tollInfo = bd.tollAnalysis
+                                            if (tollInfo != null && (tollInfo.plazaCount > 0 || !tollInfo.autoIncluded)) {
+                                                val tollLabel = if (isReplyTa) tollInfo.lineItemLabelTa else tollInfo.lineItemLabelEn
+                                                val tollPlazas = if (isReplyTa) tollInfo.plazaNamesTa else tollInfo.plazaNamesEn
+                                                val tollAmt = if (tollInfo.autoIncluded) {
+                                                    "₹${tollInfo.totalTollWithBufferInr} (+${tollInfo.bufferPercent}%)"
+                                                } else {
+                                                    "₹0"
+                                                }
+                                                Column(modifier = Modifier.testTag("consultant_toll_line")) {
+                                                    FareBreakdownLine(label = tollLabel, amount = tollAmt)
+                                                    if (tollPlazas.isNotEmpty() && tollInfo.autoIncluded) {
+                                                        Text(
+                                                            text = tollPlazas.joinToString(" • "),
+                                                            color = ElectricCyan,
+                                                            fontSize = 9.5.sp
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            val remainingPermit = (bd.permitAndTollEstimateInr - (tollInfo?.totalTollWithBufferInr?.toLong() ?: 0L)).coerceAtLeast(0L)
+                                            if (remainingPermit > 0L) {
                                                 FareBreakdownLine(
-                                                    label = if (isReplyTa) "மாநில அனுமதி / சுங்கம் உத்தேசம்" else "Est. Permit / Tolls / Parking",
-                                                    amount = "₹${bd.permitAndTollEstimateInr}"
+                                                    label = if (isReplyTa) "மாநில அனுமதி / பார்க்கிங் உத்தேசம்" else "Est. State Permit / Parking",
+                                                    amount = "₹$remainingPermit"
                                                 )
                                             }
                                             HorizontalDivider(color = MaxGoldBorder.copy(alpha = 0.5f), modifier = Modifier.padding(vertical = 2.dp))

@@ -214,6 +214,53 @@ fun BookCabStep3ConfirmContent(
                         )
                     }
                 }
+
+                val toll = selectedOffer.tollAnalysis
+                if (toll.plazaCount > 0 || !toll.autoIncluded) {
+                    val tollPlazas = if (isTa) toll.plazaNamesTa else toll.plazaNamesEn
+                    Surface(
+                        color = MidnightNavy.copy(alpha = 0.78f),
+                        border = BorderStroke(0.8.dp, MaxGoldBorder.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .testTag("wizard_toll_line_item")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isTa) toll.lineItemLabelTa else toll.lineItemLabelEn,
+                                    color = TextOffWhite,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (tollPlazas.isNotEmpty() && toll.autoIncluded) {
+                                    Text(
+                                        text = tollPlazas.joinToString(" • "),
+                                        color = ElectricCyan,
+                                        fontSize = 9.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (toll.autoIncluded) "₹${toll.totalTollWithBufferInr} (+${toll.bufferPercent}%)" else "₹0",
+                                color = MaxGold,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
             }
         }
 

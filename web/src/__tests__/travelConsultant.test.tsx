@@ -27,19 +27,23 @@ describe('MAX TRACK Live Conversational AI Travel Consultant & Language Mirrorin
     expect(detectPromptLanguage('naanga 7 peru sabarimala 2 naal ac car evlo aagum?', 'en')).toBe('ta');
     expect(detectPromptLanguage('vanakkam palani kovil poyittu thirumba dindigul varanum', 'en')).toBe('ta');
 
-    // English -> en / en-IN even when UI is Tamil
-    expect(detectPromptLanguage('Sabarimala 2 days for 7 people in AC', 'ta')).toBe('en');
-    expect(detectPromptLanguage('Kodaikanal family trip for 6 people in Innova AC', 'ta')).toBe('en');
+    // Tamil-first default mode: mixed English/Tanglish normalizes cleanly to Tamil
+    expect(detectPromptLanguage('Sabarimala 2 days for 7 people in AC', 'ta')).toBe('ta');
+    expect(detectPromptLanguage('Kodaikanal family trip for 6 people in Innova AC', 'ta')).toBe('ta');
+
+    // When switched to EN mode, English queries strictly mirror English -> en / en-IN
+    expect(detectPromptLanguage('Sabarimala 2 days for 7 people in AC', 'en')).toBe('en');
+    expect(detectPromptLanguage('Kodaikanal family trip for 6 people in Innova AC', 'en')).toBe('en');
     expect(getTtsLocaleForLanguage('en')).toBe('en-IN');
   });
 
   it('generates structured Sabarimala 2-day 7-pax AC consultant response synced live to Owner Tariffs in both English and Tamil', async () => {
     const fake = new FakeMaxTrackDataSource();
 
-    // English query
+    // English query in EN mode -> pure English response + en-IN
     const enReply = await consultTravelAndFleet(
       'Sabarimala 2 days for 7 people in AC',
-      'ta', // UI in Tamil, prompt in English -> MUST mirror English
+      'en',
       {
         vehicles: fake.vehicles,
         existingBookings: fake.bookings,
@@ -150,8 +154,11 @@ describe('MAX TRACK Live Conversational AI Travel Consultant & Language Mirrorin
 
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Open Live Travel Consultant modal from Tab 1
-    await user.click(screen.getByTestId('open-travel-consultant-btn'));
+    // Switch to EN mode so English Sabarimala sample mirrors en-IN, while Tamil sample still mirrors ta-IN
+    await user.click(screen.getByTestId('lang-opt-en'));
+
+    // Open Live Travel Consultant modal from clean Tab 1 AI bar sparkle button (when input is empty)
+    await user.click(screen.getByTestId('ai-concierge-parse-btn'));
     expect(screen.getByTestId('travel-consultant-modal')).toBeInTheDocument();
 
     // Enable TTS voice mode

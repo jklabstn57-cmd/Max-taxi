@@ -9,6 +9,12 @@ import {
   TripType,
   VehicleSeatCategory
 } from '../types/maxtrack';
+import {
+  analyzeRouteTollgates,
+  getActiveTollgateConfig,
+  RouteTollAnalysis,
+  TollgateRemoteConfig
+} from './tollgateAnalyzer';
 import { extractHillChargeInr, isHillDestination } from './tourAndTariffEngine';
 
 export type TripRouteMode = 'ONE_WAY' | 'ROUND_TRIP';
@@ -40,6 +46,7 @@ export interface SlotVehicleOffer {
   perKmNonAcInr: number;
   highlightTag: string;
   comfortNote: string;
+  tollAnalysis: RouteTollAnalysis;
 }
 
 export interface SlotAvailabilityResult {
@@ -288,6 +295,7 @@ export function evaluateFleetSlotAvailability(params: {
   passengerCount: number;
   hasSightseeingHalt?: boolean;
   excludedVehicleIds?: Set<string>;
+  tollgateConfig?: TollgateRemoteConfig;
 }): SlotAvailabilityResult {
   const duration = estimateTripDuration({
     pickup: params.pickup,
@@ -363,6 +371,14 @@ export function evaluateFleetSlotAvailability(params: {
     const seatCategory = fleetCategoryToSeatCategory(v.category);
     const tariff = params.tariffs.find((t) => t.category === seatCategory);
     const hillRoute = isHillDestination(`${params.pickup} ${params.drop}`);
+    const tollAnalysis = analyzeRouteTollgates({
+      pickup: params.pickup,
+      drop: params.drop,
+      routeMode: params.tripType === 'LOCAL' ? 'LOCAL' : params.routeMode,
+      vehicleCategory: seatCategory,
+      estimatedOneWayKm: duration.oneWayKm,
+      config: params.tollgateConfig ?? getActiveTollgateConfig()
+    });
     const acCalc = calculateVariantFare({
       tripType: params.tripType,
       routeMode: params.routeMode,
@@ -384,17 +400,19 @@ export function evaluateFleetSlotAvailability(params: {
       isHillRoute: hillRoute
     });
     const hl = highlightForVehicle(v, params.passengerCount);
+    const tollAddon = tollAnalysis.totalTollWithBufferInr;
 
     activeOffers.push({
       vehicle: v,
       seatCategory,
       luggageBags: luggageForVehicle(v),
-      acFareInr: acCalc.fareInr,
-      nonAcFareInr: nonAcCalc.fareInr,
+      acFareInr: acCalc.fareInr + tollAddon,
+      nonAcFareInr: nonAcCalc.fareInr + tollAddon,
       perKmAcInr: acCalc.perKmRateInr,
       perKmNonAcInr: nonAcCalc.perKmRateInr,
       highlightTag: hl.tag,
-      comfortNote: hl.note
+      comfortNote: hl.note,
+      tollAnalysis
     });
   }
 

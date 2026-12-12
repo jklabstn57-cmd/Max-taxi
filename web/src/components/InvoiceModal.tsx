@@ -10,19 +10,39 @@ import {
   effectiveFareInr,
   formatInr
 } from '../types/maxtrack';
+import {
+  analyzeRouteTollgates,
+  getActiveTollgateConfig,
+  TollgateRemoteConfig
+} from '../utils/tollgateAnalyzer';
 import { extractHillChargeInr, isHillDestination } from '../utils/tourAndTariffEngine';
 
 interface InvoiceModalProps {
   booking: Booking;
   tariffs?: TariffPlan[];
+  tollgateConfig?: TollgateRemoteConfig;
   strings: AppStrings;
   onClose: () => void;
 }
 
-export function buildInvoiceText(booking: Booking): string {
+export function buildInvoiceText(
+  booking: Booking,
+  tollgateConfig?: TollgateRemoteConfig
+): string {
   const totalFare = effectiveFareInr(booking);
-  const basePortion = Math.floor(totalFare * 0.82);
-  const allowancePortion = totalFare - basePortion;
+  const isRound = /ROUND_TRIP|ROUND TRIP|RETURN/i.test(booking.notes);
+  const tollAnalysis = analyzeRouteTollgates({
+    pickup: booking.pickupLocation,
+    drop: booking.dropLocation,
+    routeMode: booking.tripType === 'LOCAL' ? 'LOCAL' : isRound ? 'ROUND_TRIP' : 'ONE_WAY',
+    vehicleCategory: booking.vehicleCategory,
+    estimatedOneWayKm: Math.round(isRound ? booking.estimatedDistanceKm / 2 : booking.estimatedDistanceKm),
+    config: tollgateConfig ?? getActiveTollgateConfig()
+  });
+  const tollPortion = Math.min(totalFare, tollAnalysis.totalTollWithBufferInr);
+  const remaining = Math.max(0, totalFare - tollPortion);
+  const basePortion = Math.floor(remaining * 0.85);
+  const allowancePortion = remaining - basePortion;
   return [
     'MAX TRACK CALL TAXI & CAB SERVICE',
     'NEXT GENERATION MOBILITY • DINDIGUL',
@@ -38,7 +58,8 @@ export function buildInvoiceText(booking: Booking): string {
     `Distance      : ${Math.floor(booking.estimatedDistanceKm)} km`,
     '----------------------------------------',
     `Base & Distance Charge : ${formatInr(basePortion)}`,
-    `Toll / Driver Allowance: ${formatInr(allowancePortion)}`,
+    `Driver Allowance       : ${formatInr(allowancePortion)}`,
+    `${tollAnalysis.lineItemLabelTa}: ${formatInr(tollPortion)}`,
     `TOTAL PAYABLE          : ${formatInr(totalFare)}`,
     '----------------------------------------',
     'MAX TRACK CALL TAXI & CAB SERVICE • Dindigul 624001',
@@ -47,8 +68,15 @@ export function buildInvoiceText(booking: Booking): string {
   ].join('\n');
 }
 
-export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, tariffs = [], strings, onClose }) => {
+export const InvoiceModal: React.FC<InvoiceModalProps> = ({
+  booking,
+  tariffs = [],
+  tollgateConfig,
+  strings,
+  onClose
+}) => {
   const [shareNote, setShareNote] = useState<string | null>(null);
+  const isTa = strings.language === 'ta';
   const totalFare = effectiveFareInr(booking);
   const matchedTariff = tariffs.find((t) => t.category === booking.vehicleCategory);
   const appliedPerKm =
@@ -58,11 +86,25 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, tariffs = [
   const isHill = isHillDestination(`${booking.pickupLocation} ${booking.dropLocation}`);
   const hillPart = isHill ? extractHillChargeInr(matchedTariff) : 0;
   const battaPart = booking.tripType === 'OUTSTATION' ? (matchedTariff?.driverBattaInr ?? 400) : 0;
-  const allowancePortion = Math.min(totalFare, battaPart + hillPart || (totalFare - Math.floor(totalFare * 0.82)));
-  const basePortion = Math.max(0, totalFare - allowancePortion);
+  const isRound = /ROUND_TRIP|ROUND TRIP|RETURN/i.test(booking.notes);
+  const tollAnalysis = analyzeRouteTollgates({
+    pickup: booking.pickupLocation,
+    drop: booking.dropLocation,
+    routeMode: booking.tripType === 'LOCAL' ? 'LOCAL' : isRound ? 'ROUND_TRIP' : 'ONE_WAY',
+    vehicleCategory: booking.vehicleCategory,
+    estimatedOneWayKm: Math.round(isRound ? booking.estimatedDistanceKm / 2 : booking.estimatedDistanceKm),
+    config: tollgateConfig ?? getActiveTollgateConfig()
+  });
+  const tollPart = Math.min(totalFare, tollAnalysis.totalTollWithBufferInr);
+  const afterToll = Math.max(0, totalFare - tollPart);
+  const allowancePortion = Math.min(
+    afterToll,
+    battaPart + hillPart || (afterToll - Math.floor(afterToll * 0.85))
+  );
+  const basePortion = Math.max(0, afterToll - allowancePortion);
 
   const handleShare = async () => {
-    const text = buildInvoiceText(booking);
+    const text = buildInvoiceText(booking, tollgateConfig);
     try {
       if (typeof navigator !== 'undefined' && navigator.share) {
         await navigator.share({
@@ -185,9 +227,17 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ booking, tariffs = [
           </div>
           <div className="mt-row">
             <span className="mt-muted">
-              {isHill ? `Driver Batta + Hill Charge (₹${hillPart})` : 'Toll / Driver Allowance'}
+              {isHill ? `Driver Batta + Hill Charge (₹${hillPart})` : isTa ? 'ஓட்டுநர் பேட்டா (Driver Batta)' : 'Driver Allowance'}
             </span>
             <strong>{formatInr(allowancePortion)}</strong>
+          </div>
+          <div className="mt-row" data-testid="invoice-toll-line">
+            <span className="mt-muted" style={{ maxWidth: '72%' }}>
+              {isTa ? tollAnalysis.lineItemLabelTa : tollAnalysis.lineItemLabelEn}
+            </span>
+            <strong style={{ color: tollPart > 0 ? 'var(--mt-gold)' : '#9cb4e0' }}>
+              {formatInr(tollPart)}
+            </strong>
           </div>
           <div className="mt-row" style={{ marginTop: 4 }}>
             <span style={{ fontWeight: 800, fontSize: 14 }}>TOTAL PAYABLE</span>

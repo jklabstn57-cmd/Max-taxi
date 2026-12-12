@@ -66,15 +66,21 @@ import com.example.data.model.FleetExpenseEntry
 import com.example.ui.viewmodel.FleetSummaryMetrics
 import com.example.data.model.FleetTier
 import com.example.data.model.FleetVehicle
+import com.example.data.model.GpsTelemetryEngine
 import com.example.data.model.TariffPlan
 import com.example.data.model.TaxiMasterTelemetry
+import com.example.data.model.TollCorridorConfig
+import com.example.data.model.TollgateAnalyzer
+import com.example.data.model.TollgateRemoteConfig
 import com.example.data.model.TourAndTariffEngine
 import com.example.data.model.TourPackageDefinition
 import com.example.data.model.VehicleAvailability
 import com.example.data.model.VehicleSeatCategory
+import com.example.data.model.VehicleShiftTelemetry
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GoldGradientButton
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.TaxiOdometerAuditSectionAndroid
 import com.example.ui.components.dialPhoneNumber
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
@@ -199,6 +205,8 @@ fun FleetSlotsAndTariffPanelAndroid(
     vehicles: List<FleetVehicle>,
     tariffs: List<TariffPlan>,
     expansionConfig: FleetExpansionConfig,
+    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
+    onSaveTollgateConfig: (TollgateRemoteConfig) -> Unit = { TollgateAnalyzer.updateActiveConfig(it) },
     onUpdateTariff: (
         tariff: TariffPlan,
         baseFareInr: Long,
@@ -228,6 +236,12 @@ fun FleetSlotsAndTariffPanelAndroid(
     var waitingHr by remember { mutableStateOf("120") }
     var airportFlat by remember { mutableStateOf("1650") }
     var syncNotice by remember { mutableStateOf<String?>(null) }
+
+    // Owner Admin Tollgate & Buffer Remote Control state
+    var tollAutoInclude by remember(tollgateConfig) { mutableStateOf(tollgateConfig.autoIncludeToll) }
+    var tollBufferText by remember(tollgateConfig) { mutableStateOf(tollgateConfig.tollBufferPercent.toString()) }
+    var draftCorridors by remember(tollgateConfig) { mutableStateOf(tollgateConfig.corridors) }
+    var tollSyncNotice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(activeTariff) {
         if (activeTariff != null) {
@@ -349,6 +363,242 @@ fun FleetSlotsAndTariffPanelAndroid(
             )
         }
 
+        // Dedicated Owner Admin Remote Control: டோல்கேட் ரிமோட் கண்ட்ரோல் (Tollgate & Buffer Remote Control)
+        GlassCard(goldAccent = true, modifier = Modifier.testTag("tollgate_remote_control_card")) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isTa) {
+                            "டோல்கேட் ரிமோட் கண்ட்ரோல் (Tollgate & Buffer Remote Control)"
+                        } else {
+                            "TOLLGATE & BUFFER REMOTE CONTROL"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold)
+                    )
+                    Text(
+                        text = if (isTa) {
+                            "உரிமையாளர் +${tollBufferText.toIntOrNull() ?: 10}% டோல்கேட் பஃபர் • சேமி & புதுப்பி அழுத்தினால் என் பயணம், சுற்றுலா, AI & பில் அனைத்திலும் உடனே மாறும்."
+                        } else {
+                            "Configure owner toll buffer margin (+${tollBufferText.toIntOrNull() ?: 10}%) & NHAI corridor rates. Save & Sync updates My Trip, Tour, AI & Invoices."
+                        },
+                        style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 11.sp)
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                StatusBadge(
+                    label = if (tollAutoInclude) "+${tollBufferText.toIntOrNull() ?: 10}%" else "OFF",
+                    color = if (tollAutoInclude) StatusGreen else StatusAmber,
+                    backgroundColor = if (tollAutoInclude) StatusGreenBg else StatusAmberBg
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Auto-Include Toll Toggle + Toll Buffer Margin (%) Input
+            Surface(
+                color = MidnightNavy.copy(alpha = 0.78f),
+                border = BorderStroke(0.9.dp, if (tollAutoInclude) StatusGreen.copy(alpha = 0.6f) else ElectricCyan.copy(alpha = 0.35f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isTa) "தானியங்கி டோல்கேட் சேர்ப்பு (Auto-Include Toll)" else "Auto-Include Toll Per Trip",
+                            style = MaterialTheme.typography.labelMedium.copy(color = TextPureWhite, fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = if (isTa) {
+                                if (tollAutoInclude) "இயக்கத்தில் உள்ளது (FASTag + பஃபர் சேர்க்கப்படும்)" else "நிறுத்தப்பட்டுள்ளது (டோல் தனியாக)"
+                            } else {
+                                if (tollAutoInclude) "Active — FASTag + Owner Buffer included in fares" else "Disabled — tolls excluded from trip estimates"
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(color = TextSilverBlue, fontSize = 10.sp)
+                        )
+                    }
+                    Switch(
+                        checked = tollAutoInclude,
+                        onCheckedChange = {
+                            tollAutoInclude = it
+                            tollSyncNotice = null
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MidnightNavy,
+                            checkedTrackColor = StatusGreen
+                        ),
+                        modifier = Modifier.testTag("tollgate_auto_include_toggle")
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            CommandField(
+                label = if (isTa) "டோல்கேட் பஃபர் மார்ஜின் (%) — Toll Buffer Margin (%)" else "Toll Buffer Margin (%)",
+                value = tollBufferText,
+                onValueChange = {
+                    tollBufferText = it.filter { ch -> ch.isDigit() }.take(2)
+                    tollSyncNotice = null
+                },
+                numeric = true,
+                testTag = "tollgate_buffer_percent_input"
+            )
+
+            if (tollSyncNotice != null) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    color = StatusGreenBg,
+                    border = BorderStroke(0.9.dp, StatusGreen),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tollgate_sync_banner")
+                ) {
+                    Text(
+                        text = tollSyncNotice!!,
+                        style = MaterialTheme.typography.bodySmall.copy(color = TextPureWhite),
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = if (isTa) "நெடுஞ்சாலை டோல்கேட் கட்டண அட்டவணை (ஒரு வழி FASTag ₹)" else "CORRIDOR TOLLGATE RATE TABLE (ONE-WAY FASTAG ₹)",
+                style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan, fontWeight = FontWeight.Bold)
+            )
+            Spacer(Modifier.height(6.dp))
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.testTag("toll_corridor_rate_table")
+            ) {
+                draftCorridors.filter { !it.isGhatNoNhToll }.forEach { corridor ->
+                    fun updateCorridor(transform: (TollCorridorConfig) -> TollCorridorConfig) {
+                        draftCorridors = draftCorridors.map { if (it.id == corridor.id) transform(it) else it }
+                        tollSyncNotice = null
+                    }
+                    Surface(
+                        color = MidnightNavy.copy(alpha = 0.72f),
+                        border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.3f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("toll_corridor_row_${corridor.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isTa) "${corridor.corridorNameTa} (${corridor.highwayCode})" else "${corridor.corridorNameEn} (${corridor.highwayCode})",
+                                    style = MaterialTheme.typography.labelMedium.copy(color = MaxGold, fontWeight = FontWeight.ExtraBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${corridor.oneWayPlazaCount} Plazas",
+                                    color = ElectricCyan,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                CommandField(
+                                    label = if (isTa) "சாவடி" else "Plazas",
+                                    value = corridor.oneWayPlazaCount.toString(),
+                                    onValueChange = { txt ->
+                                        val v = txt.toIntOrNull()?.coerceIn(0, 20) ?: 0
+                                        updateCorridor { it.copy(oneWayPlazaCount = v) }
+                                    },
+                                    modifier = Modifier.weight(0.8f),
+                                    numeric = true,
+                                    testTag = "toll_plaza_input_${corridor.id}"
+                                )
+                                CommandField(
+                                    label = "4S ₹",
+                                    value = corridor.sedanOneWayInr.toString(),
+                                    onValueChange = { txt ->
+                                        val v = txt.toIntOrNull()?.coerceIn(0, 5000) ?: 0
+                                        updateCorridor {
+                                            it.copy(
+                                                sedanOneWayInr = v,
+                                                sedanRoundTripInr = kotlin.math.round(v * 1.55).toInt()
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1.1f),
+                                    numeric = true,
+                                    testTag = "toll_sedan_ow_input_${corridor.id}"
+                                )
+                                CommandField(
+                                    label = "7S ₹",
+                                    value = corridor.suvOneWayInr.toString(),
+                                    onValueChange = { txt ->
+                                        val v = txt.toIntOrNull()?.coerceIn(0, 5000) ?: 0
+                                        updateCorridor {
+                                            it.copy(
+                                                suvOneWayInr = v,
+                                                suvRoundTripInr = kotlin.math.round(v * 1.55).toInt()
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1.1f),
+                                    numeric = true,
+                                    testTag = "toll_suv_ow_input_${corridor.id}"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            GoldGradientButton(
+                text = if (isTa) "டோல்கேட் விதிகளை சேமி & புதுப்பி (SAVE & SYNC)" else "SAVE & SYNC TOLLGATE RULES",
+                icon = Icons.Rounded.Save,
+                testTag = "tollgate_save_sync_btn",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val safeBuffer = (tollBufferText.toIntOrNull() ?: 10).coerceIn(0, 50)
+                    tollBufferText = safeBuffer.toString()
+                    val next = TollgateRemoteConfig(
+                        autoIncludeToll = tollAutoInclude,
+                        tollBufferPercent = safeBuffer,
+                        corridors = draftCorridors,
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
+                    onSaveTollgateConfig(next)
+                    tollSyncNotice = if (isTa) {
+                        "டோல்கேட் விதிகள் (+$safeBuffer% பஃபர்) என் பயணம், சுற்றுலா, AI & பில் அனைத்திலும் உடனே புதுப்பிக்கப்பட்டது!"
+                    } else {
+                        "Tollgate rules (+$safeBuffer% buffer) synced live across My Trip, Tour, AI Consultant & Invoices!"
+                    }
+                }
+            )
+        }
+
         // 20-Car Slot Allocation Grid (Slot 01 to Slot 20)
         GlassCard(modifier = Modifier.testTag("fleet_20_slot_grid")) {
             Row(
@@ -451,8 +701,13 @@ fun FleetSlotsAndTariffPanelAndroid(
 fun TaxiMasterTilePanelAndroid(
     vehicles: List<FleetVehicle>,
     taxiTelemetry: Map<String, TaxiMasterTelemetry>,
+    vehicleTelemetryMap: Map<String, VehicleShiftTelemetry> = emptyMap(),
     onLogSparePart: (String, Int, Double, String, Long) -> Unit,
-    onAddVehicle: (String, String, FleetCategory, FleetTier, Long, String, String, String, String, String, String, String) -> Unit
+    onAddVehicle: (String, String, FleetCategory, FleetTier, Long, String, String, String, String, String, String, String) -> Unit,
+    onUpdateManualClosingOdometer: (String, Int) -> Unit = { _, _ -> },
+    onVerifyShiftAudit: (String) -> Unit = {},
+    onFlagShiftDiscrepancy: (String, String?) -> Unit = { _, _ -> },
+    onResetDailyShift: (FleetVehicle) -> Unit = {}
 ) {
     var search by remember { mutableStateOf("") }
     var activeLogVehicleId by remember { mutableStateOf<String?>(null) }
@@ -551,6 +806,16 @@ fun TaxiMasterTilePanelAndroid(
                     MiniStatTile("Mileage", "${tel.fuelEfficiencyKmpl} km/L", ElectricCyan, Modifier.weight(1f))
                     MiniStatTile("Service", v.nextServiceDue, StatusGreen, Modifier.weight(1f))
                 }
+
+                Spacer(Modifier.height(8.dp))
+                TaxiOdometerAuditSectionAndroid(
+                    vehicle = v,
+                    telemetry = vehicleTelemetryMap[v.id] ?: GpsTelemetryEngine.resetDailyShift(v, tel.odometerKm),
+                    onUpdateManualClosingOdometer = onUpdateManualClosingOdometer,
+                    onVerifyShiftAudit = onVerifyShiftAudit,
+                    onFlagShiftDiscrepancy = onFlagShiftDiscrepancy,
+                    onResetDailyShift = onResetDailyShift
+                )
 
                 tel.spareLogs.take(2).forEach { log ->
                     Spacer(Modifier.height(6.dp))

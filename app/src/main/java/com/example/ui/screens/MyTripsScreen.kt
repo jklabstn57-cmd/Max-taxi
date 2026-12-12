@@ -856,10 +856,12 @@ private fun PassengerHistoryTripCard(
 fun PrintableInvoiceDialog(
     booking: Booking,
     onDismiss: () -> Unit,
-    tariffs: List<TariffPlan> = emptyList()
+    tariffs: List<TariffPlan> = emptyList(),
+    tollgateConfig: com.example.data.model.TollgateRemoteConfig = com.example.data.model.TollgateAnalyzer.getActiveConfig()
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
+    val isTa = strings.language == com.example.ui.i18n.AppLanguage.TA
     val totalFare = booking.effectiveFareInr()
     val matchedTariff = tariffs.firstOrNull { it.resolvedCategory() == booking.resolvedVehicleCategory() }
     val appliedPerKm = if (booking.resolvedTripType() == com.example.data.model.TripType.LOCAL) {
@@ -867,12 +869,24 @@ fun PrintableInvoiceDialog(
     } else {
         matchedTariff?.outstationPerKmInr ?: 14L
     }
+    val isRound = Regex("ROUND_TRIP|ROUND TRIP|RETURN", RegexOption.IGNORE_CASE).containsMatchIn(booking.notes)
+    val tollAnalysis = com.example.data.model.TollgateAnalyzer.analyzeRoute(
+        pickup = booking.pickupLocation,
+        drop = booking.dropLocation,
+        routeMode = if (isRound) com.example.data.model.TripRouteMode.ROUND_TRIP else com.example.data.model.TripRouteMode.ONE_WAY,
+        vehicleCategory = booking.resolvedVehicleCategory(),
+        oneWayKmHint = if (isRound) (booking.estimatedDistanceKm / 2.0).toInt() else booking.estimatedDistanceKm.toInt(),
+        config = tollgateConfig
+    )
+    val tollPortion = minOf(totalFare, tollAnalysis.totalTollWithBufferInr.toLong())
     val isHill = com.example.data.model.TourAndTariffEngine.isHillDestination("${booking.pickupLocation} ${booking.dropLocation}")
     val hillPart = if (isHill) com.example.data.model.TourAndTariffEngine.extractHillChargeInr(matchedTariff) else 0L
     val battaPart = if (booking.resolvedTripType() == com.example.data.model.TripType.OUTSTATION) (matchedTariff?.driverBattaInr ?: 400L) else 0L
-    val fallbackAllowance = totalFare - (totalFare * 0.82).toLong()
-    val servicePortion = minOf(totalFare, if (battaPart + hillPart > 0L) battaPart + hillPart else fallbackAllowance)
-    val basePortion = (totalFare - servicePortion).coerceAtLeast(0L)
+    val remainingAfterToll = (totalFare - tollPortion).coerceAtLeast(0L)
+    val fallbackAllowance = remainingAfterToll - (remainingAfterToll * 0.85).toLong()
+    val servicePortion = minOf(remainingAfterToll, if (battaPart + hillPart > 0L) battaPart + hillPart else fallbackAllowance)
+    val basePortion = (remainingAfterToll - servicePortion).coerceAtLeast(0L)
+    val tollLabel = if (isTa) tollAnalysis.lineItemLabelTa else tollAnalysis.lineItemLabelEn
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -915,9 +929,26 @@ fun PrintableInvoiceDialog(
                             InvoiceRow("Driver", "${booking.assignedDriverName} (${booking.assignedDriverMobile})")
                         }
                         HorizontalDivider(color = ElectricCyan.copy(alpha = 0.2f), modifier = Modifier.padding(vertical = 4.dp))
-                        InvoiceRow("Distance", "${booking.estimatedDistanceKm} km")
+                        InvoiceRow("Distance", "${booking.estimatedDistanceKm} km (₹$appliedPerKm/km)")
                         InvoiceRow("Base & Distance Charge", "₹$basePortion")
-                        InvoiceRow("Toll / Driver Allowance", "₹$servicePortion")
+                        InvoiceRow("Driver Allowance / Hill", "₹$servicePortion")
+                        Column(modifier = Modifier.testTag("invoice_toll_line")) {
+                            val invoicePlazas = if (isTa) tollAnalysis.plazaNamesTa else tollAnalysis.plazaNamesEn
+                            InvoiceRow(
+                                label = tollLabel,
+                                value = if (tollAnalysis.autoIncluded && tollPortion > 0L) {
+                                    "₹$tollPortion (+${tollAnalysis.bufferPercent}%)"
+                                } else {
+                                    "₹0"
+                                }
+                            )
+                            if (invoicePlazas.isNotEmpty() && tollAnalysis.autoIncluded) {
+                                Text(
+                                    text = invoicePlazas.joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan, fontSize = 9.5.sp)
+                                )
+                            }
+                        }
                         HorizontalDivider(color = MaxGold.copy(alpha = 0.45f), modifier = Modifier.padding(vertical = 4.dp))
                         InvoiceRow("TOTAL PAYABLE", "₹$totalFare", highlight = true)
                     }
@@ -931,14 +962,14 @@ fun PrintableInvoiceDialog(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(
-                    onClick = { shareInvoiceText(context, booking, totalFare) }
+                    onClick = { shareInvoiceText(context, booking, totalFare, tollLabel, tollPortion) }
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(strings.shareCta, color = ElectricCyan)
                 }
                 TextButton(
-                    onClick = { printTripInvoice(context, booking, basePortion, servicePortion, totalFare) },
+                    onClick = { printTripInvoice(context, booking, basePortion, servicePortion, tollLabel, tollPortion, totalFare) },
                     modifier = Modifier.testTag("print_invoice_confirm_button")
                 ) {
                     Icon(Icons.Rounded.Print, contentDescription = null, tint = MaxGold, modifier = Modifier.size(16.dp))
@@ -967,7 +998,7 @@ private fun InvoiceRow(label: String, value: String, highlight: Boolean = false)
                 color = if (highlight) MaxGold else TextSilverBlue,
                 fontWeight = if (highlight) FontWeight.Bold else FontWeight.Normal
             ),
-            modifier = Modifier.weight(0.45f)
+            modifier = Modifier.weight(0.55f)
         )
         Text(
             text = value,
@@ -975,12 +1006,18 @@ private fun InvoiceRow(label: String, value: String, highlight: Boolean = false)
                 color = if (highlight) MaxGold else TextPureWhite,
                 fontWeight = if (highlight) FontWeight.ExtraBold else FontWeight.Medium
             ),
-            modifier = Modifier.weight(0.55f)
+            modifier = Modifier.weight(0.45f)
         )
     }
 }
 
-private fun shareInvoiceText(context: Context, booking: Booking, totalFare: Long) {
+private fun shareInvoiceText(
+    context: Context,
+    booking: Booking,
+    totalFare: Long,
+    tollLabel: String,
+    tollPortion: Long
+) {
     val text = buildString {
         appendLine("MAX TRACK CALL TAXI & CAB SERVICE — TRIP INVOICE")
         appendLine("Ref: ${booking.bookingRef} (${booking.resolvedStatus().displayName})")
@@ -990,6 +1027,7 @@ private fun shareInvoiceText(context: Context, booking: Booking, totalFare: Long
         if (booking.assignedVehicleReg.isNotBlank()) {
             appendLine("Cab: ${booking.assignedVehicleReg} | Driver: ${booking.assignedDriverName}")
         }
+        appendLine("$tollLabel: ₹$tollPortion")
         appendLine("Total Fare: ₹$totalFare")
         append("24x7 Helpline: 0451-2 888 777 | Dindigul")
     }
@@ -1006,6 +1044,8 @@ private fun printTripInvoice(
     booking: Booking,
     basePortion: Long,
     servicePortion: Long,
+    tollLabel: String,
+    tollPortion: Long,
     totalFare: Long
 ) {
     val safeCustomer = escapeHtml(booking.customerName)
@@ -1013,6 +1053,7 @@ private fun printTripInvoice(
     val safeDrop = escapeHtml(booking.dropLocation)
     val safeVehicle = escapeHtml(booking.assignedVehicleReg.ifBlank { "Pending Assignment" })
     val safeDriver = escapeHtml(booking.assignedDriverName.ifBlank { "Dispatch Queue" })
+    val safeTollLabel = escapeHtml(tollLabel)
 
     val html = """
         <!DOCTYPE html>
@@ -1044,6 +1085,7 @@ private fun printTripInvoice(
             <tr><td>Vehicle</td><td>$safeVehicle ($safeDriver)</td></tr>
             <tr><td>Base &amp; Distance (${booking.estimatedDistanceKm} km)</td><td>&#8377;$basePortion</td></tr>
             <tr><td>Allowance / Convenience</td><td>&#8377;$servicePortion</td></tr>
+            <tr><td>$safeTollLabel</td><td>&#8377;$tollPortion</td></tr>
             <tr class="total"><td>TOTAL AMOUNT</td><td>&#8377;$totalFare</td></tr>
           </table>
           <div class="footer">

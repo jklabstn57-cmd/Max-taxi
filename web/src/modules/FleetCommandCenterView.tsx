@@ -28,6 +28,15 @@ import {
   UserProfileRecord
 } from '../types/maxtrack';
 import {
+  GpsFixSample,
+  VehicleShiftTelemetry
+} from '../utils/gpsTelemetryEngine';
+import {
+  getActiveTollgateConfig,
+  saveTollgateConfig,
+  TollgateRemoteConfig
+} from '../utils/tollgateAnalyzer';
+import {
   buildDocumentExpiryAlerts,
   CorporateAccountRecord,
   FleetExpenseEntry,
@@ -69,8 +78,18 @@ interface FleetCommandCenterViewProps {
   expenses: FleetExpenseEntry[];
   corporateAccounts: CorporateAccountRecord[];
   taxiTelemetry: Record<string, TaxiMasterTelemetry>;
+  vehicleTelemetryMap?: Record<string, VehicleShiftTelemetry>;
+  tollgateConfig?: TollgateRemoteConfig;
   selectedDriverVehicleId: string;
   strings: AppStrings;
+  onSaveTollgateConfig?: (config: TollgateRemoteConfig) => void;
+  onStartDriverShift?: (vehicle: FleetVehicle, morningOdometerKm: number) => void;
+  onEndDriverShift?: (vehicleId: string) => void;
+  onRecordGpsFix?: (vehicleId: string, fix: GpsFixSample) => void;
+  onUpdateManualClosingOdometer?: (vehicleId: string, manualClosingOdometerKm: number) => void;
+  onVerifyShiftAudit?: (vehicleId: string) => void;
+  onFlagShiftDiscrepancy?: (vehicleId: string, note?: string) => void;
+  onResetDailyShift?: (vehicle: FleetVehicle) => void;
   onSelectDriverVehicle: (vehicleId: string) => void;
   onAssignBooking: (booking: Booking, vehicle: FleetVehicle) => Promise<void>;
   onStartTrip: (booking: Booking) => Promise<void>;
@@ -121,8 +140,18 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
   expenses,
   corporateAccounts,
   taxiTelemetry,
+  vehicleTelemetryMap = {},
+  tollgateConfig,
   selectedDriverVehicleId,
   strings,
+  onSaveTollgateConfig,
+  onStartDriverShift,
+  onEndDriverShift,
+  onRecordGpsFix,
+  onUpdateManualClosingOdometer,
+  onVerifyShiftAudit,
+  onFlagShiftDiscrepancy,
+  onResetDailyShift,
   onSelectDriverVehicle,
   onAssignBooking,
   onStartTrip,
@@ -336,11 +365,17 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
               vehicles={vehicles}
               bookings={bookings}
               tariffs={tariffs}
+              tollgateConfig={tollgateConfig ?? getActiveTollgateConfig()}
+              telemetryMap={vehicleTelemetryMap}
               strings={strings}
               focusedBookingId={null}
               initialMode="MANAGER"
+              showFleetRadarList={true}
               selectedDriverVehicleId={selectedDriverVehicleId}
               onSelectDriverVehicle={onSelectDriverVehicle}
+              onStartDriverShift={onStartDriverShift}
+              onEndDriverShift={onEndDriverShift}
+              onRecordGpsFix={onRecordGpsFix}
               onUpdateVehicleGps={onUpdateVehicleGps}
               onMarkGpsInactive={onMarkGpsInactive}
               onToggleVehicleDuty={onToggleVehicleDuty}
@@ -365,8 +400,16 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
             vehicles={vehicles}
             tariffs={tariffs}
             expansionConfig={expansionConfig}
+            tollgateConfig={tollgateConfig ?? getActiveTollgateConfig()}
             strings={strings}
             onUpdateTariff={onUpdateTariff}
+            onSaveTollgateConfig={(cfg) => {
+              if (onSaveTollgateConfig) {
+                onSaveTollgateConfig(cfg);
+              } else {
+                saveTollgateConfig(cfg);
+              }
+            }}
             onToggleVehicleDuty={onToggleVehicleDuty}
             onUpdateExpansion={onUpdateExpansion}
           />
@@ -376,9 +419,14 @@ export const FleetCommandCenterView: React.FC<FleetCommandCenterViewProps> = ({
           <TaxiMasterTilePanel
             vehicles={vehicles}
             taxiTelemetry={taxiTelemetry}
+            vehicleTelemetryMap={vehicleTelemetryMap}
             strings={strings}
             onLogSparePart={onLogSparePart}
             onAddVehicle={onAddVehicle}
+            onUpdateManualClosingOdometer={onUpdateManualClosingOdometer}
+            onVerifyShiftAudit={onVerifyShiftAudit}
+            onFlagShiftDiscrepancy={onFlagShiftDiscrepancy}
+            onResetDailyShift={onResetDailyShift}
           />
         )}
 

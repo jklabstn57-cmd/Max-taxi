@@ -20,11 +20,21 @@ import {
   Wrench
 } from 'lucide-react';
 import { InvoiceModal } from '../components/InvoiceModal';
+import { TaxiOdometerAuditSection } from '../components/TaxiOdometerAuditPanel';
+import {
+  resetDailyShiftRecord,
+  VehicleShiftTelemetry
+} from '../utils/gpsTelemetryEngine';
 import {
   AddVehiclePayload,
   UpdateTariffPayload,
   UpdateVehicleCompliancePayload
 } from '../data/dataSource';
+import {
+  DEFAULT_TOLLGATE_REMOTE_CONFIG,
+  TollCorridorConfig,
+  TollgateRemoteConfig
+} from '../utils/tollgateAnalyzer';
 import { AppStrings } from '../i18n/strings';
 import { FleetAiInsights, generateFleetInsights } from '../services/maxTrackAiService';
 import {
@@ -176,8 +186,10 @@ interface FleetSlotsAndTariffPanelProps {
   vehicles: FleetVehicle[];
   tariffs: TariffPlan[];
   expansionConfig: FleetExpansionConfig;
+  tollgateConfig?: TollgateRemoteConfig;
   strings: AppStrings;
   onUpdateTariff: (tariff: TariffPlan, rates: UpdateTariffPayload) => Promise<void>;
+  onSaveTollgateConfig?: (config: TollgateRemoteConfig) => void;
   onToggleVehicleDuty: (vehicle: FleetVehicle, onDuty: boolean) => Promise<void>;
   onUpdateExpansion: (next: {
     ownFleetEnabled: boolean;
@@ -190,13 +202,64 @@ export const FleetSlotsAndTariffPanel: React.FC<FleetSlotsAndTariffPanelProps> =
   vehicles,
   tariffs,
   expansionConfig,
+  tollgateConfig = DEFAULT_TOLLGATE_REMOTE_CONFIG,
   strings,
   onUpdateTariff,
+  onSaveTollgateConfig,
   onToggleVehicleDuty,
   onUpdateExpansion
 }) => {
   const isTamil = strings.language === 'ta';
   const [selectedCat, setSelectedCat] = useState<VehicleSeatCategory>('SEATER_4');
+
+  // Owner Tollgate & Buffer Remote Control draft state
+  const [autoIncludeToll, setAutoIncludeToll] = useState<boolean>(tollgateConfig.autoIncludeToll);
+  const [tollBufferPercent, setTollBufferPercent] = useState<string>(
+    String(tollgateConfig.tollBufferPercent)
+  );
+  const [corridorDrafts, setCorridorDrafts] = useState<TollCorridorConfig[]>(() =>
+    tollgateConfig.corridors.map((c) => ({ ...c }))
+  );
+  const [tollSyncNotice, setTollSyncNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAutoIncludeToll(tollgateConfig.autoIncludeToll);
+    setTollBufferPercent(String(tollgateConfig.tollBufferPercent));
+    setCorridorDrafts(tollgateConfig.corridors.map((c) => ({ ...c })));
+  }, [tollgateConfig]);
+
+  const updateCorridorField = (
+    corridorId: string,
+    field:
+      | 'oneWayPlazaCount'
+      | 'sedanOneWayInr'
+      | 'sedanRoundTripInr'
+      | 'suvOneWayInr'
+      | 'suvRoundTripInr',
+    rawValue: string
+  ) => {
+    const parsed = Math.max(0, Number(rawValue) || 0);
+    setCorridorDrafts((prev) =>
+      prev.map((c) => (c.id === corridorId ? { ...c, [field]: parsed } : c))
+    );
+  };
+
+  const handleSaveTollgateRemote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericBuffer = Math.max(0, Math.min(50, Math.round(Number(tollBufferPercent) || 0)));
+    const nextCfg: TollgateRemoteConfig = {
+      autoIncludeToll,
+      tollBufferPercent: numericBuffer,
+      corridors: corridorDrafts,
+      updatedAtIso: new Date().toISOString()
+    };
+    onSaveTollgateConfig?.(nextCfg);
+    setTollSyncNotice(
+      isTamil
+        ? `டோல்கேட் ரிமோட் கண்ட்ரோல் சேமிக்கப்பட்டது (${autoIncludeToll ? `+${numericBuffer}% பஃபர் இயக்கம்` : 'டோல் சேர்ப்பு நிறுத்தம்'}) — என் பயணம், சுற்றுலா, AI & ரசீதில் உடனே புதுப்பிக்கப்பட்டது!`
+        : `Tollgate Remote Control synced (${autoIncludeToll ? `+${numericBuffer}% buffer active` : 'auto-toll disabled'}) across My Trip, Tour, AI Consultant & Invoices!`
+    );
+  };
   const activeTariff = useMemo(
     () => tariffs.find((t) => t.category === selectedCat) ?? tariffs[0] ?? null,
     [tariffs, selectedCat]
@@ -409,6 +472,264 @@ export const FleetSlotsAndTariffPanel: React.FC<FleetSlotsAndTariffPanelProps> =
         </form>
       </div>
 
+      {/* Owner Admin Remote Control: டோல்கேட் ரிமோட் கண்ட்ரோல் (Tollgate & Buffer Remote Control) */}
+      <div className="mt-card mt-card-gold" data-testid="tollgate-remote-control-card">
+        <div className="mt-row" style={{ alignItems: 'flex-start', marginBottom: 8 }}>
+          <div>
+            <div className="mt-section-label" style={{ marginBottom: 2 }}>
+              {isTamil
+                ? 'டோல்கேட் ரிமோட் கண்ட்ரோல் (TOLLGATE & BUFFER REMOTE)'
+                : 'TOLLGATE & BUFFER REMOTE CONTROL'}
+            </div>
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#ffffff' }}>
+              {isTamil
+                ? 'டோல்கேட் ரிமோட் கண்ட்ரோல்'
+                : 'NHAI Highway Toll Analyzer & Owner Buffer'}
+            </div>
+            <div className="mt-muted" style={{ fontSize: 11.5 }}>
+              {isTamil
+                ? 'நெடுஞ்சாலை சுங்கம் + உரிமையாளர் பஃபர் (%) — Booking, Tour, AI & ரசீதில் உடனே மாறும்'
+                : 'Auto-detects plazas & applies Owner Buffer (%) across My Trip, Tour, AI & Invoices'}
+            </div>
+          </div>
+          <span
+            className={`mt-badge ${autoIncludeToll ? 'mt-badge-green' : 'mt-badge-amber'}`}
+            data-testid="tollgate-status-badge"
+          >
+            {autoIncludeToll
+              ? isTamil
+                ? `இயக்கம் (+${tollBufferPercent}%)`
+                : `ON (+${tollBufferPercent}%)`
+              : isTamil
+                ? 'நிறுத்தம்'
+                : 'OFF'}
+          </span>
+        </div>
+
+        {tollSyncNotice && (
+          <div className="mt-banner mt-banner-cyan" data-testid="tollgate-sync-banner">
+            <span className="mt-row-start">
+              <CheckCircle2 size={15} color="#00E676" />
+              <span>{tollSyncNotice}</span>
+            </span>
+          </div>
+        )}
+
+        <form onSubmit={handleSaveTollgateRemote} style={{ display: 'grid', gap: 10 }}>
+          {/* Auto-Include Toggle + Toll Buffer Margin (%) */}
+          <div className="mt-grid-2" style={{ gap: 10, alignItems: 'end' }}>
+            <div
+              style={{
+                padding: '9px 11px',
+                borderRadius: 11,
+                background: 'rgba(3, 11, 38, 0.72)',
+                border: '1px solid rgba(0, 229, 255, 0.28)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                minHeight: 46
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: '#ffffff' }}>
+                  {isTamil ? 'தானியங்கி டோல் சேர்ப்பு' : 'Auto-Include Toll'}
+                </div>
+                <div className="mt-muted" style={{ fontSize: 10 }}>
+                  {isTamil ? 'பயணக் கட்டணத்தில் சேர்' : 'Include per trip fare'}
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoIncludeToll}
+                className={`mt-pill-btn ${autoIncludeToll ? 'mt-pill-gold' : ''}`}
+                style={{ minHeight: 34, padding: '4px 12px', fontSize: 11, fontWeight: 900 }}
+                data-testid="tollgate-auto-include-toggle"
+                onClick={() => {
+                  setAutoIncludeToll((prev) => !prev);
+                  setTollSyncNotice(null);
+                }}
+              >
+                {autoIncludeToll
+                  ? isTamil
+                    ? 'இயக்கம் (ON)'
+                    : 'ENABLED'
+                  : isTamil
+                    ? 'நிறுத்தம் (OFF)'
+                    : 'DISABLED'}
+              </button>
+            </div>
+
+            <div className="mt-field" style={{ marginBottom: 0 }}>
+              <label className="mt-label" htmlFor="tollgate-buffer-input">
+                {isTamil ? 'டோல் பஃபர் மார்ஜின் (Toll Buffer Margin %)' : 'Toll Buffer Margin (%)'}
+              </label>
+              <input
+                id="tollgate-buffer-input"
+                type="number"
+                min={0}
+                max={50}
+                className="mt-input"
+                data-testid="tollgate-buffer-percent-input"
+                value={tollBufferPercent}
+                onChange={(e) => {
+                  setTollBufferPercent(e.target.value);
+                  setTollSyncNotice(null);
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Editable Toll Corridor Rate Table */}
+          <div>
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 800,
+                color: '#ffc107',
+                marginBottom: 6,
+                letterSpacing: 0.4
+              }}
+            >
+              {isTamil
+                ? 'முக்கிய வழித்தடங்கள் & NHAI Fastag கட்டண அட்டவணை (திருத்தலாம்)'
+                : 'EDITABLE TOLL CORRIDOR RATE TABLE (NHAI FASTAG RATES)'}
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gap: 7,
+                maxHeight: 280,
+                overflowY: 'auto',
+                paddingRight: 2
+              }}
+              data-testid="toll-corridor-rate-table"
+            >
+              {corridorDrafts
+                .filter((c) => !c.isGhatNoNhToll)
+                .map((corridor) => (
+                  <div
+                    key={corridor.id}
+                    data-testid={`toll-corridor-row-${corridor.id}`}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 11,
+                      background: 'rgba(3, 11, 38, 0.72)',
+                      border: '1px solid rgba(255, 193, 7, 0.26)',
+                      display: 'grid',
+                      gap: 6
+                    }}
+                  >
+                    <div className="mt-row" style={{ gap: 6 }}>
+                      <div>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: '#ffffff' }}>
+                          {isTamil ? corridor.corridorNameTa : corridor.corridorNameEn}
+                        </div>
+                        <div style={{ fontSize: 10, color: '#9cb4e0' }}>
+                          {corridor.highwayCode} •{' '}
+                          {(isTamil ? corridor.plazaNamesTa : corridor.plazaNamesEn).slice(0, 2).join(', ')}
+                          {corridor.plazaNamesEn.length > 2 ? ` +${corridor.plazaNamesEn.length - 2}` : ''}
+                        </div>
+                      </div>
+                      <span className="mt-badge mt-badge-cyan" style={{ fontSize: 9.5 }}>
+                        {corridor.oneWayPlazaCount} {isTamil ? 'சுங்கம் (OW)' : 'Plaza OW'}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                        gap: 6
+                      }}
+                    >
+                      <label style={{ fontSize: 10, color: '#a7bce2', display: 'grid', gap: 3 }}>
+                        <span>{isTamil ? 'சுங்கங்கள் (OW)' : 'Plazas (OW)'}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          className="mt-input"
+                          style={{ padding: '5px 7px', minHeight: 34, fontSize: 12 }}
+                          data-testid={`toll-plaza-input-${corridor.id}`}
+                          value={corridor.oneWayPlazaCount}
+                          onChange={(e) =>
+                            updateCorridorField(corridor.id, 'oneWayPlazaCount', e.target.value)
+                          }
+                        />
+                      </label>
+                      <label style={{ fontSize: 10, color: '#a7bce2', display: 'grid', gap: 3 }}>
+                        <span>{isTamil ? '4S செடான் (OW/RT ₹)' : '4S Sedan OW ₹'}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          className="mt-input"
+                          style={{ padding: '5px 7px', minHeight: 34, fontSize: 12 }}
+                          data-testid={`toll-sedan-ow-input-${corridor.id}`}
+                          value={corridor.sedanOneWayInr}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            setCorridorDrafts((prev) =>
+                              prev.map((c) =>
+                                c.id === corridor.id
+                                  ? {
+                                      ...c,
+                                      sedanOneWayInr: val,
+                                      sedanRoundTripInr: Math.round(val * 1.55)
+                                    }
+                                  : c
+                              )
+                            );
+                          }}
+                        />
+                      </label>
+                      <label style={{ fontSize: 10, color: '#a7bce2', display: 'grid', gap: 3 }}>
+                        <span>{isTamil ? '7S SUV (OW ₹)' : '7S SUV OW ₹'}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          className="mt-input"
+                          style={{ padding: '5px 7px', minHeight: 34, fontSize: 12 }}
+                          data-testid={`toll-suv-ow-input-${corridor.id}`}
+                          value={corridor.suvOneWayInr}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            setCorridorDrafts((prev) =>
+                              prev.map((c) =>
+                                c.id === corridor.id
+                                  ? {
+                                      ...c,
+                                      suvOneWayInr: val,
+                                      suvRoundTripInr: Math.round(val * 1.55)
+                                    }
+                                  : c
+                              )
+                            );
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="mt-btn-gold"
+            data-testid="tollgate-save-sync-btn"
+          >
+            <Save size={16} />
+            <span>
+              {isTamil
+                ? 'டோல்கேட் விதிகளை சேமி & புதுப்பி (SAVE & SYNC)'
+                : 'SAVE & SYNC TOLLGATE REMOTE'}
+            </span>
+          </button>
+        </form>
+      </div>
+
       {/* 20-Car Slot Allocation Grid (Slot 01 to Slot 20) */}
       <div className="mt-card" data-testid="fleet-20-slot-grid">
         <div className="mt-row" style={{ marginBottom: 8 }}>
@@ -517,17 +838,27 @@ export const FleetSlotsAndTariffPanel: React.FC<FleetSlotsAndTariffPanelProps> =
 interface TaxiMasterTilePanelProps {
   vehicles: FleetVehicle[];
   taxiTelemetry: Record<string, TaxiMasterTelemetry>;
+  vehicleTelemetryMap?: Record<string, VehicleShiftTelemetry>;
   strings: AppStrings;
   onLogSparePart: (vehicleId: string, entry: { odometerKm: number; fuelKmpl: number; partOrService: string; costInr: number }) => void;
   onAddVehicle: (payload: AddVehiclePayload) => Promise<void>;
+  onUpdateManualClosingOdometer?: (vehicleId: string, manualClosingOdometerKm: number) => void;
+  onVerifyShiftAudit?: (vehicleId: string) => void;
+  onFlagShiftDiscrepancy?: (vehicleId: string, note?: string) => void;
+  onResetDailyShift?: (vehicle: FleetVehicle) => void;
 }
 
 export const TaxiMasterTilePanel: React.FC<TaxiMasterTilePanelProps> = ({
   vehicles,
   taxiTelemetry,
+  vehicleTelemetryMap = {},
   strings,
   onLogSparePart,
-  onAddVehicle
+  onAddVehicle,
+  onUpdateManualClosingOdometer,
+  onVerifyShiftAudit,
+  onFlagShiftDiscrepancy,
+  onResetDailyShift
 }) => {
   const isTamil = strings.language === 'ta';
   const [search, setSearch] = useState('');
@@ -710,6 +1041,18 @@ export const TaxiMasterTilePanel: React.FC<TaxiMasterTilePanelProps> = ({
                 </div>
               </div>
             </div>
+
+            <TaxiOdometerAuditSection
+              vehicle={v}
+              telemetry={vehicleTelemetryMap[v.id] ?? resetDailyShiftRecord(v, tel.odometerKm)}
+              isTamil={isTamil}
+              onUpdateManualClosingOdometer={(vid, closingKm) =>
+                onUpdateManualClosingOdometer?.(vid, closingKm)
+              }
+              onVerifyShiftAudit={(vid) => onVerifyShiftAudit?.(vid)}
+              onFlagShiftDiscrepancy={(vid, note) => onFlagShiftDiscrepancy?.(vid, note)}
+              onResetDailyShift={(veh) => onResetDailyShift?.(veh)}
+            />
 
             {tel.spareLogs.slice(0, 2).map((log) => (
               <div

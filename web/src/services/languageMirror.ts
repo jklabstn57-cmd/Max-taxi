@@ -93,15 +93,15 @@ const TANGLISH_WORD_REGEX = new RegExp(
 );
 
 /**
- * Automatically detects the user's input language for strict mirroring:
- *  - Any Tamil Unicode character (U+0B80..U+0BFF) -> 'ta'
- *  - Any recognizable Tanglish word/phrase          -> 'ta'
- *  - Clear Latin/English text without Tanglish      -> 'en'
- *  - Empty or symbols-only text                     -> fallbackUiLanguage
+ * Tamil-First Language Detection & Mirroring:
+ *  - Any Tamil Unicode character (U+0B80..U+0BFF) -> 'ta' (ta-IN)
+ *  - Any recognizable Tanglish word/phrase          -> 'ta' (ta-IN)
+ *  - When app is in default Tamil mode ('ta'), mixed English / Tanglish inputs normalize to clean Tamil ('ta')
+ *  - When switched to English mode ('en'), English inputs reply 100% in clear English ('en' / en-IN)
  */
 export function detectPromptLanguage(
   prompt: string,
-  fallbackUiLanguage: AppLanguage = 'en'
+  fallbackUiLanguage: AppLanguage = 'ta'
 ): AppLanguage {
   const trimmed = prompt.trim();
   if (!trimmed) return fallbackUiLanguage;
@@ -111,6 +111,10 @@ export function detectPromptLanguage(
   }
 
   if (TANGLISH_WORD_REGEX.test(trimmed)) {
+    return 'ta';
+  }
+
+  if (fallbackUiLanguage === 'ta') {
     return 'ta';
   }
 
@@ -128,7 +132,7 @@ export function getTtsLocaleForLanguage(language: AppLanguage): ConsultantTtsLoc
 export function buildLanguageMirrorInstruction(detectedLanguage: AppLanguage): string {
   const enforcedOutput =
     detectedLanguage === 'ta'
-      ? 'DETECTED USER LANGUAGE: TAMIL / TANGLISH -> OUTPUT MUST BE 100% PURE NATURAL TAMIL SCRIPT (தமிழ்) ONLY. DO NOT WRITE ENGLISH SENTENCES.'
-      : 'DETECTED USER LANGUAGE: ENGLISH -> OUTPUT MUST BE 100% PURE NATURAL ENGLISH ONLY. DO NOT WRITE TAMIL SCRIPT.';
+      ? 'DETECTED / ACTIVE LANGUAGE: TAMIL (ta-IN) -> UNDERSTAND TAMIL, TANGLISH & MIXED ENGLISH WORDS SEAMLESSLY, AND OUTPUT 100% PURE NATURAL TAMIL SCRIPT (தமிழ்) ONLY. DO NOT WRITE ENGLISH SENTENCES.'
+      : 'DETECTED / ACTIVE LANGUAGE: ENGLISH (en-IN) -> OUTPUT MUST BE 100% PURE NATURAL ENGLISH ONLY. DO NOT WRITE TAMIL SCRIPT.';
   return `${MAX_TRACK_LANGUAGE_MIRROR_SYSTEM_RULE}\n\n${enforcedOutput}`;
 }

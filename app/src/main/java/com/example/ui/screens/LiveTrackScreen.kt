@@ -71,8 +71,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Booking
 import com.example.data.model.BookingStatus
 import com.example.data.model.FleetVehicle
+import com.example.data.model.GpsTelemetryEngine
 import com.example.data.model.TariffPlan
+import com.example.data.model.TollgateAnalyzer
+import com.example.data.model.TollgateRemoteConfig
 import com.example.data.model.VehicleAvailability
+import com.example.data.model.VehicleShiftTelemetry
+import com.example.ui.components.DriverMorningOdometerCardAndroid
+import com.example.ui.components.Fleet20CabTelemetryRadarAndroid
 import com.example.ui.components.WhatsAppDispatchDialog
 import com.example.location.DriverGpsController
 import com.example.location.DriverLocationForegroundService
@@ -130,7 +136,12 @@ fun LiveTrackScreen(
     onToggleVehicleDuty: (FleetVehicle, Boolean) -> Unit,
     onStartTrip: (Booking) -> Unit,
     onAdvanceTripProgress: (Booking, Long, Long) -> Unit,
-    onCompleteTrip: (Booking, Long) -> Unit
+    onCompleteTrip: (Booking, Long) -> Unit,
+    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
+    telemetryMap: Map<String, VehicleShiftTelemetry> = emptyMap(),
+    showFleetRadarList: Boolean = false,
+    onStartDriverShift: (FleetVehicle, Int) -> Unit = { _, _ -> },
+    onEndDriverShift: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalAppStrings.current
@@ -558,6 +569,16 @@ fun LiveTrackScreen(
                 }
             }
 
+            // All 20 Cabs Live Telemetry Radar (MOVING emerald / IDLE amber + Today GPS KM)
+            if ((showFleetRadarList || viewMode == TrackViewMode.OWNER) && vehicles.isNotEmpty()) {
+                Fleet20CabTelemetryRadarAndroid(
+                    vehicles = vehicles,
+                    telemetryMap = telemetryMap,
+                    selectedVehicleId = selectedVehicle?.id,
+                    onSelectVehicle = { selectedVehicleId = it }
+                )
+            }
+
             // Selected Vehicle Telemetry Card (Distinguishes real GPS fix vs Depot/Last-known)
             if (selectedVehicle != null) {
                 val matchingBooking = bookings.firstOrNull {
@@ -769,6 +790,41 @@ fun LiveTrackScreen(
                         }
                     }
                 }
+            }
+
+            // Driver Morning Odometer & Real-Time GPS Motion/Stoppage Telemetry Card
+            if (driverVehicle != null) {
+                val activeDriverTel = telemetryMap[driverVehicle.id]
+                    ?: GpsTelemetryEngine.resetDailyShift(driverVehicle, 45210)
+                DriverMorningOdometerCardAndroid(
+                    vehicle = driverVehicle,
+                    telemetry = activeDriverTel,
+                    isGpsRunning = fgGpsState.isRunning,
+                    onStartShiftAndGps = { morningKm ->
+                        onStartDriverShift(driverVehicle, morningKm)
+                        if (!driverVehicle.onDuty) {
+                            onToggleVehicleDuty(driverVehicle, true)
+                        }
+                        if (hasLocationPermission) {
+                            DriverLocationForegroundService.start(context, driverVehicle.id, driverVehicle.regNumber)
+                        } else {
+                            val perms = buildList {
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    add(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                            permissionLauncher.launch(perms.toTypedArray())
+                        }
+                    },
+                    onEndShiftAndGps = {
+                        onEndDriverShift(driverVehicle.id)
+                        if (fgGpsState.isRunning) {
+                            DriverLocationForegroundService.stop(context)
+                        }
+                    }
+                )
             }
 
             // Genuine Android Foreground Location Service & Duty Control Panel
@@ -1000,6 +1056,7 @@ fun LiveTrackScreen(
         PrintableInvoiceDialog(
             booking = invoiceBooking!!,
             tariffs = tariffs,
+            tollgateConfig = tollgateConfig,
             onDismiss = { invoiceBooking = null }
         )
     }

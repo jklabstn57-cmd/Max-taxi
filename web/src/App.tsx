@@ -30,6 +30,25 @@ import {
   UserRole
 } from './types/maxtrack';
 import {
+  applyGpsFixToTelemetry,
+  buildInitialVehicleTelemetryMap,
+  endDriverShiftRecord,
+  flagShiftDiscrepancyRecord,
+  GpsFixSample,
+  loadPersistedTelemetryMap,
+  resetDailyShiftRecord,
+  savePersistedTelemetryMap,
+  startDriverShiftRecord,
+  updateManualClosingOdometerRecord,
+  VehicleShiftTelemetry,
+  verifyShiftAuditRecord
+} from './utils/gpsTelemetryEngine';
+import {
+  loadTollgateConfig,
+  saveTollgateConfig,
+  TollgateRemoteConfig
+} from './utils/tollgateAnalyzer';
+import {
   buildDefaultTaxiTelemetry,
   CorporateAccountRecord,
   DEFAULT_TOUR_PACKAGES,
@@ -67,7 +86,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
 }) => {
   const [showSplash, setShowSplash] = useState(startOnSplash);
   const [activeTab, setActiveTab] = useState<MainNavTab>(() => initialTabFromUrl());
-  const [language, setLanguage] = useState<AppLanguage>('en');
+  const [language, setLanguage] = useState<AppLanguage>('ta');
   const [activeRole, setActiveRole] = useState<UserRole>('OWNER');
   const [selectedDriverVehicleId, setSelectedDriverVehicleId] = useState<string>('veh_tn57_02');
 
@@ -88,9 +107,20 @@ export const App: React.FC<MaxTrackAppProps> = ({
     INITIAL_CORPORATE_ACCOUNTS.map((c) => ({ ...c }))
   );
   const [taxiTelemetry, setTaxiTelemetry] = useState<Record<string, TaxiMasterTelemetry>>({});
+  const [vehicleTelemetryMap, setVehicleTelemetryMap] = useState<
+    Record<string, VehicleShiftTelemetry>
+  >(() => loadPersistedTelemetryMap());
+  const [tollgateConfig, setTollgateConfig] = useState<TollgateRemoteConfig>(() =>
+    loadTollgateConfig()
+  );
 
   const [focusedBookingId, setFocusedBookingId] = useState<string | null>(null);
-  const [rebookPreset, setRebookPreset] = useState<{ pickup: string; drop: string; passengers: number } | null>(null);
+  const [rebookPreset, setRebookPreset] = useState<{
+    pickup: string;
+    drop: string;
+    passengers: number;
+    routeMode?: 'ONE_WAY' | 'ROUND_TRIP';
+  } | null>(null);
   const [dbError, setDbError] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
@@ -137,11 +167,22 @@ export const App: React.FC<MaxTrackAppProps> = ({
       repository.subscribeVehicles((list) => {
         if (!active) return;
         setVehicles(list);
+        const defaultTaxi = buildDefaultTaxiTelemetry(list);
         setTaxiTelemetry((prev) => {
-          const defaults = buildDefaultTaxiTelemetry(list);
           const merged: Record<string, TaxiMasterTelemetry> = {};
           list.forEach((v) => {
-            merged[v.id] = prev[v.id] ?? defaults[v.id];
+            merged[v.id] = prev[v.id] ?? defaultTaxi[v.id];
+          });
+          return merged;
+        });
+        setVehicleTelemetryMap((prev) => {
+          const defaults = buildInitialVehicleTelemetryMap(list, defaultTaxi);
+          const merged: Record<string, VehicleShiftTelemetry> = {};
+          list.forEach((v) => {
+            const existing = prev[v.id];
+            merged[v.id] = existing
+              ? { ...existing, regNumber: v.regNumber, driverName: v.driverName }
+              : defaults[v.id];
           });
           return merged;
         });
@@ -165,14 +206,6 @@ export const App: React.FC<MaxTrackAppProps> = ({
   );
 
   const toggleLanguage = () => setLanguage((prev) => (prev === 'en' ? 'ta' : 'en'));
-
-  const handleInstallClick = async () => {
-    if (pwa.canPromptInstall) {
-      await pwa.triggerInstallPrompt();
-    } else {
-      setShowInstallGuide(true);
-    }
-  };
 
   const handleShareWebApp = async () => {
     const shareText =
@@ -218,6 +251,137 @@ export const App: React.FC<MaxTrackAppProps> = ({
     showToast(`Saved & synced ${tariff.title} live rates across Booking, Tours, AI & Invoices.`);
   };
 
+  const handleSaveTollgateConfig = (nextConfig: TollgateRemoteConfig) => {
+    const saved = saveTollgateConfig(nextConfig);
+    setTollgateConfig(saved);
+    showToast(
+      language === 'ta'
+        ? `டோல்கேட் ரிமோட் கண்ட்ரோல் சேமிக்கப்பட்டது (+${saved.tollBufferPercent}% பஃபர்) — அனைத்து பக்கங்களிலும் புதுப்பிக்கப்பட்டது!`
+        : `Tollgate Remote Control synced (+${saved.tollBufferPercent}% buffer) across My Trip, Tour, AI & Invoices.`
+    );
+  };
+
+  const commitTelemetryUpdate = useCallback(
+    (updater: (prev: Record<string, VehicleShiftTelemetry>) => Record<string, VehicleShiftTelemetry>) => {
+      setVehicleTelemetryMap((prev) => {
+        const next = updater(prev);
+        savePersistedTelemetryMap(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleStartDriverShift = useCallback(
+    (vehicle: FleetVehicle, morningOdometerKm: number) => {
+      commitTelemetryUpdate((prev) => ({
+        ...prev,
+        [vehicle.id]: startDriverShiftRecord(prev[vehicle.id], vehicle, morningOdometerKm)
+      }));
+      showToast(
+        language === 'ta'
+          ? `${vehicle.regNumber} காலை ஓடோமீட்டர் ${morningOdometerKm.toLocaleString('en-IN')} km — ஷிப்ட் & GPS தொடங்கியது!`
+          : `Shift started for ${vehicle.regNumber} at ${morningOdometerKm.toLocaleString('en-IN')} km with live GPS.`
+      );
+    },
+    [commitTelemetryUpdate, language, showToast]
+  );
+
+  const handleRecordGpsFix = useCallback(
+    (vehicleId: string, fix: GpsFixSample) => {
+      commitTelemetryUpdate((prev) => {
+        const existing = prev[vehicleId];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          [vehicleId]: applyGpsFixToTelemetry(existing, fix)
+        };
+      });
+    },
+    [commitTelemetryUpdate]
+  );
+
+  const handleEndDriverShift = useCallback(
+    (vehicleId: string) => {
+      commitTelemetryUpdate((prev) => {
+        const existing = prev[vehicleId];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          [vehicleId]: endDriverShiftRecord(existing)
+        };
+      });
+      showToast(language === 'ta' ? 'ஓட்டுநர் ஷிப்ட் முடிந்தது.' : 'Driver shift ended & logged.');
+    },
+    [commitTelemetryUpdate, language, showToast]
+  );
+
+  const handleUpdateManualClosingOdometer = useCallback(
+    (vehicleId: string, manualClosingOdometerKm: number) => {
+      commitTelemetryUpdate((prev) => {
+        const existing = prev[vehicleId];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          [vehicleId]: updateManualClosingOdometerRecord(existing, manualClosingOdometerKm)
+        };
+      });
+    },
+    [commitTelemetryUpdate]
+  );
+
+  const handleVerifyShiftAudit = useCallback(
+    (vehicleId: string) => {
+      commitTelemetryUpdate((prev) => {
+        const existing = prev[vehicleId];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          [vehicleId]: verifyShiftAuditRecord(existing)
+        };
+      });
+      showToast(
+        language === 'ta' ? 'ஓடோமீட்டர் ஷிப்ட் பதிவு சரிபார்க்கப்பட்டது.' : 'Vehicle shift odometer audit verified.'
+      );
+    },
+    [commitTelemetryUpdate, language, showToast]
+  );
+
+  const handleFlagShiftDiscrepancy = useCallback(
+    (vehicleId: string, note?: string) => {
+      commitTelemetryUpdate((prev) => {
+        const existing = prev[vehicleId];
+        if (!existing) return prev;
+        return {
+          ...prev,
+          [vehicleId]: flagShiftDiscrepancyRecord(existing, note)
+        };
+      });
+      showToast(
+        language === 'ta'
+          ? 'ஓடோமீட்டர் முரண்பாடு கொடியிடப்பட்டது!'
+          : 'Odometer vs GPS discrepancy flagged for owner inspection.'
+      );
+    },
+    [commitTelemetryUpdate, language, showToast]
+  );
+
+  const handleResetDailyShift = useCallback(
+    (vehicle: FleetVehicle) => {
+      const baseOdo = taxiTelemetry[vehicle.id]?.odometerKm ?? 42000;
+      commitTelemetryUpdate((prev) => ({
+        ...prev,
+        [vehicle.id]: resetDailyShiftRecord(vehicle, prev[vehicle.id]?.morningOdometerKm ?? baseOdo)
+      }));
+      showToast(
+        language === 'ta'
+          ? `${vehicle.regNumber} தினசரி ஷிப்ட் & நிறுத்தப் பதிவு மீட்டமைக்கப்பட்டது.`
+          : `Daily shift & stoppage log reset for ${vehicle.regNumber}.`
+      );
+    },
+    [commitTelemetryUpdate, language, showToast, taxiTelemetry]
+  );
+
   if (showSplash) {
     return (
       <SplashScreen
@@ -233,13 +397,9 @@ export const App: React.FC<MaxTrackAppProps> = ({
       <div className="mt-shell">
         <GlobalHeader
           strings={strings}
-          activeRole={activeRole}
-          isStandaloneInstalled={pwa.isStandaloneInstalled}
-          canPromptInstall={pwa.canPromptInstall}
-          onOpenMenu={() => setShowDrawer(true)}
-          onOpenProfiles={() => setShowProfiles(true)}
+          language={language}
+          onSelectLanguage={setLanguage}
           onToggleLanguage={toggleLanguage}
-          onInstallClick={() => void handleInstallClick()}
         />
 
         <div className="mt-main-layout">
@@ -292,6 +452,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 tariffs={tariffs}
                 vehicles={vehicles}
                 existingBookings={bookings}
+                tollgateConfig={tollgateConfig}
                 availableCabsCount={summary.availableVehicles}
                 rebookPreset={rebookPreset}
                 onConsumeRebookPreset={() => setRebookPreset(null)}
@@ -308,6 +469,7 @@ export const App: React.FC<MaxTrackAppProps> = ({
                   if (bookingId) setFocusedBookingId(bookingId);
                   setActiveTab('track');
                 }}
+                onNavigateTour={() => setActiveTab('tour')}
                 onNavigateFleet={() => setActiveTab('fleet')}
                 onNotify={showToast}
               />
@@ -319,10 +481,15 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 vehicles={vehicles}
                 bookings={bookings}
                 tariffs={tariffs}
+                tollgateConfig={tollgateConfig}
+                telemetryMap={vehicleTelemetryMap}
                 strings={strings}
                 focusedBookingId={focusedBookingId}
                 selectedDriverVehicleId={selectedDriverVehicleId}
                 onSelectDriverVehicle={setSelectedDriverVehicleId}
+                onStartDriverShift={handleStartDriverShift}
+                onEndDriverShift={handleEndDriverShift}
+                onRecordGpsFix={handleRecordGpsFix}
                 onUpdateVehicleGps={async (params) => {
                   if (!repository) throw new Error('Firestore backend is not configured.');
                   await repository.updateVehicleGps(params);
@@ -353,16 +520,21 @@ export const App: React.FC<MaxTrackAppProps> = ({
               />
             )}
 
-            {/* TAB 3: TOUR (DINDIGUL-CENTERED DYNAMICALLY PRICED PACKAGES) */}
+            {/* TAB 3: TOUR (100+ DINDIGUL DESTINATION DIRECTORY WITH LIVE OWNER TARIFF) */}
             {activeTab === 'tour' && (
               <TourPackagesView
                 packages={tourPackages}
                 tariffs={tariffs}
+                tollgateConfig={tollgateConfig}
                 strings={strings}
-                onBookTour={({ pickup, drop, passengers }) => {
-                  setRebookPreset({ pickup, drop, passengers });
+                onBookTour={({ pickup, drop, passengers, routeMode }) => {
+                  setRebookPreset({ pickup, drop, passengers, routeMode });
                   setActiveTab('book');
-                  showToast(`Tour package loaded: ${pickup} ➔ ${drop}`);
+                  showToast(
+                    language === 'ta'
+                      ? `பயண இடம் நிரப்பப்பட்டது: ${drop}`
+                      : `Destination loaded: ${pickup} ➔ ${drop}`
+                  );
                 }}
               />
             )}
@@ -380,8 +552,18 @@ export const App: React.FC<MaxTrackAppProps> = ({
                 expenses={expenses}
                 corporateAccounts={corporateAccounts}
                 taxiTelemetry={taxiTelemetry}
+                vehicleTelemetryMap={vehicleTelemetryMap}
+                tollgateConfig={tollgateConfig}
                 selectedDriverVehicleId={selectedDriverVehicleId}
                 strings={strings}
+                onSaveTollgateConfig={handleSaveTollgateConfig}
+                onStartDriverShift={handleStartDriverShift}
+                onEndDriverShift={handleEndDriverShift}
+                onRecordGpsFix={handleRecordGpsFix}
+                onUpdateManualClosingOdometer={handleUpdateManualClosingOdometer}
+                onVerifyShiftAudit={handleVerifyShiftAudit}
+                onFlagShiftDiscrepancy={handleFlagShiftDiscrepancy}
+                onResetDailyShift={handleResetDailyShift}
                 onSelectDriverVehicle={setSelectedDriverVehicleId}
                 onAssignBooking={async (booking, vehicle) => {
                   await repository.assignBookingToVehicle(booking, vehicle, expansionConfig);

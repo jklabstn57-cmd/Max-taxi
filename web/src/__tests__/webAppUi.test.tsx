@@ -74,28 +74,41 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(screen.getByTestId('fleet-command-grid-9')).toBeInTheDocument();
   });
 
-  it('switches Tamil and English live across modules and opens 4-role Profiles modal', async () => {
+  it('defaults to Tamil core language, switches cleanly via [தமிழ் | EN] header toggle, and removes all header clutter', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    expect(screen.getByTestId('header-location')).toHaveTextContent('DINDIGUL');
-    await user.click(screen.getByTestId('header-language-toggle'));
-    expect(screen.getByTestId('header-location')).toHaveTextContent('திண்டுக்கல்');
+    // Default language is Tamil across header, tabs, and Tab 1 CTA
+    expect(screen.getByTestId('lang-opt-ta')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('lang-opt-en')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('nav-tab-book')).toHaveTextContent('என் பயணம்');
     expect(screen.getByTestId('nav-tab-tour')).toHaveTextContent('சுற்றுலா');
+    expect(screen.getByTestId('wizard-step1-next')).toHaveTextContent('கார்களைப் பார்க்கவும்');
+    expect(screen.getByTestId('use-my-location-btn')).toHaveTextContent('தற்போதைய இடம்');
+    expect(screen.getByTestId('header-emergency-call')).toHaveAttribute('href', 'tel:04512888777');
 
-    await user.click(screen.getByTestId('header-language-toggle'));
-    expect(screen.getByTestId('header-location')).toHaveTextContent('DINDIGUL');
+    // Cluttered header badges & floating chips must NOT be rendered
+    expect(screen.queryByTestId('header-location')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('header-install-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('header-profile-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('header-menu-button')).not.toBeInTheDocument();
+    expect(screen.queryByText(/PWA Active/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/CONSULTANT •/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ai-sample-tamil-btn')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ai-sample-sabarimala-btn')).not.toBeInTheDocument();
 
-    await user.click(screen.getByTestId('header-profile-button'));
-    expect(screen.getByTestId('user-profiles-dialog')).toBeInTheDocument();
-    await user.click(screen.getByTestId('profile-role-tab-owner'));
-    const nameInput = screen.getByTestId('profile-name-input');
-    await user.clear(nameInput);
-    await user.type(nameInput, 'Dindigul Managing Director');
-    await user.click(screen.getByTestId('profile-save-button'));
-    expect(await screen.findByText(/profile saved to firestore/i)).toBeInTheDocument();
+    // Switch to English via segmented pill
+    await user.click(screen.getByTestId('lang-opt-en'));
+    expect(screen.getByTestId('lang-opt-en')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('nav-tab-book')).toHaveTextContent(/My Trip/i);
+    expect(screen.getByTestId('nav-tab-tour')).toHaveTextContent(/Tour/i);
+    expect(screen.getByTestId('wizard-step1-next')).toHaveTextContent('View Available Cabs');
+
+    // Switch back to Tamil via segmented pill
+    await user.click(screen.getByTestId('lang-opt-ta'));
+    expect(screen.getByTestId('lang-opt-ta')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('wizard-step1-next')).toHaveTextContent('கார்களைப் பார்க்கவும்');
   });
 
   it('runs the 3-step zero-scroll wizard with OTP unlock, auto-dispatch, 60s unavailable auto-fallback, and syncs to Live Track & Fleet', async () => {
@@ -126,7 +139,7 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(fallbackCarLabel).not.toBe(initialCarLabel);
 
     // Navigate to merged Live Track hub -> real synced booking appears with Digital Invoice modal
-    await user.click(screen.getByText('VIEW MY TRIPS'));
+    await user.click(screen.getByRole('button', { name: /VIEW MY TRIPS|என் பயணங்கள்/i }));
     expect(screen.getByTestId('live-track-screen')).toBeInTheDocument();
     await user.click(screen.getByTestId(`live-invoice-row-${createdRef}`));
     expect(screen.getByTestId('invoice-modal')).toBeInTheDocument();
@@ -161,7 +174,7 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     await waitFor(() => expect(fake.expansion.partnerFleetEnabled).toBe(true));
   });
 
-  it('handles genuine Browser Geolocation fix, GPS permission denied error, offline banner, Firestore error, and PWA beforeinstallprompt', async () => {
+  it('handles genuine Browser Geolocation fix, offline banner, and Firestore error gracefully', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
 
@@ -191,19 +204,6 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
 
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    const promptSpy = vi.fn().mockResolvedValue(undefined);
-    const installEvt = Object.assign(new Event('beforeinstallprompt'), {
-      platforms: ['web'],
-      prompt: promptSpy,
-      userChoice: Promise.resolve({ outcome: 'accepted', platform: 'web' })
-    });
-    act(() => {
-      window.dispatchEvent(installEvt);
-    });
-
-    await user.click(screen.getByTestId('header-install-button'));
-    expect(promptSpy).toHaveBeenCalledTimes(1);
-
     act(() => {
       window.dispatchEvent(new Event('offline'));
     });
@@ -222,20 +222,10 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     await user.click(screen.getByTestId('start-browser-gps-button'));
     expect(watchMock).toHaveBeenCalled();
     expect(await screen.findByTestId('browser-gps-live-fix')).toHaveTextContent('10.37150');
-    expect(screen.getByTestId('selected-vehicle-gps-badge')).toHaveTextContent('GPS LIVE');
+    expect(screen.getByTestId('selected-vehicle-gps-badge')).toHaveTextContent(/GPS LIVE|GPS நேரலை/);
 
     await user.click(screen.getByTestId('stop-browser-gps-button'));
     expect(clearMock).toHaveBeenCalledWith(42);
-  });
-
-  it('shows manual Chrome install instructions when beforeinstallprompt is unavailable', async () => {
-    const user = userEvent.setup();
-    const fake = new FakeMaxTrackDataSource();
-    render(<App dataSource={fake} startOnSplash={false} />);
-
-    await user.click(screen.getByTestId('header-install-button'));
-    expect(screen.getByTestId('install-guide-modal')).toBeInTheDocument();
-    expect(screen.getByText(/Chrome menu/i)).toBeInTheDocument();
   });
 
   it('shows GPS error gracefully when browser location permission is denied', async () => {
@@ -258,7 +248,7 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(await screen.findByTestId('browser-gps-error')).toHaveTextContent(/permission denied/i);
   });
 
-  it('verifies Android parity features: swap route, Driver Duty modal, Invoice breakdown, Reports ledger, and 5-clause Terms', async () => {
+  it('verifies Android parity features: swap route, Reports ledger, and Invoice fare breakdown', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
@@ -277,7 +267,7 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
       name: 'Muthuvel P',
       mobile: '9842177665'
     });
-    await user.click(screen.getByText('DISPATCH QUEUE'));
+    await user.click(screen.getByRole('button', { name: /DISPATCH QUEUE|வாகன ஒதுக்கீடு/i }));
     await user.click(screen.getByTestId('fleet-tile-mytrip'));
 
     await user.click(screen.getByTestId('fleet-section-reports'));
@@ -285,16 +275,5 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('Base & Distance');
     expect(screen.getByTestId('invoice-fare-breakdown')).toHaveTextContent('TOTAL PAYABLE');
     await user.click(screen.getByTestId('invoice-close-button'));
-
-    await user.click(screen.getByTestId('header-menu-button'));
-    expect(screen.getByTestId('drawer-driver-duty-card')).toBeInTheDocument();
-    await user.click(screen.getByTestId('drawer-duty-btn'));
-    expect(screen.getByTestId('driver-duty-modal')).toBeInTheDocument();
-    await user.click(screen.getByTestId('driver-duty-close-button'));
-
-    await user.click(screen.getByTestId('header-menu-button'));
-    await user.click(screen.getByTestId('drawer-terms-btn'));
-    expect(screen.getByTestId('terms-modal')).toHaveTextContent('5. Safety & GPS');
-    await user.click(screen.getByText('UNDERSTOOD'));
   });
 });

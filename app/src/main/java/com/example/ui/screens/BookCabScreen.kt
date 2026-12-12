@@ -90,15 +90,25 @@ import com.example.ai.MaxTrackAiService
 import com.example.ai.ParsedQuickBooking
 import com.example.ai.TravelConsultantReply
 import com.example.ai.rememberMaxTrackVoiceTts
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.FlightTakeoff
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Terrain
+import androidx.compose.foundation.verticalScroll
 import com.example.data.model.AcVariant
 import com.example.data.model.Booking
 import com.example.data.model.BookingStatus
 import com.example.data.model.BookingValidator
+import com.example.data.model.DestinationCategory
+import com.example.data.model.DestinationDirectory
 import com.example.data.model.FleetVehicle
+import com.example.data.model.QuickDestinationTile
 import com.example.data.model.RebookRoutePreset
 import com.example.data.model.SlotAvailabilityEngine
 import com.example.data.model.SlotVehicleOffer
 import com.example.data.model.TariffPlan
+import com.example.data.model.TollgateAnalyzer
+import com.example.data.model.TollgateRemoteConfig
 import com.example.data.model.TripRouteMode
 import com.example.data.model.TripType
 import com.example.data.model.ValidationResult
@@ -134,26 +144,8 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.random.Random
 
-private data class WizardLocationPreset(
-    val labelEn: String,
-    val labelTa: String,
-    val fullName: String
-)
-
-private val DINDIGUL_WIZARD_PRESETS = listOf(
-    WizardLocationPreset("Bus Stand", "பஸ் ஸ்டாண்ட்", "Dindigul Bus Stand"),
-    WizardLocationPreset("Railway Jn", "ரயில்வே ஜங்ஷன்", "Dindigul Railway Junction"),
-    WizardLocationPreset("Malaikottai", "மலைக்கோட்டை", "Dindigul Rockfort"),
-    WizardLocationPreset("Palani", "பழனி", "Palani Murugan Temple"),
-    WizardLocationPreset("Kodaikanal", "கொடைக்கானல்", "Kodaikanal Hill Station"),
-    WizardLocationPreset("Madurai Airport", "மதுரை ஏர்போர்ட்", "Madurai Airport (IXM)")
-)
-
 private const val TAMIL_PALANI_SAMPLE_QUERY =
     "நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும், என்னென்ன கார் இருக்கு?"
-
-private const val SABARIMALA_EN_SAMPLE_QUERY =
-    "Sabarimala 2 days for 7 people in AC"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -184,10 +176,12 @@ fun BookCabScreen(
     onReassignFallback: (Booking, FleetVehicle, String) -> Unit,
     onNavigateToTrips: () -> Unit,
     onNavigateToTrack: (String?) -> Unit,
+    onNavigateToTour: () -> Unit = {},
     onNavigateToFleet: () -> Unit,
     onNotify: (String) -> Unit,
     rebookPreset: RebookRoutePreset? = null,
-    onConsumeRebookPreset: () -> Unit = {}
+    onConsumeRebookPreset: () -> Unit = {},
+    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig()
 ) {
     val strings = LocalAppStrings.current
     val isTa = strings.language == AppLanguage.TA
@@ -199,7 +193,6 @@ fun BookCabScreen(
     // Page 1: Trip Blueprint state
     var pickupLocation by remember { mutableStateOf("Dindigul Bus Stand") }
     var dropLocation by remember { mutableStateOf("Palani Murugan Temple") }
-    var activeLocField by remember { mutableStateOf("drop") }
     var journeyDateEpochDay by remember { mutableLongStateOf(currentEpochDay()) }
     var journeyDateLabel by remember { mutableStateOf(formatEpochDayToDate(journeyDateEpochDay)) }
     var pickupTime by remember { mutableStateOf(currentTime12hString()) }
@@ -208,6 +201,7 @@ fun BookCabScreen(
     var hasSightseeingHalt by remember { mutableStateOf(false) }
     var locatingGps by remember { mutableStateOf(false) }
     var gpsStatusNote by remember { mutableStateOf<String?>(null) }
+    var selectedQuickTile by remember { mutableStateOf<QuickDestinationTile?>(null) }
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
@@ -264,7 +258,8 @@ fun BookCabScreen(
         journeyDateEpochDay,
         pickupTime,
         passengerCount,
-        hasSightseeingHalt
+        hasSightseeingHalt,
+        tollgateConfig
     ) {
         SlotAvailabilityEngine.evaluateFleetSlotAvailability(
             vehicles = vehicles,
@@ -277,7 +272,8 @@ fun BookCabScreen(
             journeyDateEpochDay = journeyDateEpochDay,
             pickupTime12h = pickupTime,
             passengerCount = passengerCount,
-            hasSightseeingHalt = hasSightseeingHalt
+            hasSightseeingHalt = hasSightseeingHalt,
+            tollgateConfig = tollgateConfig
         )
     }
 
@@ -392,7 +388,8 @@ fun BookCabScreen(
                 uiLanguage = strings.language,
                 vehicles = vehicles,
                 existingBookings = existingBookings,
-                tariffs = tariffs
+                tariffs = tariffs,
+                tollgateConfig = tollgateConfig
             )
             applyConsultantReply(reply, goToStep2 = false)
             if (fromVoice || voiceModeEnabled) {
@@ -660,18 +657,12 @@ fun BookCabScreen(
                         when (step) {
                             1 -> Step1TripBlueprint(
                                 isTa = isTa,
-                                availableCabsCount = availableCabsCount,
                                 aiPrompt = aiPrompt,
                                 onAiPromptChange = { aiPrompt = it },
                                 aiParsing = aiParsing,
                                 aiParsedBanner = aiParsedBanner,
                                 aiConsultantReply = aiConsultantReply,
-                                voiceModeEnabled = voiceModeEnabled,
                                 ttsSpeaking = ttsSpeaking,
-                                onToggleVoiceMode = { enabled ->
-                                    voiceModeEnabled = enabled
-                                    if (!enabled) ttsController.stop()
-                                },
                                 onOpenConsultant = { showConsultantDialog = true },
                                 onSpeakConsultantReply = {
                                     val reply = aiConsultantReply
@@ -691,16 +682,9 @@ fun BookCabScreen(
                                 onRunAi = { runAiConcierge(it, fromVoice = false) },
                                 onLaunchVoice = { launchBilingualVoice() },
                                 pickupLocation = pickupLocation,
-                                onPickupChange = {
-                                    activeLocField = "pickup"
-                                    pickupLocation = it
-                                },
+                                onPickupChange = { pickupLocation = it },
                                 dropLocation = dropLocation,
-                                onDropChange = {
-                                    activeLocField = "drop"
-                                    dropLocation = it
-                                },
-                                activeLocField = activeLocField,
+                                onDropChange = { dropLocation = it },
                                 locatingGps = locatingGps,
                                 gpsStatusNote = gpsStatusNote,
                                 onUseMyLocation = { requestCurrentLocation() },
@@ -708,10 +692,6 @@ fun BookCabScreen(
                                     val tmp = pickupLocation
                                     pickupLocation = dropLocation
                                     dropLocation = tmp
-                                },
-                                onApplyPreset = { fullName ->
-                                    if (activeLocField == "pickup") pickupLocation = fullName
-                                    else dropLocation = fullName
                                 },
                                 journeyDateLabel = journeyDateLabel,
                                 onOpenDatePicker = { showDatePicker = true },
@@ -734,6 +714,21 @@ fun BookCabScreen(
                                     } else {
                                         aiCarAdvice = null
                                         currentStep = 2
+                                    }
+                                },
+                                tariffs = tariffs,
+                                tollgateConfig = tollgateConfig,
+                                selectedQuickTile = selectedQuickTile,
+                                onSelectQuickTile = { tile ->
+                                    if (tile.isMoreTile) {
+                                        onNavigateToTour()
+                                    } else {
+                                        val currentPickup = pickupLocation.trim().ifBlank { "Dindigul Bus Stand" }
+                                        pickupLocation = currentPickup
+                                        dropLocation = tile.dropLocation
+                                        routeMode = tile.routeMode
+                                        selectedQuickTile = tile
+                                        stepError = null
                                     }
                                 }
                             )
@@ -984,6 +979,7 @@ fun BookCabScreen(
             voiceModeEnabled = voiceModeEnabled,
             ttsController = ttsController,
             ttsSpeaking = ttsSpeaking,
+            tollgateConfig = tollgateConfig,
             onToggleVoiceMode = { enabled ->
                 voiceModeEnabled = enabled
                 if (!enabled) ttsController.stop()
@@ -1086,15 +1082,12 @@ fun BookCabScreen(
 @Composable
 private fun Step1TripBlueprint(
     isTa: Boolean,
-    availableCabsCount: Int,
     aiPrompt: String,
     onAiPromptChange: (String) -> Unit,
     aiParsing: Boolean,
     aiParsedBanner: ParsedQuickBooking?,
     aiConsultantReply: TravelConsultantReply?,
-    voiceModeEnabled: Boolean,
     ttsSpeaking: Boolean,
-    onToggleVoiceMode: (Boolean) -> Unit,
     onOpenConsultant: () -> Unit,
     onSpeakConsultantReply: () -> Unit,
     onDismissAiBanner: () -> Unit,
@@ -1104,12 +1097,10 @@ private fun Step1TripBlueprint(
     onPickupChange: (String) -> Unit,
     dropLocation: String,
     onDropChange: (String) -> Unit,
-    activeLocField: String,
     locatingGps: Boolean,
     gpsStatusNote: String?,
     onUseMyLocation: () -> Unit,
     onSwapLocations: () -> Unit,
-    onApplyPreset: (String) -> Unit,
     journeyDateLabel: String,
     onOpenDatePicker: () -> Unit,
     pickupTime: String,
@@ -1118,98 +1109,57 @@ private fun Step1TripBlueprint(
     onRouteModeChange: (TripRouteMode) -> Unit,
     passengerCount: Int,
     onPassengerCountChange: (Int) -> Unit,
-    onProceedToStep2: () -> Unit
+    onProceedToStep2: () -> Unit,
+    tariffs: List<TariffPlan>,
+    tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig(),
+    selectedQuickTile: QuickDestinationTile?,
+    onSelectQuickTile: (QuickDestinationTile) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .testTag("wizard_step_1"),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Bilingual AI Trip & Fleet Concierge Bar
+        // 1. Ultra-Clean Glassmorphic AI Voice & Text Bar (Tamil-First, Zero Floating Chips)
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(13.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ai_minimal_bar"),
+            shape = RoundedCornerShape(14.dp),
             color = GlassSurface,
             border = BorderStroke(1.dp, MaxGoldBorder)
         ) {
-            Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    // Prominent Tamil Microphone (ta-IN)
+                    Surface(
+                        onClick = onLaunchVoice,
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaxGold.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, MaxGold),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("ai_voice_btn")
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaxGold, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = if (isTa) "AI பயண ஆலோசகர் (தமிழ்/EN)" else "AI TRAVEL CONSULTANT",
-                            color = MaxGold,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            onClick = { onToggleVoiceMode(!voiceModeEnabled) },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (voiceModeEnabled) ElectricCyan.copy(alpha = 0.2f) else MidnightNavy.copy(alpha = 0.78f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (voiceModeEnabled) ElectricCyan else ElectricCyan.copy(alpha = 0.4f)
-                            ),
-                            modifier = Modifier.testTag("ai_tts_toggle_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (voiceModeEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                                    contentDescription = "Toggle AI voice readout",
-                                    tint = if (voiceModeEnabled) ElectricCyan else TextSilverBlue,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                                Text(
-                                    text = if (voiceModeEnabled) "TTS" else "MUTE",
-                                    color = if (voiceModeEnabled) ElectricCyan else TextSilverBlue,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                        Surface(
-                            onClick = onOpenConsultant,
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaxGold.copy(alpha = 0.2f),
-                            border = BorderStroke(1.dp, MaxGold),
-                            modifier = Modifier.testTag("open_travel_consultant_btn")
-                        ) {
-                            Text(
-                                text = "${if (isTa) "ஆலோசனை" else "CONSULTANT"} • $availableCabsCount",
-                                color = MaxGold,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = if (isTa) "தமிழில் பேசவும்" else "Speak trip details",
+                                tint = MaxGold,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                     OutlinedTextField(
                         value = aiPrompt,
                         onValueChange = onAiPromptChange,
@@ -1219,94 +1169,55 @@ private fun Step1TripBlueprint(
                         singleLine = true,
                         placeholder = {
                             Text(
-                                if (isTa) "சபரிமலை 2 நாள் 7 பேர் ஏசி, பழனி போய் வர..." else "Ask TA/EN: Sabarimala 2 days 7 pax AC...",
-                                fontSize = 11.5.sp,
+                                if (isTa) {
+                                    "உங்கள் பயண விவரத்தை தமிழில் பேசவும் அல்லது டைப் செய்யவும்..."
+                                } else {
+                                    "Speak or type your trip details..."
+                                },
+                                fontSize = 12.sp,
                                 color = TextSilverBlue,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
                         colors = wizardTextFieldColors(),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(12.dp)
                     )
-                    Surface(
-                        onClick = onLaunchVoice,
-                        shape = RoundedCornerShape(10.dp),
-                        color = GlassSurfaceDark,
-                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .size(44.dp)
-                            .testTag("ai_voice_btn")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Mic, contentDescription = "Voice Tamil/English", tint = ElectricCyan, modifier = Modifier.size(18.dp))
-                        }
-                    }
+
                     Button(
-                        onClick = { onRunAi(null) },
-                        enabled = !aiParsing && aiPrompt.isNotBlank(),
-                        shape = RoundedCornerShape(10.dp),
+                        onClick = {
+                            if (aiPrompt.isNotBlank()) onRunAi(null) else onOpenConsultant()
+                        },
+                        enabled = !aiParsing,
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
-                            .height(44.dp)
+                            .height(48.dp)
                             .testTag("ai_concierge_parse_btn")
                     ) {
-                        Text(if (aiParsing) "..." else if (isTa) "நிரப்பு" else "ASK", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (aiParsing) "..." else if (isTa) "கேள்" else "AI",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp
+                        )
                     }
                 }
 
-                if (aiParsedBanner == null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Surface(
-                            onClick = {
-                                onAiPromptChange(TAMIL_PALANI_SAMPLE_QUERY)
-                                onRunAi(TAMIL_PALANI_SAMPLE_QUERY)
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            color = MidnightNavy.copy(alpha = 0.75f),
-                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
-                            modifier = Modifier.testTag("ai_sample_tamil_btn")
-                        ) {
-                            Text(
-                                text = "✨ \"5 பேர் பழனி கோயில் போய் வர 5 PM\"",
-                                color = TextOffWhite,
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                        Surface(
-                            onClick = {
-                                onAiPromptChange(SABARIMALA_EN_SAMPLE_QUERY)
-                                onRunAi(SABARIMALA_EN_SAMPLE_QUERY)
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            color = MidnightNavy.copy(alpha = 0.75f),
-                            border = BorderStroke(1.dp, MaxGoldBorder),
-                            modifier = Modifier.testTag("ai_sample_sabarimala_btn")
-                        ) {
-                            Text(
-                                text = "✨ \"Sabarimala 2d • 7 Pax AC\"",
-                                color = MaxGold,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                } else {
+                // Inline AI Reply Strip (shown ONLY when a query has been processed)
+                if (aiParsedBanner != null) {
                     Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = ElectricCyan.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(10.dp),
+                        color = ElectricCyan.copy(alpha = 0.1f),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
                         modifier = Modifier.testTag("ai_parsed_banner")
                     ) {
-                        Column(modifier = Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(
+                            modifier = Modifier.padding(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1315,42 +1226,27 @@ private fun Step1TripBlueprint(
                                 Text(
                                     text = aiParsedBanner.summaryText,
                                     color = MaxGold,
-                                    fontSize = 10.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (aiConsultantReply != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = MidnightNavy.copy(alpha = 0.85f),
-                                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.45f))
-                                    ) {
-                                        Text(
-                                            text = if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "தமிழ் • ta-IN" else "EN • en-IN",
-                                            color = ElectricCyan,
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                }
                                 Icon(
                                     Icons.Rounded.Close,
-                                    contentDescription = "Clear AI summary",
+                                    contentDescription = if (isTa) "மூடு" else "Dismiss AI summary",
                                     tint = TextSilverBlue,
                                     modifier = Modifier
-                                        .size(14.dp)
+                                        .size(15.dp)
                                         .clickable { onDismissAiBanner() }
                                 )
                             }
+
                             if (aiConsultantReply != null) {
                                 Text(
                                     text = "${aiConsultantReply.recommendedCabTitle} • ₹${aiConsultantReply.fareBreakdown.totalEstimatedFareInr} (${aiConsultantReply.fareBreakdown.roundTripDistanceKm} km)",
                                     color = TextOffWhite,
-                                    fontSize = 10.sp,
+                                    fontSize = 10.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1363,7 +1259,7 @@ private fun Step1TripBlueprint(
                                         onClick = onOpenConsultant,
                                         shape = RoundedCornerShape(8.dp),
                                         color = MaxGold,
-                                        modifier = Modifier.testTag("ai_banner_open_consultant_btn")
+                                        modifier = Modifier.testTag("open_travel_consultant_btn")
                                     ) {
                                         Text(
                                             text = if (aiConsultantReply.detectedLanguage == AppLanguage.TA) {
@@ -1372,48 +1268,110 @@ private fun Step1TripBlueprint(
                                                 "Full Plan & Confirm"
                                             },
                                             color = MidnightNavy,
-                                            fontSize = 9.5.sp,
+                                            fontSize = 10.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                         )
                                     }
                                     Surface(
                                         onClick = onSpeakConsultantReply,
                                         shape = RoundedCornerShape(8.dp),
-                                        color = MidnightNavy.copy(alpha = 0.8f),
+                                        color = MidnightNavy.copy(alpha = 0.85f),
                                         border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.55f)),
                                         modifier = Modifier.testTag("ai_banner_speak_btn")
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Icon(
                                                 imageVector = if (ttsSpeaking) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                                                 contentDescription = "Speak consultant reply",
                                                 tint = ElectricCyan,
-                                                modifier = Modifier.size(11.dp)
+                                                modifier = Modifier.size(12.dp)
                                             )
                                             Text(
                                                 text = if (ttsSpeaking) {
                                                     if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "நிறுத்து" else "Stop"
                                                 } else {
-                                                    if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "கேட்க" else "Speak"
+                                                    if (aiConsultantReply.detectedLanguage == AppLanguage.TA) "குரல் பதில்" else "Speak"
                                                 },
                                                 color = ElectricCyan,
-                                                fontSize = 9.5.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
                                     }
                                 }
-                            } else if (aiParsedBanner.matchingCarsSummary.isNotBlank()) {
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Neat 3x2 Quick Destination Tile Grid (Directly ABOVE Pickup & Drop Card)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("quick_dest_grid_6"),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            DestinationDirectory.quickTiles.chunked(3).forEach { rowTiles ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    rowTiles.forEach { tile ->
+                        val isSelected = !tile.isMoreTile && selectedQuickTile?.id == tile.id
+                        Surface(
+                            onClick = { onSelectQuickTile(tile) },
+                            shape = RoundedCornerShape(13.dp),
+                            color = when {
+                                tile.isMoreTile -> ElectricCyan.copy(alpha = 0.14f)
+                                isSelected -> MaxGold.copy(alpha = 0.22f)
+                                else -> GlassSurfaceDark
+                            },
+                            border = BorderStroke(
+                                width = if (isSelected || tile.isMoreTile) 1.2.dp else 1.dp,
+                                color = when {
+                                    tile.isMoreTile -> ElectricCyan.copy(alpha = 0.65f)
+                                    isSelected -> MaxGold
+                                    else -> MaxGoldBorder.copy(alpha = 0.55f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(64.dp)
+                                .testTag("quick_tile_${tile.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        tile.isMoreTile -> Icons.Rounded.GridView
+                                        tile.category == DestinationCategory.AIRPORTS -> Icons.Rounded.FlightTakeoff
+                                        tile.category == DestinationCategory.TOURISM -> Icons.Rounded.Terrain
+                                        else -> Icons.Rounded.AccountBalance
+                                    },
+                                    contentDescription = null,
+                                    tint = if (tile.isMoreTile) ElectricCyan else MaxGold,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Text(
-                                    text = aiParsedBanner.matchingCarsSummary,
-                                    color = TextOffWhite,
-                                    fontSize = 10.sp,
+                                    text = if (isTa) tile.titleTa else tile.titleEn,
+                                    color = TextPureWhite,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                     maxLines = 2,
+                                    lineHeight = 12.sp,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -1423,176 +1381,240 @@ private fun Step1TripBlueprint(
             }
         }
 
-        // 3-Way Location Input Card (1-Tap GPS + Manual + Quick Presets)
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(13.dp),
-            color = GlassSurfaceDark,
-            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f))
-        ) {
-            Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Concise 1-line distance/time badge when Tiles 1-5 are tapped
+        if (selectedQuickTile != null && !selectedQuickTile.isMoreTile) {
+            val estFare = remember(selectedQuickTile, tariffs, tollgateConfig) {
+                DestinationDirectory.computeQuickTileFare(selectedQuickTile, tariffs, tollgateConfig)
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick_dest_badge"),
+                shape = RoundedCornerShape(10.dp),
+                color = ElectricCyan.copy(alpha = 0.1f),
+                border = BorderStroke(1.dp, MaxGoldBorder)
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isTa) "பயண வழித்தடம்" else "ROUTE & PICKUP",
-                        color = ElectricCyan,
-                        fontSize = 10.5.sp,
+                        text = "📍 ${if (isTa) selectedQuickTile.titleTa else selectedQuickTile.titleEn} • ${selectedQuickTile.oneWayKm} ${if (isTa) "கி.மீ" else "km"} • ${if (isTa) selectedQuickTile.durationTa else selectedQuickTile.durationEn}",
+                        color = TextPureWhite,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "₹$estFare+",
+                        color = MaxGold,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    Surface(
-                        onClick = onUseMyLocation,
-                        enabled = !locatingGps,
-                        shape = RoundedCornerShape(999.dp),
-                        color = ElectricCyan.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, ElectricCyan),
-                        modifier = Modifier.testTag("use_my_location_btn")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(12.dp))
-                            Text(
-                                text = if (locatingGps) (if (isTa) "கண்டறிகிறது..." else "Locating...") else if (isTa) "என் இருப்பிடம் (GPS)" else "Use My Location",
-                                color = ElectricCyan,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
                 }
+            }
+        }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        // 3. Ultra-Clean Location Card (Manual Typing + Inline Current Location GPS — Zero Preset Chips)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("clean_location_card"),
+            shape = RoundedCornerShape(14.dp),
+            color = GlassSurfaceDark,
+            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Pickup Location with integrated inline Current Location GPS button
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = if (isTa) "பிக்-அப் இடம்" else "Pickup Location",
+                        color = TextSilverBlue,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         OutlinedTextField(
                             value = pickupLocation,
                             onValueChange = onPickupChange,
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .testTag("pickup_input"),
                             singleLine = true,
-                            placeholder = { Text(if (isTa) "ஏறும் இடம்" else "Pickup Location", fontSize = 12.sp, color = TextSilverBlue) },
+                            placeholder = {
+                                Text(
+                                    if (isTa) "பிக்-அப் இடம்" else "Pickup Location",
+                                    fontSize = 12.5.sp,
+                                    color = TextSilverBlue
+                                )
+                            },
                             colors = wizardTextFieldColors(),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(11.dp)
                         )
+                        Surface(
+                            onClick = onUseMyLocation,
+                            enabled = !locatingGps,
+                            shape = RoundedCornerShape(11.dp),
+                            color = ElectricCyan.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("use_my_location_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MyLocation,
+                                    contentDescription = if (isTa) "தற்போதைய இடம்" else "Current Location",
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (locatingGps) {
+                                        if (isTa) "கண்டறிகிறது..." else "Locating..."
+                                    } else {
+                                        if (isTa) "📍 தற்போதைய இடம்" else "📍 Current"
+                                    },
+                                    color = ElectricCyan,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Drop Location for clean manual typing + subtle swap button
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = if (isTa) "செல்லும் இடம்" else "Drop Location",
+                        color = TextSilverBlue,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         OutlinedTextField(
                             value = dropLocation,
                             onValueChange = onDropChange,
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .weight(1f)
                                 .testTag("drop_input"),
                             singleLine = true,
-                            placeholder = { Text(if (isTa) "இறங்கும் இடம்" else "Drop Location", fontSize = 12.sp, color = TextSilverBlue) },
+                            placeholder = {
+                                Text(
+                                    if (isTa) "செல்லும் இடம்" else "Drop Location",
+                                    fontSize = 12.5.sp,
+                                    color = TextSilverBlue
+                                )
+                            },
                             colors = wizardTextFieldColors(),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(11.dp)
                         )
-                    }
-                    Surface(
-                        onClick = onSwapLocations,
-                        shape = RoundedCornerShape(10.dp),
-                        color = GlassSurface,
-                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
-                        modifier = Modifier.size(width = 38.dp, height = 84.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.SwapVert, contentDescription = "Swap", tint = MaxGold, modifier = Modifier.size(18.dp))
+                        Surface(
+                            onClick = onSwapLocations,
+                            shape = RoundedCornerShape(11.dp),
+                            color = GlassSurface,
+                            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("swap_locations_btn")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.SwapVert,
+                                    contentDescription = if (isTa) "இடங்களை மாற்று" else "Swap locations",
+                                    tint = MaxGold,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 }
 
                 if (!gpsStatusNote.isNullOrBlank()) {
-                    Text("📍 $gpsStatusNote", color = StatusGreen, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    DINDIGUL_WIZARD_PRESETS.forEach { preset ->
-                        val activeValue = if (activeLocField == "pickup") pickupLocation else dropLocation
-                        val selected = activeValue == preset.fullName
-                        Surface(
-                            onClick = { onApplyPreset(preset.fullName) },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (selected) MaxGold.copy(alpha = 0.22f) else MidnightNavy.copy(alpha = 0.72f),
-                            border = BorderStroke(1.dp, if (selected) MaxGold else ElectricCyan.copy(alpha = 0.35f))
-                        ) {
-                            Text(
-                                text = if (isTa) preset.labelTa else preset.labelEn,
-                                color = if (selected) MaxGold else TextOffWhite,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
+                    Text(
+                        "📍 $gpsStatusNote",
+                        color = StatusGreen,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
 
-        // Compact Date/Time + Trip Mode + Passenger Pills Card
+        // 4. Clean Spacious Date/Time + Trip Type (ஒரு வழி / சுற்றுப்பயணம்) + Passengers Card
         Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            shape = RoundedCornerShape(13.dp),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
             color = GlassSurfaceDark,
             border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.32f))
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(9.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Date + Time Row
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
                         onClick = onOpenDatePicker,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MidnightNavy.copy(alpha = 0.8f),
+                        shape = RoundedCornerShape(11.dp),
+                        color = MidnightNavy.copy(alpha = 0.82f),
                         border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.38f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(15.dp))
-                            Text(journeyDateLabel, color = TextPureWhite, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
+                            Text(journeyDateLabel, color = TextPureWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                     Surface(
                         onClick = onOpenTimePicker,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MidnightNavy.copy(alpha = 0.8f),
+                        shape = RoundedCornerShape(11.dp),
+                        color = MidnightNavy.copy(alpha = 0.82f),
                         border = BorderStroke(1.dp, MaxGoldBorder)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = MaxGold, modifier = Modifier.size(15.dp))
-                            Text(pickupTime, color = TextPureWhite, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, tint = MaxGold, modifier = Modifier.size(16.dp))
+                            Text(pickupTime, color = TextPureWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
 
-                // One-Way vs Round-Trip Segmented Toggle
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Trip Type: ஒரு வழி / சுற்றுப்பயணம்
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(TripRouteMode.ONE_WAY, TripRouteMode.ROUND_TRIP).forEach { mode ->
                         val active = routeMode == mode
                         Surface(
@@ -1600,19 +1622,19 @@ private fun Step1TripBlueprint(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag(if (mode == TripRouteMode.ONE_WAY) "mode_one_way" else "mode_round_trip"),
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (active) MaxGold.copy(alpha = 0.22f) else MidnightNavy.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(11.dp),
+                            color = if (active) MaxGold.copy(alpha = 0.22f) else MidnightNavy.copy(alpha = 0.74f),
                             border = BorderStroke(1.dp, if (active) MaxGold else ElectricCyan.copy(alpha = 0.35f))
                         ) {
                             Box(
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = if (isTa) mode.displayTa else mode.displayEn,
                                     color = if (active) MaxGold else TextOffWhite,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1622,18 +1644,18 @@ private fun Step1TripBlueprint(
                 }
 
                 // Passenger Quick-Tap Pills (1, 2, 3, 4, 5, 6+)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.Groups, contentDescription = null, tint = MaxGold, modifier = Modifier.size(13.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Rounded.Groups, contentDescription = null, tint = MaxGold, modifier = Modifier.size(14.dp))
                             Text(
-                                text = if (isTa) "பயணிகள்" else "PASSENGERS",
+                                text = if (isTa) "பயணிகள்" else "Passengers",
                                 color = TextSilverBlue,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1647,9 +1669,9 @@ private fun Step1TripBlueprint(
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(GlassSurface)
                                         .clickable { onPassengerCountChange((passengerCount - 1).coerceAtLeast(1)) }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
-                                Text("$passengerCount ${if (isTa) "பேர்" else "Pax"}", color = MaxGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("$passengerCount ${if (isTa) "பேர்" else "Pax"}", color = MaxGold, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(
                                     text = " + ",
                                     color = TextPureWhite,
@@ -1658,12 +1680,12 @@ private fun Step1TripBlueprint(
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(GlassSurface)
                                         .clickable { onPassengerCountChange((passengerCount + 1).coerceAtMost(16)) }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
                         }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(1, 2, 3, 4, 5, 6).forEach { n ->
                             val isSixPlus = n == 6
                             val active = if (isSixPlus) passengerCount >= 6 else passengerCount == n
@@ -1671,17 +1693,17 @@ private fun Step1TripBlueprint(
                                 onClick = { onPassengerCountChange(if (isSixPlus) maxOf(6, passengerCount) else n) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(34.dp)
+                                    .height(38.dp)
                                     .testTag(if (isSixPlus) "pax_pill_6plus" else "pax_pill_$n"),
-                                shape = RoundedCornerShape(9.dp),
-                                color = if (active) MaxGold else MidnightNavy.copy(alpha = 0.8f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) MaxGold else MidnightNavy.copy(alpha = 0.82f),
                                 border = BorderStroke(1.dp, if (active) MaxGold else ElectricCyan.copy(alpha = 0.35f))
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = if (isSixPlus) (if (passengerCount > 6) "$passengerCount" else "6+") else "$n",
                                         color = if (active) MidnightNavy else TextPureWhite,
-                                        fontSize = 12.sp,
+                                        fontSize = 12.5.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 }
@@ -1692,23 +1714,76 @@ private fun Step1TripBlueprint(
             }
         }
 
-        // Pinned Page 1 CTA
+        val previewSeatCat = remember(passengerCount) {
+            when {
+                passengerCount >= 8 -> VehicleSeatCategory.SEATER_12_PLUS
+                passengerCount >= 5 -> VehicleSeatCategory.SEATER_7
+                else -> VehicleSeatCategory.SEATER_4
+            }
+        }
+        val previewToll = remember(pickupLocation, dropLocation, routeMode, previewSeatCat, tollgateConfig) {
+            TollgateAnalyzer.analyzeRoute(
+                pickup = pickupLocation,
+                drop = dropLocation,
+                routeMode = routeMode,
+                vehicleCategory = previewSeatCat,
+                config = tollgateConfig
+            )
+        }
+
+        // 4. Gold Primary CTA Button
         Button(
             onClick = onProceedToStep2,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .testTag("wizard_step1_next"),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(13.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaxGold, contentColor = MidnightNavy)
         ) {
             Text(
-                text = if (isTa) "வழித்தடம் உறுதி & கார்கள் பார்க்க" else "CONFIRM ROUTE & CHECK CABS",
+                text = if (isTa) "கார்களைப் பார்க்கவும்" else "View Available Cabs",
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 12.5.sp
+                fontSize = 14.sp
             )
             Spacer(modifier = Modifier.width(6.dp))
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+
+        if (previewToll.plazaCount > 0 || !previewToll.autoIncluded) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("step1_toll_summary"),
+                shape = RoundedCornerShape(9.dp),
+                color = MidnightNavy.copy(alpha = 0.85f),
+                border = BorderStroke(0.8.dp, MaxGoldBorder.copy(alpha = 0.65f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isTa) previewToll.lineItemLabelTa else previewToll.lineItemLabelEn,
+                        color = TextPureWhite,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (previewToll.autoIncluded) "₹${previewToll.totalTollWithBufferInr} (+${previewToll.bufferPercent}%)" else "₹0",
+                        color = MaxGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
         }
     }
 }
@@ -1970,6 +2045,19 @@ private fun Step2LiveCarsDeck(
                                         color = TextSilverBlue,
                                         fontSize = 10.sp
                                     )
+                                    if (offer.tollAnalysis.plazaCount > 0 && offer.tollAnalysis.autoIncluded) {
+                                        Text(
+                                            text = if (isTa) {
+                                                "டோல் (${offer.tollAnalysis.plazaCount}): ₹${offer.tollAnalysis.totalTollWithBufferInr}"
+                                            } else {
+                                                "Incl. Toll (${offer.tollAnalysis.plazaCount}): ₹${offer.tollAnalysis.totalTollWithBufferInr}"
+                                            },
+                                            color = ElectricCyan,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.testTag("car_toll_${offer.vehicle.id}")
+                                        )
+                                    }
                                 }
                             }
 

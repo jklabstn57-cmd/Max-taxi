@@ -20,6 +20,12 @@ import {
   SlotVehicleOffer,
   TripRouteMode
 } from '../utils/slotAvailability';
+import {
+  analyzeRouteTollgates,
+  getActiveTollgateConfig,
+  RouteTollAnalysis,
+  TollgateRemoteConfig
+} from '../utils/tollgateAnalyzer';
 import { extractHillChargeInr, isHillDestination } from '../utils/tourAndTariffEngine';
 import { ConsultantTtsLocale } from '../utils/voiceTts';
 import {
@@ -67,6 +73,7 @@ export interface ConsultantFareBreakdown {
   driverBattaTotalInr: number;
   ownerHillChargeInr: number;
   permitAndTollEstimateInr: number;
+  tollAnalysis?: RouteTollAnalysis;
   nonAcDiscountInr: number;
   totalEstimatedFareInr: number;
   acVariant: AcVariant;
@@ -102,6 +109,7 @@ export interface FleetContextForAi {
   vehicles: FleetVehicle[];
   existingBookings: Booking[];
   tariffs: TariffPlan[];
+  tollgateConfig?: TollgateRemoteConfig;
 }
 
 export type AdvisorTripMode = 'ONE_WAY' | 'ROUND_TRIP' | 'LOCAL_PACKAGE' | 'AIRPORT';
@@ -1085,13 +1093,32 @@ function computeConsultantBreakdown(
   const isHill = isHillDestination(`${parsed.pickup} ${parsed.drop}`);
   const ownerHillChargeInr = isHill ? extractHillChargeInr(tariff) : 0;
 
+  const tollAnalysis = analyzeRouteTollgates({
+    pickup: parsed.pickup,
+    drop: parsed.drop,
+    routeMode: parsed.tripType === 'LOCAL' ? 'LOCAL' : isRound ? 'ROUND_TRIP' : 'ONE_WAY',
+    vehicleCategory: parsed.vehicleCategory,
+    estimatedOneWayKm: oneWayKm,
+    config: fleetContext?.tollgateConfig ?? getActiveTollgateConfig()
+  });
+
   const basePermitToll = dropKnown?.tollPermitInr ?? (parsed.tripType === 'LOCAL' ? 0 : 140);
+  const statePermitAddon =
+    parsed.tripType === 'LOCAL'
+      ? 0
+      : /sabarimala|munnar|kerala|tirupati|bengaluru|mysuru|ooty/i.test(parsed.drop)
+        ? Math.max(0, basePermitToll - tollAnalysis.baseTollInr)
+        : 0;
   const permitAndTollEstimateInr =
     parsed.tripType === 'LOCAL'
       ? 0
-      : isRound && basePermitToll <= 350
-        ? Math.round(basePermitToll * 1.4)
-        : basePermitToll;
+      : tollAnalysis.totalTollWithBufferInr > 0
+        ? tollAnalysis.totalTollWithBufferInr + statePermitAddon
+        : tollAnalysis.autoIncluded
+          ? isRound && basePermitToll <= 350
+            ? Math.round(basePermitToll * 1.4)
+            : basePermitToll
+          : statePermitAddon;
 
   const totalEstimatedFareInr =
     Math.round(
@@ -1100,8 +1127,8 @@ function computeConsultantBreakdown(
 
   const tariffRuleLabel =
     lang === 'ta'
-      ? `${billedKm} கி.மீ × ₹${appliedPerKmRateInr}/கி.மீ${driverBattaTotalInr > 0 ? ` + ஓட்டுநர் பேட்டா ₹${driverBattaTotalInr}` : ''}${ownerHillChargeInr > 0 ? ` + மலைக் கட்டணம் ₹${ownerHillChargeInr}` : ''}`
-      : `${billedKm} km × ₹${appliedPerKmRateInr}/km${driverBattaTotalInr > 0 ? ` + Driver Batta ₹${driverBattaTotalInr}` : ''}${ownerHillChargeInr > 0 ? ` + Hill ₹${ownerHillChargeInr}` : ''}`;
+      ? `${billedKm} கி.மீ × ₹${appliedPerKmRateInr}/கி.மீ${driverBattaTotalInr > 0 ? ` + ஓட்டுநர் பேட்டா ₹${driverBattaTotalInr}` : ''}${ownerHillChargeInr > 0 ? ` + மலைக் கட்டணம் ₹${ownerHillChargeInr}` : ''}${tollAnalysis.totalTollWithBufferInr > 0 ? ` + டோல்கேட் ₹${tollAnalysis.totalTollWithBufferInr}` : ''}`
+      : `${billedKm} km × ₹${appliedPerKmRateInr}/km${driverBattaTotalInr > 0 ? ` + Driver Batta ₹${driverBattaTotalInr}` : ''}${ownerHillChargeInr > 0 ? ` + Hill ₹${ownerHillChargeInr}` : ''}${tollAnalysis.totalTollWithBufferInr > 0 ? ` + Toll ₹${tollAnalysis.totalTollWithBufferInr}` : ''}`;
 
   // Evaluate live matching fleet vehicles for this exact passenger count and slot
   let recommendedVehicle: FleetVehicle | undefined;
@@ -1118,7 +1145,8 @@ function computeConsultantBreakdown(
       journeyDateEpochDay: isoDateToEpochDay(parsed.isoDate),
       pickupTime12h: parsed.time,
       passengerCount: parsed.passengers,
-      hasSightseeingHalt: parsed.hasSightseeingHalt
+      hasSightseeingHalt: parsed.hasSightseeingHalt,
+      tollgateConfig: fleetContext.tollgateConfig
     });
     availableCount = slot.activeOffers.length;
     recommendedVehicle = slot.activeOffers[0]?.vehicle;
@@ -1135,6 +1163,7 @@ function computeConsultantBreakdown(
       driverBattaTotalInr,
       ownerHillChargeInr,
       permitAndTollEstimateInr,
+      tollAnalysis,
       nonAcDiscountInr,
       totalEstimatedFareInr,
       acVariant: parsed.acVariant,

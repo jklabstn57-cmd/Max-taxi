@@ -12,8 +12,8 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 enum class TripRouteMode(val displayEn: String, val displayTa: String) {
-    ONE_WAY("One-Way (Single Trip)", "ஒரு வழி (Single)"),
-    ROUND_TRIP("Round-Trip (Return Trip)", "போய் வர (Return)")
+    ONE_WAY("One-Way", "ஒரு வழி"),
+    ROUND_TRIP("Round-Trip", "சுற்றுப்பயணம்")
 }
 
 enum class AcVariant(val label: String) {
@@ -46,7 +46,8 @@ data class SlotVehicleOffer(
     val perKmAcInr: Long,
     val perKmNonAcInr: Long,
     val highlightTag: String,
-    val comfortNote: String
+    val comfortNote: String,
+    val tollAnalysis: RouteTollAnalysis = TollgateAnalyzer.analyzeRoute(drop = "")
 )
 
 data class SlotAvailabilityResult(
@@ -261,7 +262,8 @@ object SlotAvailabilityEngine {
         pickupTime12h: String,
         passengerCount: Int,
         hasSightseeingHalt: Boolean = false,
-        excludedVehicleIds: Set<String> = emptySet()
+        excludedVehicleIds: Set<String> = emptySet(),
+        tollgateConfig: TollgateRemoteConfig = TollgateAnalyzer.getActiveConfig()
     ): SlotAvailabilityResult {
         val duration = estimateTripDuration(pickup, drop, tripType, routeMode, hasSightseeingHalt)
         val window = computeSlotWindow(journeyDateEpochDay, pickupTime12h, duration.totalMinutes)
@@ -313,12 +315,23 @@ object SlotAvailabilityEngine {
             val seatCat = fleetCategoryToSeatCategory(v.resolvedCategory())
             val tariff = tariffs.firstOrNull { it.resolvedCategory() == seatCat }
             val hillRoute = TourAndTariffEngine.isHillDestination("$pickup $drop")
-            val (acFare, acPerKm) = calculateVariantFare(
+            val (acFareBase, acPerKm) = calculateVariantFare(
                 tripType, routeMode, duration.oneWayKm, duration.haltMinutes, tariff, AcVariant.AC, v.modelName, hillRoute
             )
-            val (nonAcFare, nonAcPerKm) = calculateVariantFare(
+            val (nonAcFareBase, nonAcPerKm) = calculateVariantFare(
                 tripType, routeMode, duration.oneWayKm, duration.haltMinutes, tariff, AcVariant.NON_AC, v.modelName, hillRoute
             )
+            val tollAnalysis = TollgateAnalyzer.analyzeRoute(
+                pickup = pickup,
+                drop = drop,
+                routeMode = routeMode,
+                vehicleCategory = seatCat,
+                oneWayKmHint = duration.oneWayKm,
+                config = tollgateConfig
+            )
+            val tollAddon = tollAnalysis.totalTollWithBufferInr.toLong()
+            val acFare = acFareBase + tollAddon
+            val nonAcFare = nonAcFareBase + tollAddon
             val (tag, note) = highlightForVehicle(v, passengerCount)
 
             activeOffers.add(
@@ -331,7 +344,8 @@ object SlotAvailabilityEngine {
                     perKmAcInr = acPerKm,
                     perKmNonAcInr = nonAcPerKm,
                     highlightTag = tag,
-                    comfortNote = note
+                    comfortNote = note,
+                    tollAnalysis = tollAnalysis
                 )
             )
         }

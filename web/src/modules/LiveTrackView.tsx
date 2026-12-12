@@ -11,6 +11,10 @@ import {
   Satellite,
   ShieldCheck
 } from 'lucide-react';
+import {
+  DriverMorningOdometerCard,
+  Fleet20CabTelemetryRadar
+} from '../components/DriverTelemetryConsole';
 import { InvoiceModal } from '../components/InvoiceModal';
 import { OsmLiveMap } from '../components/OsmLiveMap';
 import { WhatsAppDispatchModal } from '../components/WhatsAppDispatchModal';
@@ -26,16 +30,27 @@ import {
   TariffPlan,
   VEHICLE_AVAILABILITY_DISPLAY
 } from '../types/maxtrack';
+import {
+  GpsFixSample,
+  VehicleShiftTelemetry
+} from '../utils/gpsTelemetryEngine';
+import { TollgateRemoteConfig } from '../utils/tollgateAnalyzer';
 
 interface LiveTrackViewProps {
   vehicles: FleetVehicle[];
   bookings: Booking[];
   tariffs?: TariffPlan[];
+  tollgateConfig?: TollgateRemoteConfig;
+  telemetryMap?: Record<string, VehicleShiftTelemetry>;
   strings: AppStrings;
   focusedBookingId: string | null;
   selectedDriverVehicleId: string;
   initialMode?: 'MANAGER' | 'CUSTOMER';
+  showFleetRadarList?: boolean;
   onSelectDriverVehicle: (vehicleId: string) => void;
+  onStartDriverShift?: (vehicle: FleetVehicle, morningOdometerKm: number) => void;
+  onEndDriverShift?: (vehicleId: string) => void;
+  onRecordGpsFix?: (vehicleId: string, fix: GpsFixSample) => void;
   onUpdateVehicleGps: (params: {
     vehicleId: string;
     latitude: number;
@@ -66,11 +81,17 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
   vehicles,
   bookings,
   tariffs = [],
+  tollgateConfig,
+  telemetryMap = {},
   strings,
   focusedBookingId,
   selectedDriverVehicleId,
   initialMode,
+  showFleetRadarList = false,
   onSelectDriverVehicle,
+  onStartDriverShift,
+  onEndDriverShift,
+  onRecordGpsFix,
   onUpdateVehicleGps,
   onMarkGpsInactive,
   onToggleVehicleDuty,
@@ -163,6 +184,12 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
     setGpsStatusMsg(null);
     geo.startTracking((fix) => {
       const landmark = nearestLandmarkName(fix.latitude, fix.longitude);
+      onRecordGpsFix?.(activeDriverVehicle.id, {
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        speedKmh: fix.speedKmh,
+        timestampMillis: fix.timestampMillis
+      });
       void onUpdateVehicleGps({
         vehicleId: activeDriverVehicle.id,
         latitude: fix.latitude,
@@ -187,6 +214,8 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
       }
     }
   };
+
+  const activeDriverTelemetry = activeDriverVehicle ? telemetryMap[activeDriverVehicle.id] : undefined;
 
   const mapVehicles = roleMode === 'CUSTOMER' && selectedVehicle ? [selectedVehicle] : filteredVehicles;
   const liveUserGps = geo.fix
@@ -366,6 +395,17 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
         )}
       </div>
 
+      {/* All 20 Cabs Live Telemetry Radar (MOVING emerald / IDLE amber + Today GPS KM) */}
+      {(showFleetRadarList || roleMode === 'MANAGER') && vehicles.length > 0 && (
+        <Fleet20CabTelemetryRadar
+          vehicles={vehicles}
+          telemetryMap={telemetryMap}
+          selectedVehicleId={selectedVehicle?.id}
+          isTamil={isTamil}
+          onSelectVehicle={(id) => setSelectedVehicleId(id)}
+        />
+      )}
+
       {/* Selected Vehicle Telemetry Card */}
       {selectedVehicle && (
         <div className="mt-card">
@@ -528,6 +568,27 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
             </a>
           </div>
         </div>
+      )}
+
+      {/* Driver Morning Odometer & Live GPS Telemetry Console */}
+      {activeDriverVehicle && activeDriverTelemetry && (
+        <DriverMorningOdometerCard
+          vehicle={activeDriverVehicle}
+          telemetry={activeDriverTelemetry}
+          isTamil={isTamil}
+          isGpsStreaming={geo.watching}
+          onStartShiftAndGps={(morningKm) => {
+            onStartDriverShift?.(activeDriverVehicle, morningKm);
+            if (!activeDriverVehicle.onDuty) {
+              void onToggleVehicleDuty(activeDriverVehicle, true);
+            }
+            handleStartBrowserGps();
+          }}
+          onEndShiftAndGps={() => {
+            onEndDriverShift?.(activeDriverVehicle.id);
+            void handleStopBrowserGps();
+          }}
+        />
       )}
 
       {/* Driver Genuine Browser Geolocation & Duty Control Panel */}
@@ -712,6 +773,7 @@ export const LiveTrackView: React.FC<LiveTrackViewProps> = ({
         <InvoiceModal
           booking={invoiceBooking}
           tariffs={tariffs}
+          tollgateConfig={tollgateConfig}
           strings={strings}
           onClose={() => setInvoiceBooking(null)}
         />

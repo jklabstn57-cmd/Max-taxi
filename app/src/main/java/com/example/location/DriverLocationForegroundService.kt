@@ -120,6 +120,15 @@ class DriverLocationForegroundService : Service() {
                         reading.latitude,
                         reading.longitude
                     )
+                    com.example.data.model.GpsTelemetryStore.recordGpsFix(
+                        vehicleId = vehicleId,
+                        fix = com.example.data.model.GpsFixSample(
+                            latitude = reading.latitude,
+                            longitude = reading.longitude,
+                            speedKmh = reading.speedKmh.toDouble(),
+                            timestampMillis = reading.timestampMillis
+                        )
+                    )
                     repository.updateVehicleGps(
                         vehicleId = vehicleId,
                         latitude = reading.latitude,

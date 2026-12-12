@@ -18,8 +18,15 @@ describe('MAX TRACK Smart AI Concierge, Real-Time Slot Engine, AC/Non-AC & OpenS
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Click the sample Tamil 5-pax Palani round-trip query chip
-    await user.click(screen.getByTestId('ai-sample-tamil-btn'));
+    // Floating suggestion chips must NOT exist in the decluttered Tab 1 AI bar
+    expect(screen.queryByTestId('ai-sample-tamil-btn')).not.toBeInTheDocument();
+
+    // Type conversational Tamil 5-pax Palani round-trip query into clean AI bar and run
+    await user.type(
+      screen.getByTestId('ai-concierge-input'),
+      'நாங்க அஞ்சு பேர் பஸ் ஸ்டாண்ட்ல இருக்கோம், சாயந்திரம் 5 மணிக்கு பழனிக்கு போகணும், கோயிலை சுத்தி பார்த்துட்டு திரும்ப திண்டுக்கல் பஸ் ஸ்டாண்ட்லயே விட்ரனும்'
+    );
+    await user.click(screen.getByTestId('ai-concierge-parse-btn'));
 
     await waitFor(() => {
       expect(screen.getByTestId('ai-parsed-banner')).toBeInTheDocument();
@@ -143,7 +150,7 @@ describe('MAX TRACK Smart AI Concierge, Real-Time Slot Engine, AC/Non-AC & OpenS
     expect(screen.getByTestId('fleet-ai-insights-card')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('generate-ai-insights-btn'));
-    expect(await screen.findByTestId('fleet-ai-insights-result')).toHaveTextContent('Top Earning Cabs');
+    expect(await screen.findByTestId('fleet-ai-insights-result')).toHaveTextContent(/Top Earning Cabs|அதிக வருமானம்/i);
   });
 
   it('generates bilingual WhatsApp Dispatch Card with OpenStreetMap live link from Live Track Hub', async () => {
@@ -162,7 +169,7 @@ describe('MAX TRACK Smart AI Concierge, Real-Time Slot Engine, AC/Non-AC & OpenS
     await user.click(screen.getByTestId('confirm-booking-btn'));
 
     const refCode = (await screen.findByTestId('confirmed-booking-ref')).textContent || '';
-    await user.click(screen.getByText('VIEW MY TRIPS'));
+    await user.click(screen.getByRole('button', { name: /VIEW MY TRIPS|என் பயணங்கள்/i }));
     await user.click(screen.getByTestId('live-whatsapp-receipt-btn'));
     expect(screen.getByTestId('whatsapp-dispatch-modal')).toBeInTheDocument();
     expect(screen.getByTestId('whatsapp-card-preview')).toHaveTextContent('https://www.openstreetmap.org/?mlat=');

@@ -1,114 +1,81 @@
 import React from 'react';
-import { Download, Globe, MapPin, Menu, PhoneCall, User } from 'lucide-react';
-import { AppStrings } from '../i18n/strings';
-import { USER_ROLE_DISPLAY, UserRole } from '../types/maxtrack';
+import { PhoneCall } from 'lucide-react';
+import { AppLanguage, AppStrings } from '../i18n/strings';
 
 interface GlobalHeaderProps {
   strings: AppStrings;
-  activeRole: UserRole;
-  isStandaloneInstalled: boolean;
-  canPromptInstall: boolean;
-  onOpenMenu: () => void;
-  onOpenProfiles: () => void;
+  language: AppLanguage;
+  onSelectLanguage: (lang: AppLanguage) => void;
   onToggleLanguage: () => void;
-  onInstallClick: () => void;
 }
 
 export const GlobalHeader: React.FC<GlobalHeaderProps> = ({
   strings,
-  activeRole,
-  isStandaloneInstalled,
-  canPromptInstall,
-  onOpenMenu,
-  onOpenProfiles,
-  onToggleLanguage,
-  onInstallClick
+  language,
+  onSelectLanguage,
+  onToggleLanguage
 }) => {
+  const isTa = language === 'ta';
+
   return (
     <header className="mt-header mt-no-print" data-testid="global-header">
       <div className="mt-header-inner">
+        {/* Brand Logo & Clean Wordmark */}
         <div className="mt-brand-group">
-          <button
-            type="button"
-            className="mt-icon-btn"
-            aria-label="Open navigation menu"
-            data-testid="header-menu-button"
-            onClick={onOpenMenu}
-          >
-            <Menu size={20} />
-          </button>
-
           <img
             src="/assets/max-track-logo.png"
             alt="MAX TRACK"
             className="mt-brand-logo"
           />
-
-          <div className="mt-brand-text">
-            <div className="mt-brand-title">
-              <span className="mt-gold-text">MAX</span> TRACK
-            </div>
-            <div className="mt-brand-sub">{strings.tagline}</div>
+          <div className="mt-brand-title">
+            <span className="mt-gold-text">MAX</span> TRACK
           </div>
         </div>
 
+        {/* Minimalist Actions: Sleek [ தமிழ் | EN ] Toggle + Emergency Call */}
         <div className="mt-header-actions">
-          <button
-            type="button"
-            className="mt-pill-btn"
+          <div
+            className="mt-lang-segmented"
+            role="group"
+            aria-label={isTa ? 'மொழி மாற்றம்' : 'Switch language'}
             data-testid="header-language-toggle"
-            aria-label="Switch language"
-            onClick={onToggleLanguage}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) onToggleLanguage();
+            }}
           >
-            <Globe size={14} />
-            <span>{strings.toggleLabel}</span>
-          </button>
-
-          <button
-            type="button"
-            className="mt-icon-btn"
-            style={{ borderColor: 'var(--mt-border-gold)', color: 'var(--mt-gold)' }}
-            aria-label={`User Profiles (${USER_ROLE_DISPLAY[activeRole]})`}
-            title={`User Profiles (${USER_ROLE_DISPLAY[activeRole]})`}
-            data-testid="header-profile-button"
-            onClick={onOpenProfiles}
-          >
-            <User size={19} />
-          </button>
-        </div>
-      </div>
-
-      <div className="mt-subbar">
-        <span className="mt-location-chip" data-testid="header-location">
-          <MapPin size={13} color="#FFC107" />
-          <span>{strings.locationShort}</span>
-        </span>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {!isStandaloneInstalled ? (
             <button
               type="button"
-              className="mt-pill-btn mt-pill-gold"
-              data-testid="header-install-button"
-              onClick={onInstallClick}
+              className={`mt-lang-seg-btn ${isTa ? 'active' : ''}`}
+              aria-pressed={isTa}
+              data-testid="lang-opt-ta"
+              onClick={() => onSelectLanguage('ta')}
             >
-              <Download size={13} />
-              <span>{canPromptInstall ? strings.installAppCta : strings.installAppCta}</span>
+              தமிழ்
             </button>
-          ) : (
-            <span className="mt-badge mt-badge-green" data-testid="header-pwa-installed">
-              {strings.installedBadge}
-            </span>
-          )}
+            <button
+              type="button"
+              className={`mt-lang-seg-btn ${!isTa ? 'active' : ''}`}
+              aria-pressed={!isTa}
+              data-testid="lang-opt-en"
+              onClick={() => onSelectLanguage('en')}
+            >
+              EN
+            </button>
+          </div>
 
           <a
             href="tel:04512888777"
-            className="mt-pill-btn mt-pill-sos"
+            className="mt-sos-icon-btn"
             data-testid="header-emergency-call"
-            aria-label="Emergency call 0451-2 888 777"
+            aria-label={
+              isTa
+                ? 'அவசர அழைப்பு 0451-2 888 777'
+                : 'Emergency call 0451-2 888 777'
+            }
+            title="0451-2 888 777"
           >
-            <PhoneCall size={13} />
-            <span>0451-2 888 777</span>
+            <PhoneCall size={16} />
+            <span className="mt-sos-label">{strings.sosBadge}</span>
           </a>
         </div>
       </div>

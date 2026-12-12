@@ -567,10 +567,12 @@ class MaxTrackViewModelTest {
         val driverProf = (vm.profilesState.value as DataUiState.Success).data.first { it.resolvedRole() == UserRole.DRIVER }
         assertEquals("content://picker/driver_photo", driverProf.photoUri)
 
+        assertEquals(AppLanguage.TA, vm.language.value)
+        vm.toggleLanguage()
         assertEquals(AppLanguage.EN, vm.language.value)
         vm.toggleLanguage()
         assertEquals(AppLanguage.TA, vm.language.value)
-        vm.toggleLanguage()
+        vm.setLanguage(AppLanguage.EN)
         assertEquals(AppLanguage.EN, vm.language.value)
     }
 

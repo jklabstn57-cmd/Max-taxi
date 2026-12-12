@@ -32,10 +32,16 @@ class TravelConsultantTest {
             LanguageMirrorEngine.detectPromptLanguage("naanga 7 peru sabarimala 2 naal ac car evlo aagum?", AppLanguage.EN)
         )
 
-        // English -> EN / en-IN even when UI is Tamil
+        // Tamil-first default mode: mixed English/Tanglish normalizes to clean Tamil
+        assertEquals(
+            AppLanguage.TA,
+            LanguageMirrorEngine.detectPromptLanguage("Sabarimala 2 days for 7 people in AC", AppLanguage.TA)
+        )
+
+        // When switched to EN mode, English queries strictly mirror English / en-IN
         assertEquals(
             AppLanguage.EN,
-            LanguageMirrorEngine.detectPromptLanguage("Sabarimala 2 days for 7 people in AC", AppLanguage.TA)
+            LanguageMirrorEngine.detectPromptLanguage("Sabarimala 2 days for 7 people in AC", AppLanguage.EN)
         )
         assertEquals("en-IN", LanguageMirrorEngine.ttsLocaleCode(AppLanguage.EN))
     }
@@ -47,9 +53,9 @@ class TravelConsultantTest {
         val bookings = fake.bookingsFlow.value
         val tariffs = fake.tariffsFlow.value
 
-        // English Sabarimala query (UI in Tamil -> MUST mirror English)
+        // English Sabarimala query in EN mode -> pure English response + en-IN
         val enQuery = "Sabarimala 2 days for 7 people in AC"
-        val enParsed = MaxTrackAiService.parseLocalQuickBook(enQuery, AppLanguage.TA, vehicles, bookings, tariffs)
+        val enParsed = MaxTrackAiService.parseLocalQuickBook(enQuery, AppLanguage.EN, vehicles, bookings, tariffs)
         val enReply = MaxTrackAiService.buildLocalConsultantReply(
             query = enQuery,
             parsed = enParsed,

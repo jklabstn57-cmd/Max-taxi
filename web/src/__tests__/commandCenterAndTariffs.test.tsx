@@ -10,13 +10,20 @@ describe('MAX TRACK 4-Tab Nav, 9-Tile Owner Command Center & Live Dynamic Tariff
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
 
-    // Verify 4-Tab Bottom Navigation
+    // Verify 4-Tab Bottom Navigation defaults to Tamil
+    expect(screen.getByTestId('nav-tab-book')).toHaveTextContent('என் பயணம்');
+    expect(screen.getByTestId('nav-tab-track')).toHaveTextContent('நேரடி GPS');
+    expect(screen.getByTestId('nav-tab-tour')).toHaveTextContent('சுற்றுலா');
+    expect(screen.getByTestId('nav-tab-fleet')).toHaveTextContent('வாகனங்கள்');
+    expect(screen.queryByTestId('nav-tab-contact')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('nav-tab-trips')).not.toBeInTheDocument();
+
+    // Switch to English via header pill and verify English 4-Tab labels
+    await user.click(screen.getByTestId('lang-opt-en'));
     expect(screen.getByTestId('nav-tab-book')).toHaveTextContent(/MY TRIP/i);
     expect(screen.getByTestId('nav-tab-track')).toHaveTextContent(/LIVE TRACK/i);
     expect(screen.getByTestId('nav-tab-tour')).toHaveTextContent(/TOUR/i);
     expect(screen.getByTestId('nav-tab-fleet')).toHaveTextContent(/FLEET/i);
-    expect(screen.queryByTestId('nav-tab-contact')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('nav-tab-trips')).not.toBeInTheDocument();
 
     // Open Tab 4 Fleet -> 9-Tile 3x3 Grid
     await user.click(screen.getByTestId('nav-tab-fleet'));

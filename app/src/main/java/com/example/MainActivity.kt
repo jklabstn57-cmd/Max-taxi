@@ -143,6 +143,8 @@ fun MaxTrackMainShell(
     val tariffsState by viewModel.tariffsState.collectAsStateWithLifecycle()
     val profilesState by viewModel.profilesState.collectAsStateWithLifecycle()
     val expansionConfig by viewModel.expansionConfig.collectAsStateWithLifecycle()
+    val tollgateConfig by viewModel.tollgateConfig.collectAsStateWithLifecycle()
+    val vehicleTelemetryMap by viewModel.vehicleTelemetryMap.collectAsStateWithLifecycle()
     val summary by viewModel.fleetSummary.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmittingBooking.collectAsStateWithLifecycle()
     val selectedDriverVehicleId by viewModel.selectedDriverVehicleId.collectAsStateWithLifecycle()
@@ -168,7 +170,9 @@ fun MaxTrackMainShell(
     LaunchedEffect(vehicles) {
         if (vehicles.isNotEmpty()) {
             val defaults = TourAndTariffEngine.buildDefaultTaxiTelemetry(vehicles)
-            taxiTelemetry = vehicles.associate { v -> v.id to (taxiTelemetry[v.id] ?: defaults[v.id]!!) }
+            val mergedTaxi = vehicles.associate { v -> v.id to (taxiTelemetry[v.id] ?: defaults[v.id]!!) }
+            taxiTelemetry = mergedTaxi
+            viewModel.ensureTelemetryInitialized(vehicles, mergedTaxi)
         }
     }
 
@@ -260,9 +264,7 @@ fun MaxTrackMainShell(
                     topBar = {
                         Column {
                             MaxTrackTopHeader(
-                                activeRole = activeRole,
-                                onMenuClick = { scope.launch { drawerState.open() } },
-                                onProfileClick = { activeModal = DrawerModalType.PROFILES },
+                                onSelectLanguage = { viewModel.setLanguage(it) },
                                 onToggleLanguage = { viewModel.toggleLanguage() },
                                 onEmergencyCallClick = { dialPhoneNumber(context, "04512888777") }
                             )
@@ -327,16 +329,20 @@ fun MaxTrackMainShell(
                                         viewModel.focusBookingOnLiveTrack(bookingId)
                                         viewModel.selectTab(MainNavTab.LIVE_TRACK)
                                     },
+                                    onNavigateToTour = { viewModel.selectTab(MainNavTab.TOUR) },
                                     onNavigateToFleet = { viewModel.selectTab(MainNavTab.FLEET) },
                                     onNotify = { viewModel.postStatusBanner(it) },
                                     rebookPreset = rebookPreset,
-                                    onConsumeRebookPreset = { rebookPreset = null }
+                                    onConsumeRebookPreset = { rebookPreset = null },
+                                    tollgateConfig = tollgateConfig
                                 )
 
                                 MainNavTab.LIVE_TRACK -> LiveTrackScreen(
                                     vehicles = vehicles,
                                     bookings = bookings,
                                     tariffs = tariffs,
+                                    tollgateConfig = tollgateConfig,
+                                    telemetryMap = vehicleTelemetryMap,
                                     selectedDriverVehicleId = selectedDriverVehicleId,
                                     focusedBookingId = focusedTrackBookingId,
                                     onSelectDriverVehicle = { viewModel.selectDriverVehicle(it) },
@@ -345,16 +351,25 @@ fun MaxTrackMainShell(
                                     onAdvanceTripProgress = { bk, prog, eta ->
                                         viewModel.advanceTripProgress(bk, prog, eta)
                                     },
-                                    onCompleteTrip = { bk, fare -> viewModel.completeTrip(bk, fare) }
+                                    onCompleteTrip = { bk, fare -> viewModel.completeTrip(bk, fare) },
+                                    onStartDriverShift = { veh, odo -> viewModel.startDriverShift(veh, odo) },
+                                    onEndDriverShift = { vid -> viewModel.endDriverShift(vid) }
                                 )
 
                                 MainNavTab.TOUR -> TourPackagesScreen(
                                     packages = tourPackages,
                                     tariffs = tariffs,
+                                    tollgateConfig = tollgateConfig,
                                     onBookTour = { pickup, drop, pax ->
                                         rebookPreset = RebookRoutePreset(pickup, drop, pax)
                                         viewModel.selectTab(MainNavTab.BOOK)
-                                        viewModel.postStatusBanner("Tour loaded: $pickup ➔ $drop")
+                                        viewModel.postStatusBanner(
+                                            if (viewModel.language.value == com.example.ui.i18n.AppLanguage.TA) {
+                                                "பயண இடம் நிரப்பப்பட்டது: $drop"
+                                            } else {
+                                                "Destination loaded: $pickup ➔ $drop"
+                                            }
+                                        )
                                     }
                                 )
 
@@ -365,10 +380,26 @@ fun MaxTrackMainShell(
                                     tariffs = tariffs,
                                     profiles = profiles,
                                     expansionConfig = expansionConfig,
+                                    tollgateConfig = tollgateConfig,
+                                    onSaveTollgateConfig = { viewModel.updateTollgateConfig(it) },
                                     tourPackages = tourPackages,
                                     expenses = expenses,
                                     corporateAccounts = corporateAccounts,
                                     taxiTelemetry = taxiTelemetry,
+                                    vehicleTelemetryMap = vehicleTelemetryMap,
+                                    onStartDriverShift = { veh, odo -> viewModel.startDriverShift(veh, odo) },
+                                    onEndDriverShift = { vid -> viewModel.endDriverShift(vid) },
+                                    onUpdateManualClosingOdometer = { vid, closing ->
+                                        viewModel.updateManualClosingOdometer(vid, closing)
+                                    },
+                                    onVerifyShiftAudit = { vid -> viewModel.verifyShiftAudit(vid) },
+                                    onFlagShiftDiscrepancy = { vid, note -> viewModel.flagShiftDiscrepancy(vid, note) },
+                                    onResetDailyShift = { veh ->
+                                        val baseOdo = vehicleTelemetryMap[veh.id]?.morningOdometerKm
+                                            ?: taxiTelemetry[veh.id]?.odometerKm
+                                            ?: 42000
+                                        viewModel.resetDailyShift(veh, baseOdo)
+                                    },
                                     selectedDriverVehicleId = selectedDriverVehicleId,
                                     onSelectDriverVehicle = { viewModel.selectDriverVehicle(it) },
                                     onAssignBooking = { bk, veh -> viewModel.assignCab(bk, veh) },
