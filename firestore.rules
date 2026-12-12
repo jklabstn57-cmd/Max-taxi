@@ -1,0 +1,343 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Scoped Phase 1 Operational Trial workspace boundary
+    // Root and all non-matching workspace paths remain denied; Phase 2 will add authenticated RBAC.
+    function isTrialWorkspace(workspaceId) {
+      return workspaceId == 'maxtrack_dgl_phase1_trial_9f29afcc';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidBooking(data, workspaceId) {
+      return data.keys().hasAll([
+        'workspaceId', 'bookingRef', 'customerName', 'customerMobile',
+        'pickupLocation', 'dropLocation', 'tripType', 'journeyDate',
+        'journeyDateEpochDay', 'pickupTime', 'passengerCount', 'vehicleCategory',
+        'status', 'assignedVehicleId', 'assignedVehicleReg', 'assignedDriverName',
+        'assignedDriverMobile', 'estimatedDistanceKm', 'estimatedFareInr',
+        'finalFareInr', 'etaMinutes', 'progressPercent', 'notes',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId', 'bookingRef', 'customerName', 'customerMobile',
+        'pickupLocation', 'dropLocation', 'tripType', 'journeyDate',
+        'journeyDateEpochDay', 'pickupTime', 'passengerCount', 'vehicleCategory',
+        'status', 'assignedVehicleId', 'assignedVehicleReg', 'assignedDriverName',
+        'assignedDriverMobile', 'estimatedDistanceKm', 'estimatedFareInr',
+        'finalFareInr', 'etaMinutes', 'progressPercent', 'notes',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.workspaceId is string && data.workspaceId == workspaceId &&
+      data.bookingRef is string && data.bookingRef.size() >= 4 && data.bookingRef.size() <= 32 &&
+      data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 80 &&
+      data.customerMobile is string && data.customerMobile.size() >= 10 && data.customerMobile.size() <= 20 &&
+      data.pickupLocation is string && data.pickupLocation.size() >= 2 && data.pickupLocation.size() <= 140 &&
+      data.dropLocation is string && data.dropLocation.size() >= 2 && data.dropLocation.size() <= 140 &&
+      data.tripType in ['LOCAL', 'OUTSTATION', 'AIRPORT'] &&
+      data.journeyDate is string && data.journeyDate.size() >= 4 && data.journeyDate.size() <= 32 &&
+      data.journeyDateEpochDay is int && data.journeyDateEpochDay >= 19000 && data.journeyDateEpochDay <= 40000 &&
+      data.pickupTime is string && data.pickupTime.size() >= 3 && data.pickupTime.size() <= 24 &&
+      data.passengerCount is int && data.passengerCount >= 1 && data.passengerCount <= 24 &&
+      data.vehicleCategory in ['SEATER_4', 'SEATER_7', 'SEATER_12_PLUS'] &&
+      data.status in ['PENDING', 'ASSIGNED', 'ACTIVE', 'COMPLETED', 'CANCELLED'] &&
+      data.assignedVehicleId is string && data.assignedVehicleId.size() <= 64 &&
+      data.assignedVehicleReg is string && data.assignedVehicleReg.size() <= 32 &&
+      data.assignedDriverName is string && data.assignedDriverName.size() <= 80 &&
+      data.assignedDriverMobile is string && data.assignedDriverMobile.size() <= 20 &&
+      data.estimatedDistanceKm is number && data.estimatedDistanceKm >= 0 && data.estimatedDistanceKm <= 5000 &&
+      data.estimatedFareInr is int && data.estimatedFareInr >= 0 && data.estimatedFareInr <= 500000 &&
+      data.finalFareInr is int && data.finalFareInr >= 0 && data.finalFareInr <= 500000 &&
+      data.etaMinutes is int && data.etaMinutes >= 0 && data.etaMinutes <= 1440 &&
+      data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+      data.notes is string && data.notes.size() <= 300 &&
+      isValidTimestamp(data.createdAt) &&
+      isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFleetVehicle(data, workspaceId) {
+      return data.keys().hasAll([
+        'workspaceId', 'regNumber', 'modelName', 'category', 'fleetTier', 'seatCapacity',
+        'driverName', 'driverMobile', 'driverLicense', 'availabilityStatus', 'onDuty',
+        'currentTripRef', 'currentLocationName', 'latitude', 'longitude',
+        'speedKmh', 'routeName', 'gpsActive', 'gpsLastUpdatedMillis',
+        'insuranceExpiry', 'permitExpiry', 'fitnessExpiry', 'nextServiceDue',
+        'serviceAlert', 'totalTripsCount', 'totalRevenueInr', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId', 'regNumber', 'modelName', 'category', 'fleetTier', 'seatCapacity',
+        'driverName', 'driverMobile', 'driverLicense', 'availabilityStatus', 'onDuty',
+        'currentTripRef', 'currentLocationName', 'latitude', 'longitude',
+        'speedKmh', 'routeName', 'gpsActive', 'gpsLastUpdatedMillis',
+        'insuranceExpiry', 'permitExpiry', 'fitnessExpiry', 'nextServiceDue',
+        'serviceAlert', 'totalTripsCount', 'totalRevenueInr', 'createdAt', 'updatedAt'
+      ]) &&
+      data.workspaceId is string && data.workspaceId == workspaceId &&
+      data.regNumber is string && data.regNumber.size() >= 4 && data.regNumber.size() <= 24 &&
+      data.modelName is string && data.modelName.size() >= 2 && data.modelName.size() <= 60 &&
+      data.category in ['SEDAN', 'SUV_INNOVA', 'TEMPO_TRAVELLER'] &&
+      data.fleetTier in ['OWN', 'PARTNER', 'INDEPENDENT'] &&
+      data.seatCapacity is int && data.seatCapacity >= 4 && data.seatCapacity <= 24 &&
+      data.driverName is string && data.driverName.size() >= 2 && data.driverName.size() <= 80 &&
+      data.driverMobile is string && data.driverMobile.size() >= 10 && data.driverMobile.size() <= 20 &&
+      data.driverLicense is string && data.driverLicense.size() <= 40 &&
+      data.availabilityStatus in ['AVAILABLE', 'ON_TRIP', 'MAINTENANCE', 'OFFLINE'] &&
+      data.onDuty is bool &&
+      data.currentTripRef is string && data.currentTripRef.size() <= 32 &&
+      data.currentLocationName is string && data.currentLocationName.size() <= 120 &&
+      data.latitude is number && data.latitude >= -90.0 && data.latitude <= 90.0 &&
+      data.longitude is number && data.longitude >= -180.0 && data.longitude <= 180.0 &&
+      data.speedKmh is int && data.speedKmh >= 0 && data.speedKmh <= 220 &&
+      data.routeName is string && data.routeName.size() <= 120 &&
+      data.gpsActive is bool &&
+      data.gpsLastUpdatedMillis is int && data.gpsLastUpdatedMillis >= 0 &&
+      data.insuranceExpiry is string && data.insuranceExpiry.size() >= 4 && data.insuranceExpiry.size() <= 24 &&
+      data.permitExpiry is string && data.permitExpiry.size() >= 4 && data.permitExpiry.size() <= 24 &&
+      data.fitnessExpiry is string && data.fitnessExpiry.size() >= 4 && data.fitnessExpiry.size() <= 24 &&
+      data.nextServiceDue is string && data.nextServiceDue.size() >= 4 && data.nextServiceDue.size() <= 40 &&
+      data.serviceAlert is bool &&
+      data.totalTripsCount is int && data.totalTripsCount >= 0 && data.totalTripsCount <= 100000 &&
+      data.totalRevenueInr is int && data.totalRevenueInr >= 0 && data.totalRevenueInr <= 100000000 &&
+      isValidTimestamp(data.createdAt) &&
+      isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTariffPlan(data, workspaceId) {
+      return data.keys().hasAll([
+        'workspaceId', 'category', 'title', 'subtitle', 'baseFareInr',
+        'baseKmIncluded', 'perKmRateInr', 'outstationPerKmInr',
+        'driverBattaInr', 'waitingChargePerHourInr', 'airportFlatFareInr',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId', 'category', 'title', 'subtitle', 'baseFareInr',
+        'baseKmIncluded', 'perKmRateInr', 'outstationPerKmInr',
+        'driverBattaInr', 'waitingChargePerHourInr', 'airportFlatFareInr',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.workspaceId is string && data.workspaceId == workspaceId &&
+      data.category in ['SEATER_4', 'SEATER_7', 'SEATER_12_PLUS'] &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 60 &&
+      data.subtitle is string && data.subtitle.size() <= 120 &&
+      data.baseFareInr is int && data.baseFareInr >= 0 && data.baseFareInr <= 100000 &&
+      data.baseKmIncluded is int && data.baseKmIncluded >= 0 && data.baseKmIncluded <= 500 &&
+      data.perKmRateInr is int && data.perKmRateInr >= 0 && data.perKmRateInr <= 500 &&
+      data.outstationPerKmInr is int && data.outstationPerKmInr >= 0 && data.outstationPerKmInr <= 500 &&
+      data.driverBattaInr is int && data.driverBattaInr >= 0 && data.driverBattaInr <= 10000 &&
+      data.waitingChargePerHourInr is int && data.waitingChargePerHourInr >= 0 && data.waitingChargePerHourInr <= 5000 &&
+      data.airportFlatFareInr is int && data.airportFlatFareInr >= 0 && data.airportFlatFareInr <= 50000 &&
+      isValidTimestamp(data.createdAt) &&
+      isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserProfile(data, workspaceId) {
+      return data.keys().hasAll([
+        'workspaceId', 'role', 'fullName', 'phone', 'email',
+        'addressOrBranch', 'badgeOrLicense', 'assignedVehicleReg',
+        'photoUri', 'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId', 'role', 'fullName', 'phone', 'email',
+        'addressOrBranch', 'badgeOrLicense', 'assignedVehicleReg',
+        'photoUri', 'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      data.workspaceId is string && data.workspaceId == workspaceId &&
+      data.role in ['CUSTOMER', 'DRIVER', 'MANAGER', 'OWNER'] &&
+      data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+      data.phone is string && data.phone.size() <= 20 &&
+      data.email is string && data.email.size() <= 100 &&
+      data.addressOrBranch is string && data.addressOrBranch.size() <= 160 &&
+      data.badgeOrLicense is string && data.badgeOrLicense.size() <= 60 &&
+      data.assignedVehicleReg is string && data.assignedVehicleReg.size() <= 32 &&
+      data.photoUri is string && data.photoUri.size() <= 500 &&
+      data.notes is string && data.notes.size() <= 300 &&
+      isValidTimestamp(data.createdAt) &&
+      isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFleetExpansionConfig(data, workspaceId) {
+      return data.keys().hasAll([
+        'workspaceId', 'ownFleetEnabled', 'partnerFleetEnabled',
+        'independentFleetEnabled', 'unlimitedBookingsEnabled',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'workspaceId', 'ownFleetEnabled', 'partnerFleetEnabled',
+        'independentFleetEnabled', 'unlimitedBookingsEnabled',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.workspaceId is string && data.workspaceId == workspaceId &&
+      data.ownFleetEnabled is bool &&
+      data.partnerFleetEnabled is bool &&
+      data.independentFleetEnabled is bool &&
+      data.unlimitedBookingsEnabled is bool &&
+      isValidTimestamp(data.createdAt) &&
+      isValidTimestamp(data.updatedAt);
+    }
+
+    match /trial_workspaces/{workspaceId} {
+      // Never allow listing/enumerating trial workspaces
+      allow read, write: if false;
+
+      match /bookings/{bookingId} {
+        allow get: if isTrialWorkspace(workspaceId) && isValidId(bookingId);
+        allow list: if isTrialWorkspace(workspaceId);
+        allow create: if isTrialWorkspace(workspaceId) &&
+                         isValidId(bookingId) &&
+                         isValidBooking(incoming(), workspaceId) &&
+                         incoming().status in ['PENDING', 'ACTIVE', 'COMPLETED'];
+        allow update: if isTrialWorkspace(workspaceId) &&
+                         isValidId(bookingId) &&
+                         isValidBooking(incoming(), workspaceId) &&
+                         incoming().workspaceId == existing().workspaceId &&
+                         incoming().bookingRef == existing().bookingRef &&
+                         incoming().createdAt == existing().createdAt &&
+                         !(existing().status in ['COMPLETED', 'CANCELLED']) && (
+                           // Action: Dispatch / Assign Vehicle & Driver (only from PENDING or ASSIGNED)
+                           (existing().status in ['PENDING', 'ASSIGNED'] &&
+                            incoming().status == 'ASSIGNED' &&
+                            incoming().assignedVehicleId.size() > 0 &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'status', 'assignedVehicleId', 'assignedVehicleReg',
+                              'assignedDriverName', 'assignedDriverMobile',
+                              'etaMinutes', 'updatedAt'
+                            ])) ||
+                           // Action: Start / Progress Active Trip (only from ASSIGNED or ACTIVE)
+                           (existing().status in ['ASSIGNED', 'ACTIVE'] &&
+                            incoming().status == 'ACTIVE' &&
+                            incoming().assignedVehicleId.size() > 0 &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'status', 'etaMinutes', 'progressPercent', 'updatedAt'
+                            ])) ||
+                           // Action: Complete Trip (only from ACTIVE)
+                           (existing().status == 'ACTIVE' &&
+                            incoming().status == 'COMPLETED' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'status', 'finalFareInr', 'etaMinutes', 'progressPercent', 'updatedAt'
+                            ])) ||
+                           // Action: Cancel Booking
+                           (incoming().status == 'CANCELLED' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'status', 'etaMinutes', 'notes', 'updatedAt'
+                            ]))
+                         );
+        allow delete: if false;
+      }
+
+      match /vehicles/{vehicleId} {
+        allow get: if isTrialWorkspace(workspaceId) && isValidId(vehicleId);
+        allow list: if isTrialWorkspace(workspaceId);
+        allow create: if isTrialWorkspace(workspaceId) &&
+                         isValidId(vehicleId) &&
+                         isValidFleetVehicle(incoming(), workspaceId);
+        allow update: if isTrialWorkspace(workspaceId) &&
+                         isValidId(vehicleId) &&
+                         isValidFleetVehicle(incoming(), workspaceId) &&
+                         incoming().workspaceId == existing().workspaceId &&
+                         incoming().regNumber == existing().regNumber &&
+                         incoming().createdAt == existing().createdAt && (
+                           // Action: Driver Duty & Availability Toggle
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'onDuty', 'availabilityStatus', 'currentTripRef', 'speedKmh', 'gpsActive', 'updatedAt'
+                           ]) ||
+                           // Action: Live Android GPS Telemetry Update
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'latitude', 'longitude', 'speedKmh', 'currentLocationName',
+                             'routeName', 'onDuty', 'gpsActive', 'gpsLastUpdatedMillis', 'updatedAt'
+                           ]) ||
+                           // Action: Trip Completion Revenue & Counter Update
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'availabilityStatus', 'currentTripRef', 'speedKmh',
+                             'totalTripsCount', 'totalRevenueInr', 'updatedAt'
+                           ]) ||
+                           // Action: Vehicle & Driver Profile / Compliance / Maintenance Edit
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'modelName', 'category', 'fleetTier', 'seatCapacity',
+                             'driverName', 'driverMobile', 'driverLicense',
+                             'availabilityStatus', 'insuranceExpiry', 'permitExpiry',
+                             'fitnessExpiry', 'nextServiceDue', 'serviceAlert', 'updatedAt'
+                           ])
+                         );
+        allow delete: if false;
+      }
+
+      match /tariffs/{tariffId} {
+        allow get: if isTrialWorkspace(workspaceId) && isValidId(tariffId);
+        allow list: if isTrialWorkspace(workspaceId);
+        allow create: if isTrialWorkspace(workspaceId) &&
+                         isValidId(tariffId) &&
+                         isValidTariffPlan(incoming(), workspaceId);
+        allow update: if isTrialWorkspace(workspaceId) &&
+                         isValidId(tariffId) &&
+                         isValidTariffPlan(incoming(), workspaceId) &&
+                         incoming().workspaceId == existing().workspaceId &&
+                         incoming().category == existing().category &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'subtitle', 'baseFareInr', 'baseKmIncluded',
+                           'perKmRateInr', 'outstationPerKmInr', 'driverBattaInr',
+                           'waitingChargePerHourInr', 'airportFlatFareInr', 'updatedAt'
+                         ]);
+        allow delete: if false;
+      }
+
+      match /profiles/{profileId} {
+        allow get: if isTrialWorkspace(workspaceId) && isValidId(profileId);
+        allow list: if isTrialWorkspace(workspaceId);
+        allow create: if isTrialWorkspace(workspaceId) &&
+                         isValidId(profileId) &&
+                         isValidUserProfile(incoming(), workspaceId);
+        allow update: if isTrialWorkspace(workspaceId) &&
+                         isValidId(profileId) &&
+                         isValidUserProfile(incoming(), workspaceId) &&
+                         incoming().workspaceId == existing().workspaceId &&
+                         incoming().role == existing().role &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fullName', 'phone', 'email', 'addressOrBranch',
+                           'badgeOrLicense', 'assignedVehicleReg', 'photoUri',
+                           'notes', 'updatedAt'
+                         ]);
+        allow delete: if false;
+      }
+
+      match /config/{configId} {
+        allow get: if isTrialWorkspace(workspaceId) && configId == 'fleet_expansion';
+        allow list: if false;
+        allow create: if isTrialWorkspace(workspaceId) &&
+                         configId == 'fleet_expansion' &&
+                         isValidFleetExpansionConfig(incoming(), workspaceId);
+        allow update: if isTrialWorkspace(workspaceId) &&
+                         configId == 'fleet_expansion' &&
+                         isValidFleetExpansionConfig(incoming(), workspaceId) &&
+                         incoming().workspaceId == existing().workspaceId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'ownFleetEnabled', 'partnerFleetEnabled',
+                           'independentFleetEnabled', 'unlimitedBookingsEnabled',
+                           'updatedAt'
+                         ]);
+        allow delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,550 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.MaxTrackDataSource
+import com.example.data.model.Booking
+import com.example.data.model.BookingStatus
+import com.example.data.model.BookingValidator
+import com.example.data.model.DindigulLocations
+import com.example.data.model.DispatchValidator
+import com.example.data.model.FleetCategory
+import com.example.data.model.FleetExpansionConfig
+import com.example.data.model.FleetTier
+import com.example.data.model.FleetVehicle
+import com.example.data.model.TariffPlan
+import com.example.data.model.TripType
+import com.example.data.model.UserProfileRecord
+import com.example.data.model.UserRole
+import com.example.data.model.ValidationResult
+import com.example.data.model.VehicleAvailability
+import com.example.data.model.VehicleSeatCategory
+import com.example.data.model.currentEpochDay
+import com.example.ui.components.MainNavTab
+import com.example.ui.i18n.AppLanguage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed class DataUiState<out T> {
+    data object Loading : DataUiState<Nothing>()
+    data class Success<T>(val data: T) : DataUiState<T>()
+    data class Error(val message: String) : DataUiState<Nothing>()
+}
+
+data class FleetSummaryMetrics(
+    val totalVehicles: Int = 0,
+    val availableVehicles: Int = 0,
+    val vehiclesOnTrip: Int = 0,
+    val driversOnDuty: Int = 0,
+    val pendingBookings: Int = 0,
+    val activeTrips: Int = 0,
+    val completedTrips: Int = 0,
+    val serviceAlerts: Int = 0,
+    val totalFleetRevenueInr: Long = 0L
+)
+
+class MaxTrackViewModel(
+    private val repository: MaxTrackDataSource
+) : ViewModel() {
+
+    private val _selectedTab = MutableStateFlow(MainNavTab.BOOK)
+    val selectedTab: StateFlow<MainNavTab> = _selectedTab.asStateFlow()
+
+    private val _language = MutableStateFlow(AppLanguage.EN)
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
+    private val _activeProfileRole = MutableStateFlow(UserRole.OWNER)
+    val activeProfileRole: StateFlow<UserRole> = _activeProfileRole.asStateFlow()
+
+    private val _selectedDriverVehicleId = MutableStateFlow("veh_tn57_02")
+    val selectedDriverVehicleId: StateFlow<String> = _selectedDriverVehicleId.asStateFlow()
+
+    private val _focusedTrackBookingId = MutableStateFlow<String?>(null)
+    val focusedTrackBookingId: StateFlow<String?> = _focusedTrackBookingId.asStateFlow()
+
+    private val _isOnline = MutableStateFlow(true)
+    val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
+
+    private val _bookingsState = MutableStateFlow<DataUiState<List<Booking>>>(DataUiState.Loading)
+    val bookingsState: StateFlow<DataUiState<List<Booking>>> = _bookingsState.asStateFlow()
+
+    private val _vehiclesState = MutableStateFlow<DataUiState<List<FleetVehicle>>>(DataUiState.Loading)
+    val vehiclesState: StateFlow<DataUiState<List<FleetVehicle>>> = _vehiclesState.asStateFlow()
+
+    private val _tariffsState = MutableStateFlow<DataUiState<List<TariffPlan>>>(DataUiState.Loading)
+    val tariffsState: StateFlow<DataUiState<List<TariffPlan>>> = _tariffsState.asStateFlow()
+
+    private val _profilesState = MutableStateFlow<DataUiState<List<UserProfileRecord>>>(DataUiState.Loading)
+    val profilesState: StateFlow<DataUiState<List<UserProfileRecord>>> = _profilesState.asStateFlow()
+
+    private val _expansionConfig = MutableStateFlow(FleetExpansionConfig())
+    val expansionConfig: StateFlow<FleetExpansionConfig> = _expansionConfig.asStateFlow()
+
+    val fleetSummary: StateFlow<FleetSummaryMetrics> = combine(
+        _vehiclesState,
+        _bookingsState
+    ) { vState, bState ->
+        val vehicles = (vState as? DataUiState.Success)?.data.orEmpty()
+        val bookings = (bState as? DataUiState.Success)?.data.orEmpty()
+        FleetSummaryMetrics(
+            totalVehicles = vehicles.size,
+            availableVehicles = vehicles.count {
+                it.resolvedAvailability() == VehicleAvailability.AVAILABLE && it.onDuty
+            },
+            vehiclesOnTrip = vehicles.count { it.resolvedAvailability() == VehicleAvailability.ON_TRIP },
+            driversOnDuty = vehicles.count { it.onDuty },
+            pendingBookings = bookings.count { it.resolvedStatus() == BookingStatus.PENDING },
+            activeTrips = bookings.count {
+                val s = it.resolvedStatus()
+                s == BookingStatus.ACTIVE || s == BookingStatus.ASSIGNED
+            },
+            completedTrips = bookings.count { it.resolvedStatus() == BookingStatus.COMPLETED },
+            serviceAlerts = vehicles.count { it.serviceAlert || it.resolvedAvailability() == VehicleAvailability.MAINTENANCE },
+            totalFleetRevenueInr = vehicles.sumOf { it.totalRevenueInr }
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, FleetSummaryMetrics())
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    private val _isSubmittingBooking = MutableStateFlow(false)
+    val isSubmittingBooking: StateFlow<Boolean> = _isSubmittingBooking.asStateFlow()
+
+    private val _lastConfirmedBookingRef = MutableStateFlow<String?>(null)
+    val lastConfirmedBookingRef: StateFlow<String?> = _lastConfirmedBookingRef.asStateFlow()
+
+    private var bookingsJob: Job? = null
+    private var vehiclesJob: Job? = null
+    private var tariffsJob: Job? = null
+    private var profilesJob: Job? = null
+    private var expansionJob: Job? = null
+
+    init {
+        startTrialWorkspaceSync()
+    }
+
+    fun startTrialWorkspaceSync() {
+        viewModelScope.launch {
+            repository.ensureSeedDataInitialized().onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Workspace initializing from cache."
+            }
+            attachRealtimeListeners()
+        }
+    }
+
+    private fun attachRealtimeListeners() {
+        bookingsJob?.cancel()
+        vehiclesJob?.cancel()
+        tariffsJob?.cancel()
+        profilesJob?.cancel()
+        expansionJob?.cancel()
+
+        bookingsJob = viewModelScope.launch {
+            repository.observeBookings()
+                .catch { e -> _bookingsState.value = DataUiState.Error(e.localizedMessage ?: "Unable to sync bookings") }
+                .collect { _bookingsState.value = DataUiState.Success(it) }
+        }
+        vehiclesJob = viewModelScope.launch {
+            repository.observeVehicles()
+                .catch { e -> _vehiclesState.value = DataUiState.Error(e.localizedMessage ?: "Unable to sync fleet") }
+                .collect { _vehiclesState.value = DataUiState.Success(it) }
+        }
+        tariffsJob = viewModelScope.launch {
+            repository.observeTariffs()
+                .catch { e -> _tariffsState.value = DataUiState.Error(e.localizedMessage ?: "Unable to sync tariffs") }
+                .collect { _tariffsState.value = DataUiState.Success(it) }
+        }
+        profilesJob = viewModelScope.launch {
+            repository.observeProfiles()
+                .catch { e -> _profilesState.value = DataUiState.Error(e.localizedMessage ?: "Unable to sync profiles") }
+                .collect { _profilesState.value = DataUiState.Success(it) }
+        }
+        expansionJob = viewModelScope.launch {
+            repository.observeFleetExpansionConfig()
+                .catch { /* Keep defaults on transient error */ }
+                .collect { _expansionConfig.value = it }
+        }
+    }
+
+    fun selectTab(tab: MainNavTab) {
+        _selectedTab.value = tab
+    }
+
+    fun selectDriverVehicle(vehicleId: String) {
+        _selectedDriverVehicleId.value = vehicleId
+    }
+
+    fun focusBookingOnLiveTrack(bookingId: String?) {
+        _focusedTrackBookingId.value = bookingId
+    }
+
+    fun toggleLanguage() {
+        _language.value = if (_language.value == AppLanguage.EN) AppLanguage.TA else AppLanguage.EN
+    }
+
+    fun setLanguage(lang: AppLanguage) {
+        _language.value = lang
+    }
+
+    fun setActiveProfileRole(role: UserRole) {
+        _activeProfileRole.value = role
+    }
+
+    fun updateNetworkStatus(online: Boolean) {
+        val wasOffline = !_isOnline.value
+        _isOnline.value = online
+        if (online && wasOffline) {
+            _statusBanner.value = "Network restored • Syncing live with Cloud Firestore"
+            startTrialWorkspaceSync()
+        }
+    }
+
+    fun clearBanner() {
+        _statusBanner.value = null
+    }
+
+    fun clearConfirmedBookingRef() {
+        _lastConfirmedBookingRef.value = null
+    }
+
+    fun createBooking(
+        customerName: String,
+        customerMobile: String,
+        pickupLocation: String,
+        dropLocation: String,
+        tripType: TripType,
+        journeyDate: String,
+        journeyDateEpochDay: Long,
+        pickupTime: String,
+        passengerCount: Long,
+        vehicleCategory: VehicleSeatCategory,
+        notes: String,
+        todayEpochDay: Long = currentEpochDay(),
+        onCreated: ((String) -> Unit)? = null
+    ) {
+        val existing = (bookingsState.value as? DataUiState.Success)?.data.orEmpty()
+        val validation = BookingValidator.validateBookingInput(
+            customerName = customerName,
+            customerMobile = customerMobile,
+            pickupLocation = pickupLocation,
+            dropLocation = dropLocation,
+            journeyDateEpochDay = journeyDateEpochDay,
+            todayEpochDay = todayEpochDay,
+            pickupTime = pickupTime,
+            passengerCount = passengerCount,
+            existingBookings = existing
+        )
+        if (validation is ValidationResult.Invalid) {
+            _statusBanner.value = validation.message
+            return
+        }
+
+        val tariffs = (tariffsState.value as? DataUiState.Success)?.data.orEmpty()
+        val tariff = tariffs.firstOrNull { it.resolvedCategory() == vehicleCategory }
+        val distanceKm = DindigulLocations.estimateDistanceKm(pickupLocation, dropLocation, tripType)
+        val estimatedFare = DindigulLocations.calculateEstimatedFare(tripType, distanceKm, tariff)
+
+        viewModelScope.launch {
+            _isSubmittingBooking.value = true
+            val result = repository.createBooking(
+                customerName = customerName,
+                customerMobile = BookingValidator.normalizePhoneDigits(customerMobile),
+                pickupLocation = pickupLocation,
+                dropLocation = dropLocation,
+                tripType = tripType,
+                journeyDate = journeyDate,
+                journeyDateEpochDay = journeyDateEpochDay,
+                pickupTime = pickupTime,
+                passengerCount = passengerCount,
+                vehicleCategory = vehicleCategory,
+                estimatedDistanceKm = distanceKm,
+                estimatedFareInr = estimatedFare,
+                notes = notes
+            )
+            _isSubmittingBooking.value = false
+            result.onSuccess { refCode ->
+                _lastConfirmedBookingRef.value = refCode
+                _statusBanner.value = "Booking $refCode confirmed & queued for dispatch."
+                onCreated?.invoke(refCode)
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Failed to save booking. Please retry."
+            }
+        }
+    }
+
+    fun assignCab(booking: Booking, vehicle: FleetVehicle) {
+        val validation = DispatchValidator.validateVehicleAssignment(booking, vehicle, _expansionConfig.value)
+        if (validation is ValidationResult.Invalid) {
+            _statusBanner.value = validation.message
+            return
+        }
+        viewModelScope.launch {
+            repository.assignBookingToVehicle(booking, vehicle)
+                .onSuccess {
+                    _statusBanner.value = "${vehicle.regNumber} (${vehicle.driverName}) assigned to ${booking.bookingRef}"
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Unable to assign cab" }
+        }
+    }
+
+    fun startTrip(booking: Booking) {
+        val validation = DispatchValidator.validateStatusTransition(booking, BookingStatus.ACTIVE)
+        if (validation is ValidationResult.Invalid) {
+            _statusBanner.value = validation.message
+            return
+        }
+        viewModelScope.launch {
+            repository.startTrip(booking)
+                .onSuccess { _statusBanner.value = "Trip ${booking.bookingRef} is now LIVE" }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Unable to start trip" }
+        }
+    }
+
+    fun advanceTripProgress(booking: Booking, nextProgress: Long, nextEta: Long) {
+        viewModelScope.launch {
+            repository.updateActiveTripProgress(booking, nextProgress, nextEta)
+                .onSuccess { _statusBanner.value = "Trip ${booking.bookingRef} updated ($nextProgress%)" }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Unable to update trip progress" }
+        }
+    }
+
+    fun completeTrip(booking: Booking, finalFareInr: Long) {
+        val vehicles = (vehiclesState.value as? DataUiState.Success)?.data.orEmpty()
+        val assignedVehicle = vehicles.firstOrNull { it.id == booking.assignedVehicleId }
+        viewModelScope.launch {
+            repository.completeTrip(booking, assignedVehicle, finalFareInr)
+                .onSuccess {
+                    _statusBanner.value = "Trip ${booking.bookingRef} completed • Bill ₹$finalFareInr"
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Unable to complete trip" }
+        }
+    }
+
+    fun cancelBooking(booking: Booking, reason: String = "Cancelled via Max Track Phase 1 Trial") {
+        val vehicles = (vehiclesState.value as? DataUiState.Success)?.data.orEmpty()
+        val assignedVehicle = vehicles.firstOrNull { it.id == booking.assignedVehicleId }
+        viewModelScope.launch {
+            repository.cancelBooking(booking, assignedVehicle, reason)
+                .onSuccess { _statusBanner.value = "Booking ${booking.bookingRef} cancelled" }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Unable to cancel booking" }
+        }
+    }
+
+    fun toggleVehicleDuty(vehicle: FleetVehicle, onDuty: Boolean) {
+        viewModelScope.launch {
+            repository.toggleVehicleDuty(vehicle, onDuty)
+                .onSuccess {
+                    val label = if (onDuty) "ON DUTY" else "OFF DUTY"
+                    _statusBanner.value = "${vehicle.regNumber} • ${vehicle.driverName} is now $label"
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage ?: "Unable to update duty status" }
+        }
+    }
+
+    fun addVehicle(
+        regNumber: String,
+        modelName: String,
+        category: FleetCategory,
+        fleetTier: FleetTier,
+        seatCapacity: Long,
+        driverName: String,
+        driverMobile: String,
+        driverLicense: String,
+        insuranceExpiry: String,
+        permitExpiry: String,
+        fitnessExpiry: String,
+        nextServiceDue: String
+    ) {
+        viewModelScope.launch {
+            repository.addVehicle(
+                regNumber = regNumber,
+                modelName = modelName,
+                category = category,
+                fleetTier = fleetTier,
+                seatCapacity = seatCapacity,
+                driverName = driverName,
+                driverMobile = driverMobile,
+                driverLicense = driverLicense,
+                insuranceExpiry = insuranceExpiry,
+                permitExpiry = permitExpiry,
+                fitnessExpiry = fitnessExpiry,
+                nextServiceDue = nextServiceDue
+            ).onSuccess {
+                _statusBanner.value = "Added ${regNumber.uppercase()} (${fleetTier.displayName}) to fleet"
+            }.onFailure {
+                _statusBanner.value = it.localizedMessage ?: "Unable to add vehicle"
+            }
+        }
+    }
+
+    fun updateVehicleDetails(
+        vehicle: FleetVehicle,
+        modelName: String,
+        category: FleetCategory,
+        fleetTier: FleetTier,
+        seatCapacity: Long,
+        driverName: String,
+        driverMobile: String,
+        driverLicense: String,
+        availabilityStatus: VehicleAvailability
+    ) {
+        viewModelScope.launch {
+            repository.updateVehicleDetails(
+                vehicle = vehicle,
+                modelName = modelName,
+                category = category,
+                fleetTier = fleetTier,
+                seatCapacity = seatCapacity,
+                driverName = driverName,
+                driverMobile = driverMobile,
+                driverLicense = driverLicense,
+                availabilityStatus = availabilityStatus
+            ).onSuccess {
+                _statusBanner.value = "Updated ${vehicle.regNumber} & driver ${driverName.trim()}"
+            }.onFailure {
+                _statusBanner.value = it.localizedMessage ?: "Unable to update vehicle"
+            }
+        }
+    }
+
+    fun updateVehicleCompliance(
+        vehicle: FleetVehicle,
+        insuranceExpiry: String,
+        permitExpiry: String,
+        fitnessExpiry: String,
+        nextServiceDue: String,
+        serviceAlert: Boolean,
+        availabilityStatus: VehicleAvailability
+    ) {
+        viewModelScope.launch {
+            repository.updateVehicleCompliance(
+                vehicle = vehicle,
+                insuranceExpiry = insuranceExpiry,
+                permitExpiry = permitExpiry,
+                fitnessExpiry = fitnessExpiry,
+                nextServiceDue = nextServiceDue,
+                serviceAlert = serviceAlert,
+                availabilityStatus = availabilityStatus
+            ).onSuccess {
+                _statusBanner.value = "Compliance updated for ${vehicle.regNumber}"
+            }.onFailure {
+                _statusBanner.value = it.localizedMessage ?: "Unable to update compliance"
+            }
+        }
+    }
+
+    fun pushDriverLiveGps(
+        vehicle: FleetVehicle,
+        latitude: Double,
+        longitude: Double,
+        speedKmh: Long,
+        timestampMillis: Long
+    ) {
+        val (landmark, route) = DindigulLocations.nearestLandmarkName(latitude, longitude)
+        viewModelScope.launch {
+            repository.updateVehicleGps(
+                vehicleId = vehicle.id,
+                latitude = latitude,
+                longitude = longitude,
+                speedKmh = speedKmh,
+                locationName = "Near $landmark (Live GPS)",
+                routeName = route,
+                gpsTimestampMillis = timestampMillis
+            )
+        }
+    }
+
+    fun updateTariff(
+        tariff: TariffPlan,
+        baseFareInr: Long,
+        baseKmIncluded: Long,
+        perKmRateInr: Long,
+        outstationPerKmInr: Long,
+        driverBattaInr: Long,
+        waitingChargePerHourInr: Long,
+        airportFlatFareInr: Long
+    ) {
+        viewModelScope.launch {
+            repository.updateTariffPlan(
+                tariff = tariff,
+                baseFareInr = baseFareInr,
+                baseKmIncluded = baseKmIncluded,
+                perKmRateInr = perKmRateInr,
+                outstationPerKmInr = outstationPerKmInr,
+                driverBattaInr = driverBattaInr,
+                waitingChargePerHourInr = waitingChargePerHourInr,
+                airportFlatFareInr = airportFlatFareInr
+            ).onSuccess {
+                _statusBanner.value = "Updated tariff for ${tariff.title}"
+            }.onFailure {
+                _statusBanner.value = it.localizedMessage ?: "Unable to update tariff"
+            }
+        }
+    }
+
+    fun saveProfile(
+        role: UserRole,
+        fullName: String,
+        phone: String,
+        email: String,
+        addressOrBranch: String,
+        badgeOrLicense: String,
+        assignedVehicleReg: String,
+        photoUri: String,
+        notes: String
+    ) {
+        viewModelScope.launch {
+            repository.saveUserProfile(
+                role = role,
+                fullName = fullName,
+                phone = phone,
+                email = email,
+                addressOrBranch = addressOrBranch,
+                badgeOrLicense = badgeOrLicense,
+                assignedVehicleReg = assignedVehicleReg,
+                photoUri = photoUri,
+                notes = notes
+            ).onSuccess {
+                _activeProfileRole.value = role
+                _statusBanner.value = "${role.displayName} profile saved to Firestore"
+            }.onFailure {
+                _statusBanner.value = it.localizedMessage ?: "Unable to save profile"
+            }
+        }
+    }
+
+    fun updateFleetExpansion(
+        ownFleetEnabled: Boolean,
+        partnerFleetEnabled: Boolean,
+        independentFleetEnabled: Boolean,
+        unlimitedBookingsEnabled: Boolean = true
+    ) {
+        viewModelScope.launch {
+            repository.updateFleetExpansionConfig(
+                ownFleetEnabled = ownFleetEnabled,
+                partnerFleetEnabled = partnerFleetEnabled,
+                independentFleetEnabled = independentFleetEnabled,
+                unlimitedBookingsEnabled = unlimitedBookingsEnabled
+            ).onSuccess {
+                _statusBanner.value = "Fleet expansion modules updated"
+            }.onFailure {
+                _statusBanner.value = it.localizedMessage ?: "Unable to update fleet expansion settings"
+            }
+        }
+    }
+
+    class Factory(private val repository: MaxTrackDataSource) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return MaxTrackViewModel(repository) as T
+        }
+    }
+}

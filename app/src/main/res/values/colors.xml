@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="max_track_midnight">#030B26</color>
+    <color name="max_track_royal">#0A2472</color>
+    <color name="max_track_gold">#FFC107</color>
+</resources>

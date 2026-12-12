@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">Max Track</string>
+    <string name="brand_max">MAX</string>
+    <string name="brand_track">TRACK</string>
+    <string name="brand_full_title">MAX TRACK CALL TAXI &amp; CAB SERVICE</string>
+    <string name="brand_tagline">NEXT GENERATION MOBILITY</string>
+    <string name="brand_location">DINDIGUL</string>
+    <string name="brand_location_full">Dindigul, Tamil Nadu, India</string>
+    <string name="digital_partner_label">DIGITAL PARTNER</string>
+    <string name="digital_partner_name">JK LABS TN57</string>
+    <string name="digital_partner_phone">9600664552</string>
+    <string name="emergency_phone_display">0451-2 888 777</string>
+    <string name="emergency_phone_raw">04512888777</string>
+    <string name="support_phone_2_display">7094888777</string>
+    <string name="support_phone_3_display">760 388 3344</string>
+    <string name="support_phone_3_raw">7603883344</string>
+    <string name="tab_book">BOOK</string>
+    <string name="tab_trips">MY TRIPS</string>
+    <string name="tab_track">LIVE TRACK</string>
+    <string name="tab_contact">CONTACT</string>
+    <string name="tab_fleet">FLEET</string>
+    <string name="cta_book_cab_now">BOOK CAB NOW</string>
+    <string name="cta_sign_in_google">Sign in with Google</string>
+    <string name="cd_open_drawer">Open navigation menu</string>
+    <string name="cd_brand_logo">Max Track Logo</string>
+    <string name="cd_emergency_call">Call 24x7 dispatch desk</string>
+    <string name="cd_swap_locations">Swap pickup and drop locations</string>
+    <string name="cd_call_driver">Call assigned driver</string>
+</resources>

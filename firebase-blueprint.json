@@ -1,0 +1,179 @@
+{
+  "entities": {
+    "Booking": {
+      "title": "Booking",
+      "description": "A customer cab booking synchronized across My Trips and Fleet Management Dispatch Queue.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "description": "Scoped Phase 1 trial workspace ID." },
+        "bookingRef": { "type": "string", "description": "Unique booking reference code (e.g., MT-DGL-8421)." },
+        "customerName": { "type": "string", "description": "Customer full name." },
+        "customerMobile": { "type": "string", "description": "Customer contact mobile number collected at booking." },
+        "pickupLocation": { "type": "string", "description": "Pickup address or Dindigul preset." },
+        "dropLocation": { "type": "string", "description": "Destination address." },
+        "tripType": { "type": "string", "enum": ["LOCAL", "OUTSTATION", "AIRPORT"] },
+        "journeyDate": { "type": "string", "description": "Formatted journey date." },
+        "journeyDateEpochDay": { "type": "integer", "description": "UTC epoch day for date validation." },
+        "pickupTime": { "type": "string", "description": "Scheduled pickup time." },
+        "passengerCount": { "type": "integer", "description": "Passenger count (1-24)." },
+        "vehicleCategory": { "type": "string", "enum": ["SEATER_4", "SEATER_7", "SEATER_12_PLUS"] },
+        "status": { "type": "string", "enum": ["PENDING", "ASSIGNED", "ACTIVE", "COMPLETED", "CANCELLED"] },
+        "assignedVehicleId": { "type": "string" },
+        "assignedVehicleReg": { "type": "string" },
+        "assignedDriverName": { "type": "string" },
+        "assignedDriverMobile": { "type": "string" },
+        "estimatedDistanceKm": { "type": "number" },
+        "estimatedFareInr": { "type": "integer" },
+        "finalFareInr": { "type": "integer" },
+        "etaMinutes": { "type": "integer" },
+        "progressPercent": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId", "bookingRef", "customerName", "customerMobile",
+        "pickupLocation", "dropLocation", "tripType", "journeyDate", "journeyDateEpochDay",
+        "pickupTime", "passengerCount", "vehicleCategory", "status",
+        "assignedVehicleId", "assignedVehicleReg", "assignedDriverName",
+        "assignedDriverMobile", "estimatedDistanceKm", "estimatedFareInr",
+        "finalFareInr", "etaMinutes", "progressPercent", "notes",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "FleetVehicle": {
+      "title": "FleetVehicle",
+      "description": "Fleet vehicle with TN57 registration, driver assignment, real GPS telemetry flags, compliance dates, and expansion tier.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "regNumber": { "type": "string" },
+        "modelName": { "type": "string" },
+        "category": { "type": "string", "enum": ["SEDAN", "SUV_INNOVA", "TEMPO_TRAVELLER"] },
+        "fleetTier": { "type": "string", "enum": ["OWN", "PARTNER", "INDEPENDENT"] },
+        "seatCapacity": { "type": "integer" },
+        "driverName": { "type": "string" },
+        "driverMobile": { "type": "string" },
+        "driverLicense": { "type": "string" },
+        "availabilityStatus": { "type": "string", "enum": ["AVAILABLE", "ON_TRIP", "MAINTENANCE", "OFFLINE"] },
+        "onDuty": { "type": "boolean" },
+        "currentTripRef": { "type": "string" },
+        "currentLocationName": { "type": "string" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "speedKmh": { "type": "integer" },
+        "routeName": { "type": "string" },
+        "gpsActive": { "type": "boolean" },
+        "gpsLastUpdatedMillis": { "type": "integer" },
+        "insuranceExpiry": { "type": "string" },
+        "permitExpiry": { "type": "string" },
+        "fitnessExpiry": { "type": "string" },
+        "nextServiceDue": { "type": "string" },
+        "serviceAlert": { "type": "boolean" },
+        "totalTripsCount": { "type": "integer" },
+        "totalRevenueInr": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId", "regNumber", "modelName", "category", "fleetTier", "seatCapacity",
+        "driverName", "driverMobile", "driverLicense", "availabilityStatus", "onDuty",
+        "currentTripRef", "currentLocationName", "latitude", "longitude",
+        "speedKmh", "routeName", "gpsActive", "gpsLastUpdatedMillis",
+        "insuranceExpiry", "permitExpiry", "fitnessExpiry", "nextServiceDue",
+        "serviceAlert", "totalTripsCount", "totalRevenueInr", "createdAt", "updatedAt"
+      ]
+    },
+    "TariffPlan": {
+      "title": "TariffPlan",
+      "description": "Editable cab tariff rate card.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "category": { "type": "string", "enum": ["SEATER_4", "SEATER_7", "SEATER_12_PLUS"] },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "baseFareInr": { "type": "integer" },
+        "baseKmIncluded": { "type": "integer" },
+        "perKmRateInr": { "type": "integer" },
+        "outstationPerKmInr": { "type": "integer" },
+        "driverBattaInr": { "type": "integer" },
+        "waitingChargePerHourInr": { "type": "integer" },
+        "airportFlatFareInr": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId", "category", "title", "subtitle", "baseFareInr",
+        "baseKmIncluded", "perKmRateInr", "outstationPerKmInr",
+        "driverBattaInr", "waitingChargePerHourInr", "airportFlatFareInr",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "UserProfileRecord": {
+      "title": "UserProfileRecord",
+      "description": "Distinct Phase 1 operational profile for Customer, Driver, Manager, or Owner.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "role": { "type": "string", "enum": ["CUSTOMER", "DRIVER", "MANAGER", "OWNER"] },
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "addressOrBranch": { "type": "string" },
+        "badgeOrLicense": { "type": "string" },
+        "assignedVehicleReg": { "type": "string" },
+        "photoUri": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId", "role", "fullName", "phone", "email",
+        "addressOrBranch", "badgeOrLicense", "assignedVehicleReg",
+        "photoUri", "notes", "createdAt", "updatedAt"
+      ]
+    },
+    "FleetExpansionConfig": {
+      "title": "FleetExpansionConfig",
+      "description": "Fleet expansion module activation flags controlled from Fleet Master Remote Control.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "ownFleetEnabled": { "type": "boolean" },
+        "partnerFleetEnabled": { "type": "boolean" },
+        "independentFleetEnabled": { "type": "boolean" },
+        "unlimitedBookingsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId", "ownFleetEnabled", "partnerFleetEnabled",
+        "independentFleetEnabled", "unlimitedBookingsEnabled",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/trial_workspaces/{workspaceId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Phase 1 trial cab bookings synced across My Trips and Fleet Dispatch."
+    },
+    "/trial_workspaces/{workspaceId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/FleetVehicle" },
+      "description": "Phase 1 trial TN57 fleet vehicles and real Android GPS telemetry."
+    },
+    "/trial_workspaces/{workspaceId}/tariffs/{tariffId}": {
+      "schema": { "$ref": "#/entities/TariffPlan" },
+      "description": "Editable Phase 1 cab tariff rate cards."
+    },
+    "/trial_workspaces/{workspaceId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfileRecord" },
+      "description": "Customer, Driver, Manager, and Owner profiles."
+    },
+    "/trial_workspaces/{workspaceId}/config/{configId}": {
+      "schema": { "$ref": "#/entities/FleetExpansionConfig" },
+      "description": "Fleet expansion module activation settings (Own, Partner, Independent)."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Max Track",
+  "description": "MAX TRACK Call Taxi & Cab Service in Dindigul, Tamil Nadu — next-generation cab booking, live GPS tracking, and fleet dispatch management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
