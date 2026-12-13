@@ -6,13 +6,19 @@ import { FakeMaxTrackDataSource } from './fakeDataSource';
 
 async function completeWizardBooking(
   user: ReturnType<typeof userEvent.setup>,
-  options: { drop?: string; name?: string; mobile?: string } = {}
+  options: { pickup?: string; drop?: string; name?: string; mobile?: string } = {}
 ): Promise<string> {
-  if (options.drop) {
-    const dropInput = screen.getByTestId('drop-input');
-    await user.clear(dropInput);
-    await user.type(dropInput, options.drop);
-  }
+  const pickupToUse = options.pickup ?? 'Dindigul Bus Stand';
+  const dropToUse = options.drop ?? 'Palani Murugan Temple';
+
+  const pickupInput = screen.getByTestId('pickup-input');
+  await user.clear(pickupInput);
+  await user.type(pickupInput, pickupToUse);
+
+  const dropInput = screen.getByTestId('drop-input');
+  await user.clear(dropInput);
+  await user.type(dropInput, dropToUse);
+
   await user.click(screen.getByTestId('wizard-step1-next'));
   expect(screen.getByTestId('wizard-step-2')).toBeInTheDocument();
 
@@ -289,6 +295,8 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
     // Swap pickup & drop locations on Page 1
     const pickupInput = screen.getByTestId('pickup-input') as HTMLInputElement;
     const dropInput = screen.getByTestId('drop-input') as HTMLInputElement;
+    await user.type(pickupInput, 'Dindigul Bus Stand');
+    await user.type(dropInput, 'Palani Murugan Temple');
     expect(pickupInput.value).toBe('Dindigul Bus Stand');
     expect(dropInput.value).toBe('Palani Murugan Temple');
     await user.click(screen.getByTestId('swap-locations-btn'));

@@ -178,6 +178,8 @@ describe('MAX TRACK Smart AI Concierge, Real-Time Slot Engine, AC/Non-AC & OpenS
     render(<App dataSource={fake} startOnSplash={false} />);
 
     // Complete 3-step booking
+    await user.type(screen.getByTestId('pickup-input'), 'Dindigul Bus Stand');
+    await user.type(screen.getByTestId('drop-input'), 'Palani Murugan Temple');
     await user.click(screen.getByTestId('wizard-step1-next'));
     await user.click(screen.getByTestId('wizard-step2-next'));
     await user.type(screen.getByTestId('wizard-name-input'), 'Karthikeyan R');
