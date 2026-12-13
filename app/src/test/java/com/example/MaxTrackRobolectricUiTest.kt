@@ -208,9 +208,8 @@ class MaxTrackRobolectricUiTest {
     }
 
     @Test
-    fun `positive - 6-tile quick destination bar auto-fills route, More tile opens 100+ directory in Tab 3, and tapping any tile transfers back to My Trip`() {
+    fun `positive - 6-tile quick destination bar auto-fills route for direct destination tiles`() {
         val fake = FakeMaxTrackDataSource()
-        assertTrue(com.example.data.model.DestinationDirectory.allDestinations.size >= 100)
 
         composeRule.setContent {
             MaxTrackTheme {
@@ -221,27 +220,14 @@ class MaxTrackRobolectricUiTest {
 
         // 3x2 Quick Destination Grid appears directly on Tab 1
         composeRule.onNodeWithTag("quick_dest_grid_6").assertIsDisplayed()
-        composeRule.onNodeWithTag("quick_tile_quick_tirupati_temple").performClick()
+        composeRule.onNodeWithTag("quick_tile_quick_madurai_meenakshi").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_dest_badge").assertIsDisplayed()
 
-        // Tap Tile 6 ("மேலும் / More +") -> switches directly to Tab 3 ("Tour") 100+ Directory
-        composeRule.onNodeWithTag("quick_tile_quick_more").performClick()
+        // Tap Tile 6 ("மதுரை ஏர்போர்ட் / Madurai Airport") -> auto-fills route
+        composeRule.onNodeWithTag("quick_tile_quick_madurai_airport").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tour_packages_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("tour_search_input").assertIsDisplayed()
-
-        // Filter by Railway Stations & search Madurai Junction
-        composeRule.onNodeWithTag("tour_cat_tab_railway").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tour_search_input").performTextInput("Madurai")
-        composeRule.waitForIdle()
-
-        // Tap Madurai Junction tile -> transfers directly into Tab 1 ("My Trip")
-        composeRule.onNodeWithTag("tour_card_dest_madurai_jn").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("wizard_step_1").assertIsDisplayed()
-        composeRule.onNodeWithText("Madurai Railway Junction (MDU)").assertExists()
+        composeRule.onNodeWithTag("quick_dest_badge").assertIsDisplayed()
     }
 
     @Test

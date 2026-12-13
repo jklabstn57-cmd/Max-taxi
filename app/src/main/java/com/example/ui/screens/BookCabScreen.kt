@@ -1623,14 +1623,14 @@ private fun Step1TripBlueprint(
                 }
         }
 
-        // Card 3: Spacious Date/Time + Trip Type + Passengers Card in Dark Indigo Navy (#0B1933)
+        // Card 3: Spacious Date/Time + Trip Type Card in Dark Indigo Navy (#0B1933) with Deep Vibrant Pink Border
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("tab1_card4_details"),
             shape = RoundedCornerShape(14.dp),
             color = Color(0xFF0B1933),
-            border = BorderStroke(1.5.dp, Color(0xFFB4732D)),
+            border = BorderStroke(1.5.dp, Color(0xFFEC4899)),
             shadowElevation = 0.dp
         ) {
             Column(
@@ -1733,71 +1733,84 @@ private fun Step1TripBlueprint(
                         }
                     }
                 }
+            }
+        }
 
-                // Passenger Quick-Tap Pills (1, 2, 3, 4, 5, 6+)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(Icons.Rounded.Groups, contentDescription = null, tint = MaxGold, modifier = Modifier.size(14.dp))
+        // Card 4: Dedicated Passengers / Seats Card with Deep Vibrant Pink Border
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF0B1933),
+            border = BorderStroke(1.5.dp, Color(0xFFEC4899)),
+            shadowElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Groups, contentDescription = null, tint = MaxGold, modifier = Modifier.size(15.dp))
+                        Text(
+                            text = if (isTa) "பயணிகள் எண்ணிக்கை" else "Passengers / Seats",
+                            color = MaxGold,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    if (passengerCount >= 6) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = if (isTa) "பயணிகள்" else "Passengers",
-                                color = TextSilverBlue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                text = " − ",
+                                color = TextPureWhite,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(GlassSurface)
+                                    .clickable { onPassengerCountChange((passengerCount - 1).coerceAtLeast(1)) }
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                            Text("$passengerCount ${if (isTa) "பேர்" else "Pax"}", color = MaxGold, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                text = " + ",
+                                color = TextPureWhite,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(GlassSurface)
+                                    .clickable { onPassengerCountChange((passengerCount + 1).coerceAtMost(16)) }
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
-                        if (passengerCount >= 6) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = " − ",
-                                    color = TextPureWhite,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(GlassSurface)
-                                        .clickable { onPassengerCountChange((passengerCount - 1).coerceAtLeast(1)) }
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                                Text("$passengerCount ${if (isTa) "பேர்" else "Pax"}", color = MaxGold, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(
-                                    text = " + ",
-                                    color = TextPureWhite,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(GlassSurface)
-                                        .clickable { onPassengerCountChange((passengerCount + 1).coerceAtMost(16)) }
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(1, 2, 3, 4, 5, 6).forEach { n ->
-                            val isSixPlus = n == 6
-                            val active = if (isSixPlus) passengerCount >= 6 else passengerCount == n
-                            Surface(
-                                onClick = { onPassengerCountChange(if (isSixPlus) maxOf(6, passengerCount) else n) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(38.dp)
-                                    .testTag(if (isSixPlus) "pax_pill_6plus" else "pax_pill_$n"),
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (active) MaxGold else MidnightNavy.copy(alpha = 0.82f),
-                                border = BorderStroke(1.dp, if (active) MaxGold else ElectricCyan.copy(alpha = 0.35f))
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = if (isSixPlus) (if (passengerCount > 6) "$passengerCount" else "6+") else "$n",
-                                        color = if (active) MidnightNavy else TextPureWhite,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(1, 2, 3, 4, 5, 6).forEach { n ->
+                        val isSixPlus = n == 6
+                        val active = if (isSixPlus) passengerCount >= 6 else passengerCount == n
+                        Surface(
+                            onClick = { onPassengerCountChange(if (isSixPlus) maxOf(6, passengerCount) else n) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .testTag(if (isSixPlus) "pax_pill_6plus" else "pax_pill_$n"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) MaxGold else MidnightNavy.copy(alpha = 0.82f),
+                            border = BorderStroke(1.dp, if (active) MaxGold else ElectricCyan.copy(alpha = 0.35f))
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (isSixPlus) (if (passengerCount > 6) "$passengerCount" else "6+") else "$n",
+                                    color = if (active) MidnightNavy else TextPureWhite,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                     }
@@ -1889,7 +1902,7 @@ private fun RouteThreeZoneField(
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
-                        color = TextSilverBlue,
+                        color = Color(0xFFCBD5E1),
                         fontSize = 12.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -2517,7 +2530,7 @@ fun CometBorderCard(
         modifier = modifier,
         shape = shape,
         color = backgroundColor,
-        border = BorderStroke(1.5.dp, Color(0xFFB4732D)),
+        border = BorderStroke(1.5.dp, Color(0xFFEC4899)),
         shadowElevation = 0.dp,
         content = {
             Column(

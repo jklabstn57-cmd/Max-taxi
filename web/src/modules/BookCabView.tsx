@@ -1027,7 +1027,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
           data-testid="wizard-step-1"
         >
           {/* Card 1: 3x2 Quick Destination Tile Grid with Solid Metallic Brown Border */}
-          <div className="mt-tab1-card-brown">
+          <div className="mt-tab1-card-pink">
               <div className="mt-tab1-card-header">
                 <span className="mt-tab1-card-title mt-tab1-card-title-brown">
                   <Sparkles size={13} color="#d98a36" />
@@ -1103,9 +1103,9 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
               )}
           </div>
 
-          {/* Card 2: Symmetrical 3-Zone Route Card with Solid Metallic Brown Border */}
+          {/* Card 2: Symmetrical 3-Zone Route Card with Deep Vibrant Pink Border */}
           <div
-            className="mt-tab1-card-brown-route"
+            className="mt-tab1-card-pink-route"
             data-testid="clean-location-card"
           >
               <div className="mt-tab1-card-header">
@@ -1397,8 +1397,8 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
             )}
           </div>
 
-          {/* Card 3: Spacious Date/Time + Trip Type + Passengers Card in Dark Indigo Navy */}
-          <div className="mt-tab1-card-brown-details">
+          {/* Card 3: Spacious Date/Time + Trip Type Card */}
+          <div className="mt-tab1-card-pink-details">
             <div className="mt-tab1-card-header">
               <span className="mt-tab1-card-title mt-tab1-card-title-cyan">
                 <Calendar size={13} color="#38bdf8" />
@@ -1486,67 +1486,58 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                 {isTa ? 'சுற்றுப்பயணம்' : 'Round-Trip'}
               </button>
             </div>
+          </div>
 
-            {/* Passenger Quick-Tap Pills (1, 2, 3, 4, 5, 6+) */}
-            <div>
-              <div className="mt-row" style={{ marginBottom: 6 }}>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    color: '#a7bce2',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5
-                  }}
-                >
-                  <Users size={12} color="#ffc107" />
-                  {isTa ? 'பயணிகள்' : 'Passengers'}
+          {/* Card 4: Dedicated Passengers / Seats Card */}
+          <div className="mt-tab1-card-pink">
+            <div className="mt-tab1-card-header">
+              <span className="mt-tab1-card-title mt-tab1-card-title-brown">
+                <Users size={13} color="#d98a36" />
+                {isTa ? 'பயணிகள் எண்ணிக்கை' : 'Passengers / Seats'}
+              </span>
+              {passengerCount >= 6 && (
+                <span className="mt-row-start" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    className="mt-chip"
+                    style={{ padding: '2px 9px', fontSize: 12 }}
+                    onClick={() => setPassengerCount((p) => Math.max(1, p - 1))}
+                    aria-label={isTa ? 'பயணிகள் குறை' : 'Decrease passengers'}
+                  >
+                    −
+                  </button>
+                  <strong className="mt-gold-text" style={{ fontSize: 12 }}>
+                    {passengerCount} {isTa ? 'பேர்' : 'Pax'}
+                  </strong>
+                  <button
+                    type="button"
+                    className="mt-chip"
+                    style={{ padding: '2px 9px', fontSize: 12 }}
+                    onClick={() => setPassengerCount((p) => Math.min(16, p + 1))}
+                    aria-label={isTa ? 'பயணிகள் கூட்டு' : 'Increase passengers'}
+                  >
+                    +
+                  </button>
                 </span>
-                {passengerCount >= 6 && (
-                  <span className="mt-row-start" style={{ gap: 6 }}>
-                    <button
-                      type="button"
-                      className="mt-chip"
-                      style={{ padding: '2px 9px', fontSize: 12 }}
-                      onClick={() => setPassengerCount((p) => Math.max(1, p - 1))}
-                      aria-label={isTa ? 'பயணிகள் குறை' : 'Decrease passengers'}
-                    >
-                      −
-                    </button>
-                    <strong className="mt-gold-text" style={{ fontSize: 12 }}>
-                      {passengerCount} {isTa ? 'பேர்' : 'Pax'}
-                    </strong>
-                    <button
-                      type="button"
-                      className="mt-chip"
-                      style={{ padding: '2px 9px', fontSize: 12 }}
-                      onClick={() => setPassengerCount((p) => Math.min(16, p + 1))}
-                      aria-label={isTa ? 'பயணிகள் கூட்டு' : 'Increase passengers'}
-                    >
-                      +
-                    </button>
-                  </span>
-                )}
-              </div>
-              <div className="mt-pax-row" style={{ gap: 7 }}>
-                {[1, 2, 3, 4, 5, 6].map((n) => {
-                  const isSixPlus = n === 6;
-                  const active = isSixPlus ? passengerCount >= 6 : passengerCount === n;
-                  return (
-                    <button
-                      key={n}
-                      type="button"
-                      className={`mt-pax-pill ${active ? 'active' : ''}`}
-                      style={{ minHeight: 38 }}
-                      onClick={() => setPassengerCount(isSixPlus ? Math.max(6, passengerCount) : n)}
-                      data-testid={`pax-pill-${isSixPlus ? '6plus' : n}`}
-                    >
-                      {isSixPlus ? (passengerCount > 6 ? `${passengerCount}` : '6+') : n}
-                    </button>
-                  );
-                })}
-              </div>
+              )}
+            </div>
+            <div className="mt-pax-row" style={{ gap: 7, marginTop: 4 }}>
+              {[1, 2, 3, 4, 5, 6].map((n) => {
+                const isSixPlus = n === 6;
+                const active = isSixPlus ? passengerCount >= 6 : passengerCount === n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    className={`mt-pax-pill ${active ? 'active' : ''}`}
+                    style={{ minHeight: 38 }}
+                    onClick={() => setPassengerCount(isSixPlus ? Math.max(6, passengerCount) : n)}
+                    data-testid={`pax-pill-${isSixPlus ? '6plus' : n}`}
+                  >
+                    {isSixPlus ? (passengerCount > 6 ? `${passengerCount}` : '6+') : n}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

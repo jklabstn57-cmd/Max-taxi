@@ -51,17 +51,17 @@ export interface QuickDestinationTile {
 
 export const QUICK_DESTINATION_TILES: QuickDestinationTile[] = [
   {
-    id: 'quick_madurai_airport',
-    titleTa: 'மதுரை ஏர்போர்ட்',
-    titleEn: 'Madurai Airport',
-    dropLocation: 'Madurai Airport (IXM)',
-    oneWayKm: 76,
-    roundTripKm: 76,
-    durationEn: '1h 30m',
-    durationTa: '1ம 30நி',
-    category: 'AIRPORTS',
-    tripType: 'AIRPORT',
-    routeMode: 'ONE_WAY',
+    id: 'quick_madurai_meenakshi',
+    titleTa: 'மீனாட்சி டெம்பிள்',
+    titleEn: 'Meenakshi Temple',
+    dropLocation: 'Madurai Meenakshi Amman Temple',
+    oneWayKm: 70,
+    roundTripKm: 140,
+    durationEn: '1h 25m',
+    durationTa: '1ம 25நி',
+    category: 'TEMPLES',
+    tripType: 'OUTSTATION',
+    routeMode: 'ROUND_TRIP',
     isHill: false,
     days: 1
   },
@@ -126,20 +126,19 @@ export const QUICK_DESTINATION_TILES: QuickDestinationTile[] = [
     days: 2
   },
   {
-    id: 'quick_more',
-    titleTa: 'மேலும்',
-    titleEn: 'More +',
-    dropLocation: '',
-    oneWayKm: 0,
-    roundTripKm: 0,
-    durationEn: '100+ Places',
-    durationTa: '100+ இடங்கள்',
-    category: 'MORE',
-    tripType: 'OUTSTATION',
-    routeMode: 'ROUND_TRIP',
+    id: 'quick_madurai_airport',
+    titleTa: 'மதுரை ஏர்போர்ட்',
+    titleEn: 'Madurai Airport',
+    dropLocation: 'Madurai Airport (IXM)',
+    oneWayKm: 76,
+    roundTripKm: 76,
+    durationEn: '1h 30m',
+    durationTa: '1ம 30நி',
+    category: 'AIRPORTS',
+    tripType: 'AIRPORT',
+    routeMode: 'ONE_WAY',
     isHill: false,
-    days: 1,
-    isMoreTile: true
+    days: 1
   }
 ];
 

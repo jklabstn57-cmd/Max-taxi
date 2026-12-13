@@ -22,30 +22,31 @@ describe('MAX TRACK 6-Tile Quick Destination Bar & 100+ Destination Directory (T
     expect(DESTINATION_DIRECTORY_100.filter((d) => d.category === 'RAILWAY').length).toBeGreaterThanOrEqual(15);
   });
 
-  it('auto-fills Pickup/Drop with 1-line distance/time badge on Tiles 1-5 and navigates to Tab 3 on More + tile', async () => {
+  it('auto-fills Pickup/Drop with 1-line distance/time badge on Tiles 1-6 directly', async () => {
     const user = userEvent.setup();
     const fake = new FakeMaxTrackDataSource();
     render(<App dataSource={fake} startOnSplash={false} />);
 
     // 3x2 Quick Destination Grid renders on Tab 1 in Tamil default
     expect(screen.getByTestId('quick-dest-grid-6')).toBeInTheDocument();
-    expect(screen.getByTestId('quick-tile-quick_madurai_airport')).toHaveTextContent('மதுரை ஏர்போர்ட்');
+    expect(screen.getByTestId('quick-tile-quick_madurai_meenakshi')).toHaveTextContent('மீனாட்சி டெம்பிள்');
     expect(screen.getByTestId('quick-tile-quick_palani_temple')).toHaveTextContent('பழனி டெம்பிள்');
     expect(screen.getByTestId('quick-tile-quick_kodaikanal')).toHaveTextContent('கொடைக்கானல்');
     expect(screen.getByTestId('quick-tile-quick_sabarimala_temple')).toHaveTextContent('சபரிமலை டெம்பிள்');
     expect(screen.getByTestId('quick-tile-quick_tirupati_temple')).toHaveTextContent('திருப்பதி டெம்பிள்');
-    expect(screen.getByTestId('quick-tile-quick_more')).toHaveTextContent('மேலும்');
+    expect(screen.getByTestId('quick-tile-quick_madurai_airport')).toHaveTextContent('மதுரை ஏர்போர்ட்');
 
     // Click Tile 5 (Tirupati Temple) -> auto-fills Drop & shows 1-line distance/time badge
     await user.click(screen.getByTestId('quick-tile-quick_tirupati_temple'));
     expect(screen.getByTestId('drop-input')).toHaveValue('Tirupati Balaji Temple');
     expect(screen.getByTestId('quick-dest-badge')).toHaveTextContent('425 கி.மீ');
 
-    // Click Tile 6 (மேலும் / More +) -> directly navigates to Tab 3 ("Tour") 100+ Directory
-    await user.click(screen.getByTestId('quick-tile-quick_more'));
-    expect(screen.getByTestId('tour-packages-screen')).toBeInTheDocument();
-    expect(screen.getByTestId('tour-directory-grid')).toBeInTheDocument();
-    expect(screen.getByTestId('tour-directory-count')).toHaveTextContent(`${DESTINATION_DIRECTORY_100.length}`);
+    // Click Tile 6 (Madurai Airport) -> auto-fills drop location
+    await user.click(screen.getByTestId('quick-tile-quick_madurai_airport'));
+    expect(screen.getByTestId('drop-input')).toHaveValue('Madurai Airport (IXM)');
+
+    // Click Tour tab
+    await user.click(screen.getByTestId('nav-tab-tour'));
 
     // Filter by Railway Stations tab
     await user.click(screen.getByTestId('tour-cat-tab-railway'));

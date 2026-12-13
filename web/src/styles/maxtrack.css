@@ -118,7 +118,8 @@ textarea {
   padding-top: env(safe-area-inset-top, 0px);
   background: linear-gradient(180deg, rgba(3, 11, 38, 0.96) 0%, rgba(6, 20, 64, 0.92) 100%);
   backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(255, 193, 7, 0.3);
+  border-bottom: 1.5px solid transparent;
+  border-image: linear-gradient(90deg, #EC4899, #F472B6, #F59E0B, #EC4899) 1;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
@@ -629,7 +630,8 @@ textarea {
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background: rgba(3, 11, 38, 0.96);
   backdrop-filter: blur(16px);
-  border-top: 1px solid rgba(255, 193, 7, 0.32);
+  border-top: 1.5px solid transparent;
+  border-image: linear-gradient(90deg, #EC4899, #F472B6, #F59E0B, #EC4899) 1;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -637,21 +639,22 @@ textarea {
 .mt-nav-item {
   border: none;
   background: transparent;
-  color: var(--mt-silver);
+  color: #CBD5E1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
   padding: 6px 2px;
   min-height: 52px;
 }
 
 .mt-nav-item.active {
-  color: var(--mt-gold);
+  color: #FBBF24;
+  font-weight: 800;
 }
 
 .mt-nav-item.active .mt-nav-icon-wrap {
@@ -1789,10 +1792,10 @@ textarea {
 }
 
 .mt-quick-dest-title {
-  font-size: 11px;
-  font-weight: 800;
-  color: #ffffff;
-  line-height: 1.2;
+  font-size: 12px;
+  font-weight: 700;
+  color: #F8FAFC;
+  line-height: 1.25;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1973,7 +1976,7 @@ textarea {
 }
 
 .mt-route-zone-input::placeholder {
-  color: #8fa6d1;
+  color: #CBD5E1;
   font-weight: 500;
 }
 
@@ -2284,9 +2287,9 @@ textarea {
   color: #d98a36;
 }
 
-/* Uniform Solid Metallic Brown Border Cards for Tab 1 (Quick Access, Trip Route, Trip Details) */
-.mt-tab1-card-brown {
-  border: 1.5px solid #B4732D;
+/* Uniform Deep Vibrant Pink Border Cards for Tab 1 (Quick Access, Trip Route, Trip Details, Passengers/Seats) */
+.mt-tab1-card-pink {
+  border: 1.5px solid #EC4899;
   border-radius: 14px;
   background: rgba(16, 35, 71, 0.85);
   box-shadow: none;
@@ -2294,8 +2297,8 @@ textarea {
   flex-shrink: 0;
 }
 
-.mt-tab1-card-brown-route {
-  border: 1.5px solid #B4732D;
+.mt-tab1-card-pink-route {
+  border: 1.5px solid #EC4899;
   border-radius: 14px;
   background: #0f2142;
   box-shadow: none;
@@ -2305,8 +2308,8 @@ textarea {
   gap: 9px;
 }
 
-.mt-tab1-card-brown-details {
-  border: 1.5px solid #B4732D;
+.mt-tab1-card-pink-details {
+  border: 1.5px solid #EC4899;
   border-radius: 14px;
   background: #0b1933;
   box-shadow: none;

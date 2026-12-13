@@ -601,6 +601,21 @@ fun MaxTrackTopHeader(
                     }
                 }
             }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFFEC4899),
+                                Color(0xFFF472B6),
+                                Color(0xFFF59E0B),
+                                Color(0xFFEC4899)
+                            )
+                        )
+                    )
+            )
         }
     }
 }
@@ -615,23 +630,38 @@ fun MaxTrackBottomBar(
     val strings = LocalAppStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = GlassSurfaceDark,
-        border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.35f))
+        color = GlassSurfaceDark
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.5.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFFEC4899),
+                                Color(0xFFF472B6),
+                                Color(0xFFF59E0B),
+                                Color(0xFFEC4899)
+                            )
+                        )
+                    )
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             MainNavTab.entries.forEach { tab ->
                 val isSelected = tab == selectedTab
                 val label = tab.label(strings)
-                val pillColor = if (isSelected) MaxGold.copy(alpha = 0.18f) else Color.Transparent
-                val iconTint = if (isSelected) MaxGold else TextSilverBlue
-                val labelColor = if (isSelected) MaxGold else TextSilverBlue
+                val pillColor = if (isSelected) Color(0xFFFBBF24).copy(alpha = 0.18f) else Color.Transparent
+                val iconTint = if (isSelected) Color(0xFFFBBF24) else Color(0xFFCBD5E1)
+                val labelColor = if (isSelected) Color(0xFFFBBF24) else Color(0xFFCBD5E1)
 
                 Column(
                     modifier = Modifier
@@ -641,7 +671,7 @@ fun MaxTrackBottomBar(
                         .background(pillColor)
                         .border(
                             width = if (isSelected) 1.dp else 0.dp,
-                            color = if (isSelected) MaxGold.copy(alpha = 0.65f) else Color.Transparent,
+                            color = if (isSelected) Color(0xFFFBBF24).copy(alpha = 0.65f) else Color.Transparent,
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable { onSelectTab(tab) }
@@ -683,6 +713,7 @@ fun MaxTrackBottomBar(
             }
         }
     }
+}
 }
 
 @Composable
