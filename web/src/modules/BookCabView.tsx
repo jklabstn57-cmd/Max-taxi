@@ -14,15 +14,16 @@ import {
   MessageCircle,
   Mic,
   MicOff,
+  Milestone,
   Mountain,
   Navigation,
   Phone,
   Plane,
   RefreshCw,
   Search,
-  ShieldCheck,
   Sparkles,
   Users,
+  User,
   Volume2,
   VolumeX,
   Wind,
@@ -56,7 +57,6 @@ import {
   formatInr,
   formatIsoDateDisplay,
   isoDateToEpochDay,
-  isValidIndianMobile,
   normalizePhoneDigits,
   TariffPlan,
   todayIsoDate,
@@ -75,7 +75,6 @@ import { MerchantQrCard } from '../components/MerchantQrCard';
 import {
   BookingPaymentVerificationRecord,
   buildAdvancePaymentTag,
-  computeAdvanceBreakdown,
   getActiveOwnerPaymentConfig,
   OwnerPaymentMasterConfig,
   parseAdvancePaymentInfo
@@ -202,9 +201,9 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
 
   // Page 1: Trip Blueprint state
   const [pickupLocation, setPickupLocation] = useState(
-    () => defaultCustomerPickup.trim() || 'Dindigul Bus Stand'
+    () => defaultCustomerPickup.trim() || ''
   );
-  const [dropLocation, setDropLocation] = useState('Palani Murugan Temple');
+  const [dropLocation, setDropLocation] = useState('');
   const [isoDate, setIsoDate] = useState(todayIsoDate);
   const [pickupTime, setPickupTime] = useState(() => currentPickupTime12h());
   const [routeMode, setRouteMode] = useState<TripRouteMode>('ONE_WAY');
@@ -240,17 +239,11 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
   } | null>(null);
   const [loadingCarAdvice, setLoadingCarAdvice] = useState(false);
 
-  // Page 3: Confirmation, OTP & Auto-Dispatch state
+  // Page 3: Confirmation & Auto-Dispatch state
   const [customerName, setCustomerName] = useState(defaultCustomerName);
   const [customerMobile, setCustomerMobile] = useState(defaultCustomerMobile);
-  const [otpSent, setOtpSent] = useState(false);
-  const [generatedOtp, setGeneratedOtp] = useState('');
-  const [enteredOtp, setEnteredOtp] = useState('');
-  const [otpError, setOtpError] = useState<string | null>(null);
   const [stepError, setStepError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [advancePaidToggle, setAdvancePaidToggle] = useState(false);
-  const [utrRefInput, setUtrRefInput] = useState('');
   const [confirmedState, setConfirmedState] = useState<ConfirmedDispatchState | null>(null);
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
 
@@ -285,8 +278,6 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       setRouteMode(rebookPreset.routeMode);
     }
     setSelectedQuickTile(null);
-    setAdvancePaidToggle(false);
-    setUtrRefInput('');
     setConfirmedState(null);
     setStep(1);
     onConsumeRebookPreset?.();
@@ -444,13 +435,6 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       ? selectedOffer.acFareInr
       : selectedOffer.nonAcFareInr
     : 0;
-
-  const advanceBreakdown = useMemo(
-    () => computeAdvanceBreakdown(selectedFinalFareInr, effectivePaymentConfig),
-    [selectedFinalFareInr, effectivePaymentConfig]
-  );
-
-  const isOtpVerified = otpSent && enteredOtp.trim().length === 4 && enteredOtp.trim() === generatedOtp;
 
   // --- 1-Tap GPS "Use My Current Location" (OpenStreetMap Nominatim) ---
   const handleUseCurrentLocation = () => {
@@ -721,26 +705,6 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     setPickupTime(format24hTo12h(`${String(nextH).padStart(2, '0')}:${mStr}`));
   };
 
-  // --- Inline OTP flow on Page 3 ---
-  const handleSendOtp = () => {
-    setOtpError(null);
-    setStepError(null);
-    if (!isValidIndianMobile(normalizePhoneDigits(customerMobile))) {
-      setOtpError(strings.errInvalidMobile);
-      return;
-    }
-    // Deterministic-length 4-digit OTP (1000..9999)
-    const code = String(Math.floor(1000 + Math.random() * 9000));
-    setGeneratedOtp(code);
-    setEnteredOtp('');
-    setOtpSent(true);
-    onNotify?.(
-      isTa
-        ? `OTP ${code} உங்கள் எண் ${customerMobile} க்கு அனுப்பப்பட்டது.`
-        : `4-digit OTP ${code} sent to ${customerMobile}.`
-    );
-  };
-
   // --- Auto-Fallback Reassignment Engine (60-second timeout OR Owner/Driver marks Unavailable) ---
   const triggerAutoFallback = useCallback(
     async (reason: 'TIMEOUT' | 'UNAVAILABLE') => {
@@ -881,11 +845,12 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       setStepError('No active cab selected.');
       return;
     }
-    if (!isOtpVerified) {
-      setOtpError(
+    const cleanMobile = normalizePhoneDigits(customerMobile);
+    if (cleanMobile.length < 10) {
+      setStepError(
         isTa
-          ? 'சரியான 4 இலக்க OTP எண்ணை உள்ளிடவும்.'
-          : 'Please verify the 4-digit OTP to unlock booking confirmation.'
+          ? 'சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடவும்.'
+          : 'Please enter a valid 10-digit mobile number.'
       );
       return;
     }
@@ -893,7 +858,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     const finalCustomerName = customerName.trim() || 'MAX TRACK Guest';
     const validation = validateBookingInput({
       customerName: finalCustomerName,
-      customerMobile,
+      customerMobile: cleanMobile,
       pickupLocation,
       dropLocation,
       journeyDateEpochDay,
@@ -910,9 +875,9 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
     setSubmitting(true);
     try {
       const paymentTag = buildAdvancePaymentTag({
-        paid: advancePaidToggle,
-        advanceAmountInr: advanceBreakdown.advanceAmountInr,
-        utrRef: utrRefInput
+        paid: true,
+        advanceAmountInr: selectedFinalFareInr,
+        utrRef: ''
       });
       const notes = buildBookingWizardNotes({
         routeMode,
@@ -926,7 +891,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
 
       const payload: CreateBookingPayload = {
         customerName: finalCustomerName,
-        customerMobile: normalizePhoneDigits(customerMobile),
+        customerMobile: cleanMobile,
         pickupLocation: pickupLocation.trim(),
         dropLocation: dropLocation.trim(),
         tripType,
@@ -941,9 +906,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       };
 
       const ref = await onCreateBooking(payload);
-      if (advancePaidToggle) {
-        onVerifyBookingAdvance?.(ref, advanceBreakdown.advanceAmountInr, utrRefInput);
-      }
+      onVerifyBookingAdvance?.(ref, selectedFinalFareInr, '');
 
       // Build immediate booking object matching Firestore doc id (`bkg_${ref.toLowerCase()}`)
       const createdBooking: Booking = {
@@ -1009,14 +972,8 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
 
   const handleResetWizard = () => {
     setConfirmedState(null);
-    setOtpSent(false);
-    setGeneratedOtp('');
-    setEnteredOtp('');
-    setOtpError(null);
     setStepError(null);
     setAiCarAdvice(null);
-    setAdvancePaidToggle(false);
-    setUtrRefInput('');
     setStep(1);
   };
 
@@ -1039,42 +996,6 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
 
   return (
     <div className="mt-wizard-shell" data-testid="book-cab-wizard">
-      {/* Compact 3-Step Interactive Progress Header */}
-      <div className="mt-wizard-stepper" role="tablist" aria-label="Booking Steps">
-        {[
-          { num: 1 as const, en: '1. Trip', ta: '1. பயணம்' },
-          { num: 2 as const, en: '2. Cars', ta: '2. கார்கள்' },
-          { num: 3 as const, en: '3. Confirm', ta: '3. உறுதி' }
-        ].map((item) => {
-          const isCurrent = step === item.num;
-          const isDone = step > item.num || Boolean(confirmedState);
-          const canJump =
-            !confirmedState &&
-            (item.num === 1 ||
-              (item.num === 2 && pickupLocation.trim().length >= 2 && dropLocation.trim().length >= 2) ||
-              (item.num === 3 && Boolean(selectedOffer)));
-          return (
-            <button
-              key={item.num}
-              type="button"
-              role="tab"
-              aria-selected={isCurrent}
-              disabled={!canJump}
-              className={`mt-wizard-step-pill ${isCurrent ? 'active' : isDone ? 'done' : ''}`}
-              onClick={() => {
-                if (!canJump) return;
-                setStepError(null);
-                setStep(item.num);
-              }}
-              data-testid={`wizard-tab-${item.num}`}
-            >
-              <span className="mt-wizard-step-num">{isDone && !isCurrent ? '✓' : item.num}</span>
-              <span>{isTa ? item.ta : item.en}</span>
-            </button>
-          );
-        })}
-      </div>
-
       {/* Inline Validation Error Pill */}
       {stepError && (
         <div
@@ -1102,87 +1023,114 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
       {step === 1 && (
         <div
           className="mt-wizard-stage"
-          style={{ gap: 10, overflowY: 'auto', paddingBottom: 112 }}
+          style={{ gap: 7, overflowY: 'hidden', paddingBottom: 10 }}
           data-testid="wizard-step-1"
         >
-          {/* 1. Neat 3x2 Quick Destination Tile Grid (Directly ABOVE Pickup & Drop Card) */}
-          <div className="mt-quick-dest-grid" data-testid="quick-dest-grid-6">
-            {QUICK_DESTINATION_TILES.map((tile) => {
-              const isSelected = !tile.isMoreTile && selectedQuickTile?.id === tile.id;
-              return (
-                <button
-                  key={tile.id}
-                  type="button"
-                  className={`mt-quick-dest-tile ${isSelected ? 'active' : ''} ${tile.isMoreTile ? 'more-tile' : ''}`}
-                  data-testid={`quick-tile-${tile.id}`}
-                  onClick={() => {
-                    if (tile.isMoreTile) {
-                      onNavigateTour?.();
-                      return;
-                    }
-                    const currentPickup = pickupLocation.trim() || 'Dindigul Bus Stand';
-                    setPickupLocation(currentPickup);
-                    setDropLocation(tile.dropLocation);
-                    setRouteMode(tile.routeMode);
-                    setSelectedQuickTile(tile);
-                    setStepError(null);
+          {/* Card 1: 3x2 Quick Destination Tile Grid with Solid Metallic Brown Border */}
+          <div className="mt-tab1-card-brown">
+              <div className="mt-tab1-card-header">
+                <span className="mt-tab1-card-title mt-tab1-card-title-brown">
+                  <Sparkles size={13} color="#d98a36" />
+                  {isTa ? 'விரைவுத் தேர்வு' : 'Quick Access'}
+                </span>
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: '#d98a36',
+                    fontWeight: 700,
+                    background: 'rgba(217, 138, 54, 0.12)',
+                    border: '1px solid rgba(217, 138, 54, 0.35)',
+                    padding: '2px 7px',
+                    borderRadius: 999
                   }}
                 >
-                  <span className="mt-quick-dest-icon" aria-hidden="true">
-                    {tile.isMoreTile ? (
-                      <LayoutGrid size={15} />
-                    ) : tile.category === 'AIRPORTS' ? (
-                      <Plane size={15} />
-                    ) : tile.category === 'TOURISM' ? (
-                      <Mountain size={15} />
-                    ) : (
-                      <Landmark size={15} />
-                    )}
+                  {isTa ? '1-தட்டு தேர்வு' : '1-Tap Select'}
+                </span>
+              </div>
+              <div className="mt-quick-dest-grid" data-testid="quick-dest-grid-6">
+                {QUICK_DESTINATION_TILES.map((tile) => {
+                  const isSelected = !tile.isMoreTile && selectedQuickTile?.id === tile.id;
+                  return (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      className={`mt-quick-dest-tile ${isSelected ? 'active' : ''} ${tile.isMoreTile ? 'more-tile' : ''}`}
+                      data-testid={`quick-tile-${tile.id}`}
+                      onClick={() => {
+                        if (tile.isMoreTile) {
+                          onNavigateTour?.();
+                          return;
+                        }
+                        const currentPickup = pickupLocation.trim() || 'Dindigul Bus Stand';
+                        setPickupLocation(currentPickup);
+                        setDropLocation(tile.dropLocation);
+                        setRouteMode(tile.routeMode);
+                        setSelectedQuickTile(tile);
+                        setStepError(null);
+                      }}
+                    >
+                      <span className="mt-quick-dest-icon" aria-hidden="true">
+                        {tile.isMoreTile ? (
+                          <LayoutGrid size={15} />
+                        ) : tile.category === 'AIRPORTS' ? (
+                          <Plane size={15} />
+                        ) : tile.category === 'TOURISM' ? (
+                          <Mountain size={15} />
+                        ) : (
+                          <Landmark size={15} />
+                        )}
+                      </span>
+                      <span className="mt-quick-dest-title">
+                        {isTa ? tile.titleTa : tile.titleEn}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Concise 1-line distance/time badge when Tiles 1-5 are tapped */}
+              {selectedQuickTile && !selectedQuickTile.isMoreTile && (
+                <div className="mt-quick-route-badge" data-testid="quick-dest-badge" style={{ marginTop: 8 }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    📍 {isTa ? selectedQuickTile.titleTa : selectedQuickTile.titleEn} •{' '}
+                    {selectedQuickTile.oneWayKm} {isTa ? 'கி.மீ' : 'km'} •{' '}
+                    {isTa ? selectedQuickTile.durationTa : selectedQuickTile.durationEn}
                   </span>
-                  <span className="mt-quick-dest-title">
-                    {isTa ? tile.titleTa : tile.titleEn}
+                  <span style={{ color: '#ffc107', fontWeight: 900, whiteSpace: 'nowrap' }}>
+                    {formatInr(computeQuickTileFare(selectedQuickTile, tariffs, effectiveTollConfig))}+
                   </span>
-                </button>
-              );
-            })}
+                </div>
+              )}
           </div>
 
-          {/* Concise 1-line distance/time badge when Tiles 1-5 are tapped */}
-          {selectedQuickTile && !selectedQuickTile.isMoreTile && (
-            <div className="mt-quick-route-badge" data-testid="quick-dest-badge">
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                📍 {isTa ? selectedQuickTile.titleTa : selectedQuickTile.titleEn} •{' '}
-                {selectedQuickTile.oneWayKm} {isTa ? 'கி.மீ' : 'km'} •{' '}
-                {isTa ? selectedQuickTile.durationTa : selectedQuickTile.durationEn}
-              </span>
-              <span style={{ color: '#ffc107', fontWeight: 900, whiteSpace: 'nowrap' }}>
-                {formatInr(computeQuickTileFare(selectedQuickTile, tariffs, effectiveTollConfig))}+
-              </span>
-            </div>
-          )}
-
-          {/* 2. Symmetrical 3-Zone Route Card ([ 🎤 | Manual Type + Autocomplete | 📍 ] + Side Swap ⇅) */}
+          {/* Card 2: Symmetrical 3-Zone Route Card with Solid Metallic Brown Border */}
           <div
-            className="mt-wizard-card"
-            style={{ flexShrink: 0, padding: '12px 13px', display: 'grid', gap: 9 }}
+            className="mt-tab1-card-brown-route"
             data-testid="clean-location-card"
           >
+              <div className="mt-tab1-card-header">
+                <span className="mt-tab1-card-title mt-tab1-card-title-brown">
+                  <MapPin size={13} color="#d98a36" />
+                  {isTa ? 'பயண வழித்தடம்' : 'Trip Route'}
+                </span>
+                <span
+                  style={{
+                    fontSize: 10,
+                    color: '#00e676',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4
+                  }}
+                >
+                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#00e676', display: 'inline-block' }} />
+                  {isTa ? 'நேரடி GPS' : 'Live GPS'}
+                </span>
+              </div>
             <div className="mt-route-card-row">
               <div className="mt-route-fields-stack">
                 {/* Pickup Location 3-Zone Box */}
                 <div className="mt-route-field-wrap">
-                  <label
-                    htmlFor="wizard-pickup"
-                    style={{
-                      display: 'block',
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: '#a7bce2',
-                      marginBottom: 4
-                    }}
-                  >
-                    {isTa ? 'பிக்-அப் இடம்' : 'Pickup Location'}
-                  </label>
                   <div className="mt-route-zone-box">
                     <button
                       type="button"
@@ -1211,7 +1159,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                         setPickupLocation(e.target.value);
                         setActiveSuggestionField('pickup');
                       }}
-                      placeholder={isTa ? 'பிக்-அப் இடம் தட்டச்சு செய்யவும்' : 'Type pickup location'}
+                      placeholder={isTa ? 'பிக்-அப் இடம்' : 'Pickup Location'}
                       aria-label={isTa ? 'பிக்-அப் இடம்' : 'Pickup Location'}
                       data-testid="pickup-input"
                     />
@@ -1257,18 +1205,6 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
 
                 {/* Drop Location 3-Zone Box */}
                 <div className="mt-route-field-wrap">
-                  <label
-                    htmlFor="wizard-drop"
-                    style={{
-                      display: 'block',
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: '#a7bce2',
-                      marginBottom: 4
-                    }}
-                  >
-                    {isTa ? 'செல்லும் இடம்' : 'Drop Location'}
-                  </label>
                   <div className="mt-route-zone-box">
                     <button
                       type="button"
@@ -1297,7 +1233,7 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                         setDropLocation(e.target.value);
                         setActiveSuggestionField('drop');
                       }}
-                      placeholder={isTa ? 'செல்லும் இடம் தட்டச்சு செய்யவும்' : 'Type drop location'}
+                      placeholder={isTa ? 'செல்லும் இடம்' : 'Drop Location'}
                       aria-label={isTa ? 'செல்லும் இடம்' : 'Drop Location'}
                       data-testid="drop-input"
                     />
@@ -1461,17 +1397,17 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
             )}
           </div>
 
-          {/* 3. Clean Spacious Date/Time + Trip Type + Passengers Card */}
-          <div
-            className="mt-wizard-card"
-            style={{
-              flexShrink: 0,
-              padding: '14px 14px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12
-            }}
-          >
+          {/* Card 3: Spacious Date/Time + Trip Type + Passengers Card in Dark Indigo Navy */}
+          <div className="mt-tab1-card-brown-details">
+            <div className="mt-tab1-card-header">
+              <span className="mt-tab1-card-title mt-tab1-card-title-cyan">
+                <Calendar size={13} color="#38bdf8" />
+                {isTa ? 'பயண விவரங்கள்' : 'Trip Details'}
+              </span>
+              <span style={{ fontSize: 10.5, color: '#ffc107', fontWeight: 700 }}>
+                {routeMode === 'ONE_WAY' ? (isTa ? 'ஒரு வழி' : 'One-Way') : (isTa ? 'சுற்றுப்பயணம்' : 'Round-Trip')}
+              </span>
+            </div>
             {/* Date & Time 2-Column Row */}
             <div className="mt-grid-2" style={{ gap: 10 }}>
               <div>
@@ -1614,8 +1550,8 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
             </div>
           </div>
 
-          {/* 4. Gold Primary CTA Button */}
-          <div className="mt-wizard-footer" style={{ marginTop: 4, flexShrink: 0 }}>
+          {/* Gold Primary CTA Button cleanly visible above bottom nav bar */}
+          <div className="mt-wizard-footer" style={{ marginTop: 6, paddingBottom: 10, flexShrink: 0 }}>
             <button
               type="button"
               className="mt-btn-gold"
@@ -1929,10 +1865,13 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 10.5, color: '#a7bce2', fontWeight: 700 }}>
+                  {isTa ? 'மொத்தக் கட்டணம்' : 'Total Fare'}
+                </div>
                 <div
                   style={{
                     fontFamily: "'Orbitron', sans-serif",
-                    fontSize: 18,
+                    fontSize: 20,
                     fontWeight: 900,
                     color: '#ffc107'
                   }}
@@ -1945,44 +1884,17 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* Automated Route Tollgate & +Buffer Breakdown Line Item */}
-            <div
-              className="mt-row"
-              style={{
-                marginTop: 7,
-                paddingTop: 7,
-                borderTop: '1px dashed rgba(255,193,7,0.35)',
-                fontSize: 11
-              }}
-              data-testid="wizard-toll-line-item"
-            >
-              <span style={{ color: '#ffe082', maxWidth: '74%' }}>
-                🚧{' '}
-                {isTa
-                  ? selectedOffer.tollAnalysis.lineItemLabelTa
-                  : selectedOffer.tollAnalysis.lineItemLabelEn}
-              </span>
-              <strong style={{ color: '#ffc107', whiteSpace: 'nowrap' }}>
-                {formatInr(selectedOffer.tollAnalysis.totalTollWithBufferInr)}
-              </strong>
-            </div>
           </div>
 
-          {/* Inline 10-Digit Mobile + GET OTP + 4-Digit OTP Verification */}
-          <div className="mt-wizard-card" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 9 }}>
+          {/* Clean 2-Field Passenger Details (Zero OTP Barrier) */}
+          <div className="mt-wizard-card" style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 9 }}>
             <div className="mt-row">
               <span className="mt-row-start" style={{ gap: 5 }}>
-                <ShieldCheck size={14} color="#00e5ff" />
-                <span style={{ fontSize: 11.5, fontWeight: 800, color: '#00e5ff' }}>
-                  {isTa ? 'மொபைல் எண் & விரைவு OTP உறுதிப்படுத்தல்' : 'MOBILE & QUICK OTP VERIFICATION'}
+                <User size={15} color="#00e5ff" />
+                <span style={{ fontSize: 12, fontWeight: 800, color: '#00e5ff' }}>
+                  {isTa ? 'பயணி விவரம்' : 'PASSENGER DETAILS'}
                 </span>
               </span>
-              {isOtpVerified && (
-                <span className="mt-badge mt-badge-green" data-testid="otp-verified-badge">
-                  ✓ {isTa ? 'உறுதி' : 'VERIFIED'}
-                </span>
-              )}
             </div>
 
             <input
@@ -1990,224 +1902,56 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
               className="mt-wizard-input-sm"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
-              placeholder={isTa ? 'பயணி பெயர் (விருப்பம்)' : 'Passenger Name (Optional)'}
+              placeholder={isTa ? 'பயணி பெயர் (பெயர்)' : 'Passenger Name'}
               aria-label="Passenger Name"
               data-testid="wizard-name-input"
             />
 
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input
-                type="tel"
-                inputMode="numeric"
-                maxLength={13}
-                className="mt-wizard-input-sm"
-                style={{ flex: 1 }}
-                value={customerMobile}
-                onChange={(e) => {
-                  setCustomerMobile(e.target.value);
-                  setOtpError(null);
-                  if (otpSent) {
-                    setOtpSent(false);
-                    setEnteredOtp('');
-                  }
-                }}
-                placeholder={isTa ? '10 இலக்க மொபைல் எண் (எ.கா: 9876543210)' : '10-Digit Mobile Number (e.g. 9876543210)'}
-                aria-label="10-Digit Mobile Number"
-                data-testid="wizard-mobile-input"
-              />
-              <button
-                type="button"
-                className="mt-pill-btn mt-pill-cyan"
-                style={{ minHeight: 38, padding: '0 13px', fontSize: 11.5, whiteSpace: 'nowrap' }}
-                onClick={handleSendOtp}
-                data-testid="get-otp-btn"
-              >
-                {otpSent ? (isTa ? 'மீண்டும் OTP' : 'RESEND') : isTa ? 'OTP பெறு' : 'GET OTP'}
-              </button>
-            </div>
+            <input
+              type="tel"
+              inputMode="numeric"
+              maxLength={13}
+              className="mt-wizard-input-sm"
+              value={customerMobile}
+              onChange={(e) => setCustomerMobile(e.target.value)}
+              placeholder={isTa ? '10 இலக்க மொபைல் எண் (எ.கா: 9876543210)' : '10-Digit Mobile Number (e.g. 9876543210)'}
+              aria-label="10-Digit Mobile Number"
+              data-testid="wizard-mobile-input"
+            />
 
-            {otpSent && (
-              <div style={{ display: 'grid', gap: 6 }} data-testid="otp-verification-box">
-                <div className="mt-row" style={{ fontSize: 11, color: '#a7bce2' }}>
-                  <span>
-                    {isTa ? '4 இலக்க OTP எண்ணை உள்ளிடவும்:' : 'Enter 4-Digit OTP sent to mobile:'}
-                  </span>
-                  <span
-                    className="mt-badge mt-badge-gold"
-                    style={{ fontSize: 10.5 }}
-                    data-testid="trial-otp-hint"
-                  >
-                    OTP: {generatedOtp}
-                  </span>
-                </div>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  className="mt-wizard-input-sm mt-otp-box"
-                  value={enteredOtp}
-                  onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
-                    setEnteredOtp(digits);
-                    setOtpError(null);
-                  }}
-                  placeholder="• • • •"
-                  aria-label="Enter 4-digit OTP"
-                  data-testid="otp-code-input"
-                />
-              </div>
-            )}
-
-            {otpError && (
-              <div style={{ fontSize: 11, color: '#ff6e6e', fontWeight: 700 }} role="alert">
-                {otpError}
-              </div>
-            )}
-
-            <div style={{ fontSize: 10.5, color: '#a7bce2', marginTop: 'auto', lineHeight: 1.4 }}>
+            <div style={{ fontSize: 10.5, color: '#a7bce2', lineHeight: 1.4 }}>
               ⚡ {isTa
-                ? 'உறுதிசெய்தவுடன் உரிமையாளர் & ஓட்டுநருக்கு உடனடி எச்சரிக்கை அனுப்பப்படும். 60 வினாடிகளில் ஏற்காவிட்டால் அடுத்த தயார் கார் தானாக ஒதுக்கப்படும்.'
-                : 'Auto-Dispatch alerts Owner & Driver instantly. If unavailable or unanswered within 60 seconds, MAX TRACK auto-assigns the next active cab in your class.'}
+                ? 'உறுதிசெய்தவுடன் ஓட்டுநர் & காப் உடனடி Dispatch செய்யப்படும்.'
+                : 'Instant automated dispatch to assigned cab upon confirmation.'}
             </div>
           </div>
 
-          {/* 99% Automated Advance Payment & Company QR Card */}
+          {/* Streamlined 100% Online Payment Card (Single Total, Zero Clutter) */}
           <div
             className="mt-wizard-card mt-wizard-card-gold"
             style={{ flexShrink: 0, display: 'grid', gap: 9 }}
             data-testid="step3-advance-qr-card"
           >
             <div className="mt-row">
-              <span style={{ fontSize: 11.5, fontWeight: 900, color: '#ffc107', letterSpacing: 0.4 }}>
-                {isTa
-                  ? `பயண முன்பணம் & நிறுவன QR (${advanceBreakdown.advancePercent}%)`
-                  : `ADVANCE PAYMENT & COMPANY QR (${advanceBreakdown.advancePercent}%)`}
+              <span style={{ fontSize: 12, fontWeight: 900, color: '#ffc107', letterSpacing: 0.4 }}>
+                {isTa ? 'ஆன்லைன் கட்டணம்' : 'ONLINE PAYMENT'}
               </span>
-              <span
-                className={`mt-badge ${advancePaidToggle ? 'mt-badge-green' : 'mt-badge-amber'}`}
-                data-testid="step3-advance-status-badge"
-              >
-                {advancePaidToggle
-                  ? isTa
-                    ? 'ADVANCE PAID ✔'
-                    : 'ADVANCE PAID ✔'
-                  : isTa
-                    ? 'PAYMENT PENDING'
-                    : 'PAYMENT PENDING'}
+              <span className="mt-badge mt-badge-green" data-testid="step3-advance-status-badge">
+                {isTa ? '100% நேரடி UPI' : 'INSTANT UPI'}
               </span>
             </div>
 
-            <div className="mt-grid-3" style={{ gap: 6 }}>
-              <div
-                style={{
-                  padding: '6px 8px',
-                  borderRadius: 9,
-                  background: 'rgba(3,11,38,0.75)',
-                  border: '1px solid rgba(255,255,255,0.1)'
-                }}
-              >
-                <div style={{ fontSize: 9.5, color: '#a7bce2' }}>
-                  {isTa ? 'மொத்த கட்டணம்' : 'Total Fare'}
-                </div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#ffffff' }}>
-                  {formatInr(advanceBreakdown.totalFareInr)}
-                </div>
-              </div>
-              <div
-                style={{
-                  padding: '6px 8px',
-                  borderRadius: 9,
-                  background: 'rgba(255,193,7,0.12)',
-                  border: '1px solid rgba(255,193,7,0.5)'
-                }}
-              >
-                <div style={{ fontSize: 9.5, color: '#ffe082' }}>
-                  {isTa ? `முன்பணம் (${advanceBreakdown.advancePercent}%)` : `Advance (${advanceBreakdown.advancePercent}%)`}
-                </div>
-                <div
-                  style={{ fontSize: 13.5, fontWeight: 900, color: '#ffc107' }}
-                  data-testid="step3-advance-amount"
-                >
-                  {formatInr(advanceBreakdown.advanceAmountInr)}
-                </div>
-              </div>
-              <div
-                style={{
-                  padding: '6px 8px',
-                  borderRadius: 9,
-                  background: 'rgba(0,229,255,0.08)',
-                  border: '1px solid rgba(0,229,255,0.35)'
-                }}
-              >
-                <div style={{ fontSize: 9.5, color: '#9deeff' }}>
-                  {isTa ? 'முடிவில் மீதி' : 'Balance Due'}
-                </div>
-                <div
-                  style={{ fontSize: 13, fontWeight: 800, color: '#00e5ff' }}
-                  data-testid="step3-balance-amount"
-                >
-                  {formatInr(advanceBreakdown.balanceAfterRideInr)}
-                </div>
-              </div>
+            <div className="mt-row" style={{ fontSize: 11.5, color: '#a7bce2' }}>
+              <span>{isTa ? 'செலுத்த வேண்டிய மொத்தத் தொகை:' : 'Total Amount to Pay:'}</span>
+              <strong style={{ color: '#ffc107', fontSize: 15 }}>{formatInr(selectedFinalFareInr)}</strong>
             </div>
 
             <MerchantQrCard
               config={effectivePaymentConfig}
-              amountInr={advanceBreakdown.advanceAmountInr}
+              amountInr={selectedFinalFareInr}
               isTa={isTa}
               compact
             />
-
-            <div style={{ display: 'grid', gap: 6 }}>
-              <input
-                type="text"
-                className="mt-wizard-input-sm"
-                value={utrRefInput}
-                onChange={(e) => setUtrRefInput(e.target.value)}
-                placeholder={
-                  isTa
-                    ? 'UPI UTR / பரிவர்த்தனை எண் (விருப்பம் — எ.கா: 412890123456)'
-                    : 'UPI UTR / Transaction Ref (Optional — e.g. 412890123456)'
-                }
-                aria-label={isTa ? 'UPI UTR எண்' : 'UPI UTR Reference'}
-                data-testid="utr-ref-input"
-              />
-              <button
-                type="button"
-                className={advancePaidToggle ? 'mt-pill-btn mt-pill-gold' : 'mt-btn-outline'}
-                style={{
-                  width: '100%',
-                  minHeight: 42,
-                  justifyContent: 'center',
-                  borderColor: advancePaidToggle ? '#00e676' : 'rgba(255, 193, 7, 0.55)',
-                  background: advancePaidToggle ? 'rgba(0, 230, 118, 0.16)' : undefined,
-                  color: advancePaidToggle ? '#00e676' : '#ffe082',
-                  fontWeight: 800,
-                  fontSize: 12
-                }}
-                onClick={() => setAdvancePaidToggle((prev) => !prev)}
-                data-testid="mark-advance-paid-toggle"
-              >
-                <CheckCircle2 size={15} />
-                <span>
-                  {advancePaidToggle
-                    ? isTa
-                      ? 'முன்பணம் செலுத்திவிட்டேன் ✔ (உறுதி)'
-                      : 'Advance Paid ✔ (Confirmed)'
-                    : isTa
-                      ? `முன்பணம் செலுத்திவிட்டேன் (${formatInr(advanceBreakdown.advanceAmountInr)})`
-                      : `Mark Advance Paid (${formatInr(advanceBreakdown.advanceAmountInr)})`}
-                </span>
-              </button>
-              {effectivePaymentConfig.requireAdvanceBeforeRide && !advancePaidToggle && (
-                <div style={{ fontSize: 10.5, color: '#ffca28', lineHeight: 1.35 }}>
-                  ⚠{' '}
-                  {isTa
-                    ? 'பயணம் தொடங்கும் முன் முன்பணத்தை QR மூலம் செலுத்தி ஓட்டுநரிடம் உறுதிப்படுத்தவும் (இப்போது முன்பதிவு தொடரலாம்).'
-                    : 'Advance is due before ride start via QR (you can confirm booking now and pay/verify before pickup).'}
-                </div>
-              )}
-            </div>
           </div>
 
           {/* Pinned Page 3 Footer */}
@@ -2220,13 +1964,13 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
               data-testid="wizard-step3-back"
             >
               <ArrowLeft size={15} />
-              <span>{isTa ? 'பின்' : 'Back'}</span>
+              <span>{isTa ? '← பின்' : 'Back'}</span>
             </button>
             <button
               type="button"
               className="mt-btn-gold"
               style={{ minHeight: 46, fontSize: 13, flex: 1 }}
-              disabled={!isOtpVerified || submitting}
+              disabled={normalizePhoneDigits(customerMobile).length < 10 || submitting}
               onClick={() => void handleConfirmBooking()}
               data-testid="confirm-booking-btn"
             >
@@ -2237,8 +1981,8 @@ export const BookCabView: React.FC<BookCabViewProps> = ({
                     ? 'பதிவு செய்கிறது...'
                     : 'CONFIRMING...'
                   : isTa
-                    ? 'முன்பதிவை உறுதி செய்'
-                    : 'CONFIRM BOOKING'}
+                    ? 'கட்டணம் செலுத்தி முன்பதிவை உறுதி செய்'
+                    : 'PAY & CONFIRM BOOKING'}
               </span>
             </button>
           </div>

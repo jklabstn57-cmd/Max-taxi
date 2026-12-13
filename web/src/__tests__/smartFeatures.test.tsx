@@ -182,9 +182,6 @@ describe('MAX TRACK Smart AI Concierge, Real-Time Slot Engine, AC/Non-AC & OpenS
     await user.click(screen.getByTestId('wizard-step2-next'));
     await user.type(screen.getByTestId('wizard-name-input'), 'Karthikeyan R');
     await user.type(screen.getByTestId('wizard-mobile-input'), '9842155443');
-    await user.click(screen.getByTestId('get-otp-btn'));
-    const otpDigits = (screen.getByTestId('trial-otp-hint').textContent ?? '').replace(/\D/g, '').slice(-4);
-    await user.type(screen.getByTestId('otp-code-input'), otpDigits);
     await user.click(screen.getByTestId('confirm-booking-btn'));
 
     const refCode = (await screen.findByTestId('confirmed-booking-ref')).textContent || '';

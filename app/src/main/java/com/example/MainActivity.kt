@@ -72,7 +72,7 @@ import com.example.ui.screens.MyBookingsInvoicesDialog
 import com.example.ui.screens.PrivacyPolicyDialog
 import com.example.ui.screens.TermsAndConditionsDialog
 import com.example.ui.screens.TourPackagesScreen
-import com.example.ui.screens.UserProfilesDialog
+import com.example.ui.screens.UserProfilesScreen
 import com.example.ui.theme.GlassSurfaceElevated
 import com.example.ui.theme.MaxGold
 import com.example.ui.theme.MaxTrackTheme
@@ -233,6 +233,7 @@ fun MaxTrackMainShell(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = activeModal != DrawerModalType.PROFILES,
         drawerContent = {
             MaxTrackDrawerContent(
                 activeRole = activeRole,
@@ -283,8 +284,33 @@ fun MaxTrackMainShell(
         }
     ) {
         MaxTrackFuturisticBackground {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val useNavigationRail = maxWidth >= 660.dp
+            if (activeModal == DrawerModalType.PROFILES) {
+                UserProfilesScreen(
+                    profiles = profiles,
+                    initialRole = activeRole,
+                    snackbarHostState = snackbarHostState,
+                    onSelectRole = { viewModel.setActiveProfileRole(it) },
+                    onSaveProfile = { role, name, phone, email, addr, badge, vehReg, photo, notes ->
+                        val docId = if (role == UserRole.CUSTOMER) CustomerProfileStore.profileDocId(phone) else null
+                        viewModel.saveProfile(role, name, phone, email, addr, badge, vehReg, photo, notes, docId)
+                    },
+                    onBack = { activeModal = null },
+                    activeCustomerPhone = activeCustomerPhone,
+                    bookings = bookings,
+                    onOpenLiveTrack = { bookingId ->
+                        activeModal = null
+                        viewModel.focusBookingOnLiveTrack(bookingId)
+                        viewModel.selectTab(MainNavTab.LIVE_TRACK)
+                    },
+                    onRebook = { bk ->
+                        activeModal = null
+                        rebookPreset = RebookRoutePreset(bk.pickupLocation, bk.dropLocation, bk.passengerCount.toInt())
+                        viewModel.selectTab(MainNavTab.BOOK)
+                    }
+                )
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useNavigationRail = maxWidth >= 660.dp
 
                 Scaffold(
                     containerColor = Color.Transparent,
@@ -547,32 +573,12 @@ fun MaxTrackMainShell(
                     }
                 }
             }
+            }
         }
     }
 
     when (activeModal) {
-        DrawerModalType.PROFILES -> UserProfilesDialog(
-            profiles = profiles,
-            initialRole = activeRole,
-            onSelectRole = { viewModel.setActiveProfileRole(it) },
-            onSaveProfile = { role, name, phone, email, addr, badge, vehReg, photo, notes ->
-                val docId = if (role == UserRole.CUSTOMER) CustomerProfileStore.profileDocId(phone) else null
-                viewModel.saveProfile(role, name, phone, email, addr, badge, vehReg, photo, notes, docId)
-            },
-            onDismiss = { activeModal = null },
-            activeCustomerPhone = activeCustomerPhone,
-            bookings = bookings,
-            onOpenLiveTrack = { bookingId ->
-                activeModal = null
-                viewModel.focusBookingOnLiveTrack(bookingId)
-                viewModel.selectTab(MainNavTab.LIVE_TRACK)
-            },
-            onRebook = { bk ->
-                activeModal = null
-                rebookPreset = RebookRoutePreset(bk.pickupLocation, bk.dropLocation, bk.passengerCount.toInt())
-                viewModel.selectTab(MainNavTab.BOOK)
-            }
-        )
+        DrawerModalType.PROFILES -> Unit
 
         DrawerModalType.MY_BOOKINGS -> MyBookingsInvoicesDialog(
             bookings = bookings,

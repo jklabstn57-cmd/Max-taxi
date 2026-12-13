@@ -147,7 +147,7 @@ describe('MAX TRACK Route Tollgate Analyzer (+10% Owner Buffer) & Owner Admin Re
     expect(screen.getByTestId('tour-toll-tour_madurai_airport')).toHaveTextContent('₹180');
     expect(screen.getByTestId('tour-toll-tour_madurai_airport')).not.toHaveTextContent('+20%');
 
-    // 4. Verify Tab 1 (My Trip) hides Tollgate on Step 1 & Step 2, showing it ONLY on Step 3 Final Billing Summary
+    // 4. Verify Step 3 shows ONLY the single final total fare without toll breakdown lines
     await user.click(screen.getByTestId('nav-tab-book'));
     await user.click(screen.getByTestId('quick-tile-quick_madurai_airport'));
     expect(screen.queryByTestId('step1-toll-summary')).not.toBeInTheDocument();
@@ -155,10 +155,8 @@ describe('MAX TRACK Route Tollgate Analyzer (+10% Owner Buffer) & Owner Admin Re
     await user.click(screen.getByTestId('wizard-step1-next'));
     expect(screen.queryByTestId('car-toll-veh_tn57_01')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('wizard-step2-next'));
-    const step3Toll = screen.getByTestId('wizard-toll-line-item');
-    expect(step3Toll).toHaveTextContent('டோல்கேட் கட்டணம்');
-    expect(step3Toll).toHaveTextContent('₹180');
-    expect(step3Toll).not.toHaveTextContent('+20%');
+    expect(screen.queryByTestId('wizard-toll-line-item')).not.toBeInTheDocument();
+    expect(screen.getByTestId('summary-final-fare')).toHaveTextContent(/₹\d+/);
 
     // 5. Verify Invoice Modal inside Tab 2 (Live Track) displays the live-synced Tollgate Charge line item silently
     await user.click(screen.getByTestId('nav-tab-track'));

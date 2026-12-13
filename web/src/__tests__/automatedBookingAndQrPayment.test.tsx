@@ -65,31 +65,17 @@ describe('MAX TRACK 99% Automated Digital Cab Booking & Owner QR Advance Payment
     await user.click(screen.getByTestId('wizard-step2-next'));
     expect(screen.getByTestId('wizard-step-3')).toBeInTheDocument();
 
-    // Step 3 -> Verify Advance & QR card
+    // Step 3 -> Verify Streamlined 100% Online Payment & QR card
     expect(screen.getByTestId('step3-advance-qr-card')).toBeInTheDocument();
     expect(screen.getByTestId('merchant-qr-card')).toBeInTheDocument();
-    expect(screen.getByTestId('step3-advance-status-badge')).toHaveTextContent('PAYMENT PENDING');
+    expect(screen.getByTestId('step3-advance-status-badge')).toHaveTextContent(/100% நேரடி UPI|100% DIRECT UPI/i);
 
     const totalText = screen.getByTestId('summary-final-fare').textContent ?? '';
-    const advText = screen.getByTestId('step3-advance-amount').textContent ?? '';
-    const balText = screen.getByTestId('step3-balance-amount').textContent ?? '';
     expect(totalText.length).toBeGreaterThan(0);
-    expect(advText.length).toBeGreaterThan(0);
-    expect(balText.length).toBeGreaterThan(0);
 
-    // Enter UTR and mark Advance Paid
-    await user.type(screen.getByTestId('utr-ref-input'), '412890123456');
-    await user.click(screen.getByTestId('mark-advance-paid-toggle'));
-    expect(screen.getByTestId('step3-advance-status-badge')).toHaveTextContent('ADVANCE PAID ✔');
-
-    // Complete 10-digit mobile & OTP verification
+    // Enter name & 10-digit mobile (Zero OTP barrier)
     await user.type(screen.getByTestId('wizard-name-input'), 'Karthik');
     await user.type(screen.getByTestId('wizard-mobile-input'), '9876543210');
-    await user.click(screen.getByTestId('get-otp-btn'));
-
-    const otpHint = screen.getByTestId('trial-otp-hint').textContent ?? '';
-    const otpDigits = otpHint.replace(/\D/g, '').slice(-4);
-    await user.type(screen.getByTestId('otp-code-input'), otpDigits);
 
     const confirmBtn = screen.getByTestId('confirm-booking-btn');
     expect(confirmBtn).toBeEnabled();
@@ -100,7 +86,6 @@ describe('MAX TRACK 99% Automated Digital Cab Booking & Owner QR Advance Payment
 
     const latestBooking = fake.bookings[0];
     expect(latestBooking.notes).toContain('[PAY:PAID|ADV:');
-    expect(latestBooking.notes).toContain('|UTR:412890123456]');
     expect(latestBooking.notes.length).toBeLessThan(300);
   });
 

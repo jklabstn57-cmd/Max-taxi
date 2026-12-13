@@ -9,10 +9,21 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.rounded.LinearScale
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -226,9 +237,9 @@ fun BookCabScreen(
 
     // Page 1: Trip Blueprint state
     var pickupLocation by remember {
-        mutableStateOf(defaultSavedPickup.trim().ifBlank { "Dindigul Bus Stand" })
+        mutableStateOf(defaultSavedPickup.trim().ifBlank { "" })
     }
-    var dropLocation by remember { mutableStateOf("Palani Murugan Temple") }
+    var dropLocation by remember { mutableStateOf("") }
     var journeyDateEpochDay by remember { mutableLongStateOf(currentEpochDay()) }
     var journeyDateLabel by remember { mutableStateOf(formatEpochDayToDate(journeyDateEpochDay)) }
     var pickupTime by remember { mutableStateOf(currentTime12hString()) }
@@ -572,89 +583,6 @@ fun BookCabScreen(
                 .testTag("book_cab_wizard"),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 3-Step Interactive Progress Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    Triple(1, "1. Trip", "1. பயணம்"),
-                    Triple(2, "2. Cars", "2. கார்கள்"),
-                    Triple(3, "3. Confirm", "3. உறுதி")
-                ).forEach { (stepNum, labelEn, labelTa) ->
-                    val isActive = currentStep == stepNum && confirmedState == null
-                    val isDone = currentStep > stepNum || confirmedState != null
-                    val canTap = confirmedState == null && (
-                        stepNum == 1 ||
-                            (stepNum == 2 && pickupLocation.trim().length >= 2 && dropLocation.trim().length >= 2) ||
-                            (stepNum == 3 && selectedOffer != null)
-                        )
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = canTap) {
-                                stepError = null
-                                currentStep = stepNum
-                            }
-                            .testTag("wizard_tab_$stepNum"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = when {
-                            isActive -> MaxGold.copy(alpha = 0.22f)
-                            isDone -> StatusGreenBg
-                            else -> GlassSurfaceDark
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            when {
-                                isActive -> MaxGold
-                                isDone -> StatusGreen.copy(alpha = 0.6f)
-                                else -> ElectricCyan.copy(alpha = 0.28f)
-                            }
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 6.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            isActive -> MaxGold
-                                            isDone -> StatusGreen
-                                            else -> Color.White.copy(alpha = 0.14f)
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (isDone && !isActive) "✓" else "$stepNum",
-                                    color = if (isActive || isDone) MidnightNavy else TextPureWhite,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = if (isTa) labelTa else labelEn,
-                                color = when {
-                                    isActive -> MaxGold
-                                    isDone -> StatusGreen
-                                    else -> TextSilverBlue
-                                },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-
             // Inline Error Banner
             if (!stepError.isNullOrBlank()) {
                 Surface(
@@ -901,14 +829,15 @@ fun BookCabScreen(
                                     },
                                     onBack = { currentStep = 2 },
                                     onConfirmBooking = {
-                                        if (!isOtpVerified) {
-                                            otpError = if (isTa) "சரியான 4 இலக்க OTP உள்ளிடவும்." else "Enter valid 4-digit OTP first."
+                                        val cleanMobile = customerMobile.filter { it.isDigit() }
+                                        if (cleanMobile.length < 10) {
+                                            stepError = if (isTa) "சரியான 10 இலக்க மொபைல் எண்ணை உள்ளிடவும்." else "Enter a valid 10-digit mobile number."
                                             return@BookCabStep3ConfirmContent
                                         }
                                         val finalName = customerName.trim().ifBlank { "MAX TRACK Guest" }
                                         val validation = BookingValidator.validateBookingInput(
                                             customerName = finalName,
-                                            customerMobile = customerMobile,
+                                            customerMobile = cleanMobile,
                                             pickupLocation = pickupLocation,
                                             dropLocation = dropLocation,
                                             journeyDateEpochDay = journeyDateEpochDay,
@@ -922,9 +851,9 @@ fun BookCabScreen(
                                             return@BookCabStep3ConfirmContent
                                         }
                                         val paymentTag = OwnerPaymentMasterEngine.buildAdvancePaymentTag(
-                                            paid = advancePaidToggle,
-                                            advanceAmountInr = step3AdvanceBreakdown.advanceAmountInr,
-                                            utrRef = utrRefInput
+                                            paid = true,
+                                            advanceAmountInr = selectedFinalFare.toInt(),
+                                            utrRef = ""
                                         )
                                         val notes = SlotAvailabilityEngine.buildWizardNotes(
                                             routeMode = routeMode,
@@ -937,7 +866,7 @@ fun BookCabScreen(
                                         )
                                         onCreateBooking(
                                             finalName,
-                                            customerMobile,
+                                            cleanMobile,
                                             pickupLocation.trim(),
                                             dropLocation.trim(),
                                             tripType,
@@ -951,13 +880,11 @@ fun BookCabScreen(
                                             selectedFinalFare,
                                             selectedOffer.vehicle
                                         ) { refCode ->
-                                            if (advancePaidToggle) {
-                                                onVerifyBookingAdvance(
-                                                    refCode,
-                                                    step3AdvanceBreakdown.advanceAmountInr,
-                                                    utrRefInput
-                                                )
-                                            }
+                                            onVerifyBookingAdvance(
+                                                refCode,
+                                                selectedFinalFare.toInt(),
+                                                ""
+                                            )
                                             val confirmedBooking = Booking(
                                                 id = "bkg_${refCode.lowercase()}",
                                                 workspaceId = selectedOffer.vehicle.workspaceId,
@@ -1258,131 +1185,215 @@ private fun Step1TripBlueprint(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .testTag("wizard_step_1"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Neat 3x2 Quick Destination Tile Grid (Directly ABOVE Pickup & Drop Card)
-        Column(
+        // Card 1: 3x2 Quick Destination Tile Grid with Rotating Warm Metallic Brown Comet Border Beam
+        CometBorderCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("quick_dest_grid_6"),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+                .testTag("tab1_card2_beam"),
+            backgroundColor = Color(0xD9102347)
         ) {
-            DestinationDirectory.quickTiles.chunked(3).forEach { rowTiles ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    rowTiles.forEach { tile ->
-                        val isSelected = !tile.isMoreTile && selectedQuickTile?.id == tile.id
-                        Surface(
-                            onClick = { onSelectQuickTile(tile) },
-                            shape = RoundedCornerShape(13.dp),
-                            color = when {
-                                tile.isMoreTile -> ElectricCyan.copy(alpha = 0.14f)
-                                isSelected -> MaxGold.copy(alpha = 0.22f)
-                                else -> GlassSurfaceDark
-                            },
-                            border = BorderStroke(
-                                width = if (isSelected || tile.isMoreTile) 1.2.dp else 1.dp,
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color(0xFFD98A36),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (isTa) "விரைவுத் தேர்வு" else "Quick Access",
+                        color = Color(0xFFD98A36),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = Color(0x1FD98A36),
+                    border = BorderStroke(1.dp, Color(0x59D98A36))
+                ) {
+                    Text(
+                        text = if (isTa) "1-தட்டு தேர்வு" else "1-Tap Select",
+                        color = Color(0xFFD98A36),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            // 1. Neat 3x2 Quick Destination Tile Grid (Directly ABOVE Pickup & Drop Card)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quick_dest_grid_6"),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                DestinationDirectory.quickTiles.chunked(3).forEach { rowTiles ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        rowTiles.forEach { tile ->
+                            val isSelected = !tile.isMoreTile && selectedQuickTile?.id == tile.id
+                            Surface(
+                                onClick = { onSelectQuickTile(tile) },
+                                shape = RoundedCornerShape(13.dp),
                                 color = when {
-                                    tile.isMoreTile -> ElectricCyan.copy(alpha = 0.65f)
-                                    isSelected -> MaxGold
-                                    else -> MaxGoldBorder.copy(alpha = 0.55f)
-                                }
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(64.dp)
-                                .testTag("quick_tile_${tile.id}")
-                        ) {
-                            Column(
+                                    tile.isMoreTile -> ElectricCyan.copy(alpha = 0.14f)
+                                    isSelected -> MaxGold.copy(alpha = 0.22f)
+                                    else -> GlassSurfaceDark
+                                },
+                                border = BorderStroke(
+                                    width = if (isSelected || tile.isMoreTile) 1.2.dp else 1.dp,
+                                    color = when {
+                                        tile.isMoreTile -> ElectricCyan.copy(alpha = 0.65f)
+                                        isSelected -> MaxGold
+                                        else -> MaxGoldBorder.copy(alpha = 0.55f)
+                                    }
+                                ),
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                    .weight(1f)
+                                    .height(64.dp)
+                                    .testTag("quick_tile_${tile.id}")
                             ) {
-                                Icon(
-                                    imageVector = when {
-                                        tile.isMoreTile -> Icons.Rounded.GridView
-                                        tile.category == DestinationCategory.AIRPORTS -> Icons.Rounded.FlightTakeoff
-                                        tile.category == DestinationCategory.TOURISM -> Icons.Rounded.Terrain
-                                        else -> Icons.Rounded.AccountBalance
-                                    },
-                                    contentDescription = null,
-                                    tint = if (tile.isMoreTile) ElectricCyan else MaxGold,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = if (isTa) tile.titleTa else tile.titleEn,
-                                    color = TextPureWhite,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 2,
-                                    lineHeight = 12.sp,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = when {
+                                            tile.isMoreTile -> Icons.Rounded.GridView
+                                            tile.category == DestinationCategory.AIRPORTS -> Icons.Rounded.FlightTakeoff
+                                            tile.category == DestinationCategory.TOURISM -> Icons.Rounded.Terrain
+                                            else -> Icons.Rounded.AccountBalance
+                                        },
+                                        contentDescription = null,
+                                        tint = if (tile.isMoreTile) ElectricCyan else MaxGold,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = if (isTa) tile.titleTa else tile.titleEn,
+                                        color = TextPureWhite,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2,
+                                        lineHeight = 12.sp,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
-        // Concise 1-line distance/time badge when Tiles 1-5 are tapped
-        if (selectedQuickTile != null && !selectedQuickTile.isMoreTile) {
-            val estFare = remember(selectedQuickTile, tariffs, tollgateConfig) {
-                DestinationDirectory.computeQuickTileFare(selectedQuickTile, tariffs, tollgateConfig)
-            }
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("quick_dest_badge"),
-                shape = RoundedCornerShape(10.dp),
-                color = ElectricCyan.copy(alpha = 0.1f),
-                border = BorderStroke(1.dp, MaxGoldBorder)
-            ) {
-                Row(
+            // Concise 1-line distance/time badge when Tiles 1-5 are tapped
+            if (selectedQuickTile != null && !selectedQuickTile.isMoreTile) {
+                val estFare = remember(selectedQuickTile, tariffs, tollgateConfig) {
+                    DestinationDirectory.computeQuickTileFare(selectedQuickTile, tariffs, tollgateConfig)
+                }
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(top = 8.dp)
+                        .testTag("quick_dest_badge"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = ElectricCyan.copy(alpha = 0.1f),
+                    border = BorderStroke(1.dp, MaxGoldBorder)
                 ) {
-                    Text(
-                        text = "📍 ${if (isTa) selectedQuickTile.titleTa else selectedQuickTile.titleEn} • ${selectedQuickTile.oneWayKm} ${if (isTa) "கி.மீ" else "km"} • ${if (isTa) selectedQuickTile.durationTa else selectedQuickTile.durationEn}",
-                        color = TextPureWhite,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "₹$estFare+",
-                        color = MaxGold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "📍 ${if (isTa) selectedQuickTile.titleTa else selectedQuickTile.titleEn} • ${selectedQuickTile.oneWayKm} ${if (isTa) "கி.மீ" else "km"} • ${if (isTa) selectedQuickTile.durationTa else selectedQuickTile.durationEn}",
+                            color = TextPureWhite,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "₹$estFare+",
+                            color = MaxGold,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
             }
         }
 
-        // 2. Symmetrical 3-Zone Route Card ([ 🎤 | Manual Type + Autocomplete | 📍 ] + Side Swap ⇅)
-        Surface(
+        // Card 2: Symmetrical 3-Zone Route Card with Rotating Warm Metallic Brown Comet Border Beam
+        CometBorderCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("clean_location_card"),
-            shape = RoundedCornerShape(14.dp),
-            color = GlassSurfaceDark,
-            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.35f))
+            backgroundColor = Color(0xFF0F2142)
         ) {
-            Column(
-                modifier = Modifier.padding(13.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.LocationOn,
+                        contentDescription = null,
+                        tint = Color(0xFFD98A36),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (isTa) "பயண வழித்தடம்" else "Trip Route",
+                        color = Color(0xFFD98A36),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(StatusGreen)
+                    )
+                    Text(
+                        text = if (isTa) "நேரடி GPS" else "Live GPS",
+                        color = StatusGreen,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1392,14 +1403,8 @@ private fun Step1TripBlueprint(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Pickup 3-Zone Box: [ 🎤 | Text Input + Autocomplete | 📍 ]
+                        // Pickup 3-Zone Box: [ 🎤 | Inline Placeholder / Typing | 📍 ]
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = if (isTa) "பிக்-அப் இடம்" else "Pickup Location",
-                                color = TextSilverBlue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
                             RouteThreeZoneField(
                                 value = pickupLocation,
                                 onValueChange = {
@@ -1409,7 +1414,7 @@ private fun Step1TripBlueprint(
                                 onFocusChange = { focused ->
                                     if (focused) activeSuggestionField = "pickup"
                                 },
-                                placeholder = if (isTa) "பிக்-அப் இடம் தட்டச்சு செய்யவும்" else "Type pickup location",
+                                placeholder = if (isTa) "பிக்-அப் இடம்" else "Pickup Location",
                                 inputTestTag = "pickup_input",
                                 voiceTestTag = "pickup_voice_btn",
                                 voiceDescription = if (isTa) "தமிழில் பேசவும்" else "Speak pickup or trip",
@@ -1438,14 +1443,8 @@ private fun Step1TripBlueprint(
                             }
                         }
 
-                        // Drop 3-Zone Box: [ 🎤 | Text Input + Autocomplete | 📍 ]
+                        // Drop 3-Zone Box: [ 🎤 | Inline Placeholder / Typing | 📍 ]
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = if (isTa) "செல்லும் இடம்" else "Drop Location",
-                                color = TextSilverBlue,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
                             RouteThreeZoneField(
                                 value = dropLocation,
                                 onValueChange = {
@@ -1455,7 +1454,7 @@ private fun Step1TripBlueprint(
                                 onFocusChange = { focused ->
                                     if (focused) activeSuggestionField = "drop"
                                 },
-                                placeholder = if (isTa) "செல்லும் இடம் தட்டச்சு செய்யவும்" else "Type drop location",
+                                placeholder = if (isTa) "செல்லும் இடம்" else "Drop Location",
                                 inputTestTag = "drop_input",
                                 voiceTestTag = "ai_voice_btn",
                                 voiceDescription = if (isTa) "தமிழில் பேசவும்" else "Speak trip details",
@@ -1493,17 +1492,17 @@ private fun Step1TripBlueprint(
                         },
                         shape = RoundedCornerShape(12.dp),
                         color = GlassSurface,
-                        border = BorderStroke(1.dp, MaxGoldBorder),
+                        border = BorderStroke(1.dp, Color(0xFFD98A36).copy(alpha = 0.55f)),
                         modifier = Modifier
                             .width(42.dp)
-                            .height(88.dp)
+                            .height(84.dp)
                             .testTag("swap_locations_btn")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Rounded.SwapVert,
                                 contentDescription = if (isTa) "இடங்களை மாற்று" else "Swap locations",
-                                tint = MaxGold,
+                                tint = Color(0xFFD98A36),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1622,15 +1621,17 @@ private fun Step1TripBlueprint(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            }
         }
 
-        // 4. Clean Spacious Date/Time + Trip Type (ஒரு வழி / சுற்றுப்பயணம்) + Passengers Card
+        // Card 3: Spacious Date/Time + Trip Type + Passengers Card in Dark Indigo Navy (#0B1933)
         Surface(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("tab1_card4_details"),
             shape = RoundedCornerShape(14.dp),
-            color = GlassSurfaceDark,
-            border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.32f))
+            color = Color(0xFF0B1933),
+            border = BorderStroke(1.5.dp, Color(0xFFB4732D)),
+            shadowElevation = 0.dp
         ) {
             Column(
                 modifier = Modifier
@@ -1638,6 +1639,35 @@ private fun Step1TripBlueprint(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.CalendarMonth,
+                            contentDescription = null,
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (isTa) "பயண விவரங்கள்" else "Trip Details",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Text(
+                        text = if (routeMode == TripRouteMode.ONE_WAY) (if (isTa) "ஒரு வழி" else "One-Way") else (if (isTa) "சுற்றுப்பயணம்" else "Round-Trip"),
+                        color = MaxGold,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 // Date + Time Row
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
@@ -1775,7 +1805,8 @@ private fun Step1TripBlueprint(
             }
         }
 
-        // 4. Gold Primary CTA Button
+        // 4. Gold Primary CTA Button (Zero overlap above CTA button)
+        Spacer(modifier = Modifier.height(4.dp))
         Button(
             onClick = onProceedToStep2,
             modifier = Modifier
@@ -1794,7 +1825,7 @@ private fun Step1TripBlueprint(
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
         }
 
-        Spacer(modifier = Modifier.height(112.dp))
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
@@ -2469,5 +2500,32 @@ private fun currentTime12hString(): String {
     val cal = Calendar.getInstance()
     return SlotAvailabilityEngine.formatMinutesTo12h(
         cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    )
+}
+
+/**
+ * Uniform Solid Metallic Brown Border Card (Zero Shadow, Zero Animation).
+ */
+@Composable
+fun CometBorderCard(
+    modifier: Modifier = Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
+    backgroundColor: Color,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = backgroundColor,
+        border = BorderStroke(1.5.dp, Color(0xFFB4732D)),
+        shadowElevation = 0.dp,
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(11.dp),
+                content = content
+            )
+        }
     )
 }

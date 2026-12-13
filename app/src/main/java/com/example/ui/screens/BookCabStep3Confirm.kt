@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
@@ -123,14 +124,14 @@ fun BookCabStep3ConfirmContent(
     onCustomerNameChange: (String) -> Unit,
     customerMobile: String,
     onCustomerMobileChange: (String) -> Unit,
-    otpSent: Boolean,
-    generatedOtp: String,
-    enteredOtp: String,
-    onEnteredOtpChange: (String) -> Unit,
-    otpError: String?,
-    isOtpVerified: Boolean,
-    isSubmitting: Boolean,
-    onGetOtp: () -> Unit,
+    otpSent: Boolean = false,
+    generatedOtp: String = "",
+    enteredOtp: String = "",
+    onEnteredOtpChange: (String) -> Unit = {},
+    otpError: String? = null,
+    isOtpVerified: Boolean = true,
+    isSubmitting: Boolean = false,
+    onGetOtp: () -> Unit = {},
     onBack: () -> Unit,
     onConfirmBooking: () -> Unit
 ) {
@@ -222,6 +223,12 @@ fun BookCabStep3ConfirmContent(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
+                            text = if (isTa) "மொத்தக் கட்டணம்" else "Total Fare",
+                            color = TextSilverBlue,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
                             text = "₹$finalFareInr",
                             color = MaxGold,
                             fontFamily = OrbitronFontFamily,
@@ -236,57 +243,10 @@ fun BookCabStep3ConfirmContent(
                         )
                     }
                 }
-
-                val toll = selectedOffer.tollAnalysis
-                if (toll.plazaCount > 0 || !toll.autoIncluded) {
-                    val tollPlazas = if (isTa) toll.plazaNamesTa else toll.plazaNamesEn
-                    Surface(
-                        color = MidnightNavy.copy(alpha = 0.78f),
-                        border = BorderStroke(0.8.dp, MaxGoldBorder.copy(alpha = 0.65f)),
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .testTag("wizard_toll_line_item")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 9.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isTa) toll.lineItemLabelTa else toll.lineItemLabelEn,
-                                    color = TextOffWhite,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (tollPlazas.isNotEmpty() && toll.autoIncluded) {
-                                    Text(
-                                        text = tollPlazas.joinToString(" • "),
-                                        color = ElectricCyan,
-                                        fontSize = 9.5.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (toll.autoIncluded) "₹${toll.totalTollWithBufferInr}" else "₹0",
-                                color = MaxGold,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
-                }
             }
         }
 
-        // Inline 10-Digit Mobile + GET OTP + 4-Digit OTP Verification Card
+        // Clean Passenger Details Card (Name + 10-Digit Mobile, Zero OTP barrier)
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -300,34 +260,21 @@ fun BookCabStep3ConfirmContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = if (isTa) "மொபைல் & விரைவு OTP உறுதிப்படுத்தல்" else "MOBILE & QUICK OTP VERIFICATION",
-                            color = ElectricCyan,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    if (isOtpVerified) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = StatusGreenBg,
-                            border = BorderStroke(1.dp, StatusGreen)
-                        ) {
-                            Text(
-                                text = if (isTa) "✓ உறுதி" else "✓ VERIFIED",
-                                color = StatusGreen,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
+                    Icon(
+                        Icons.Rounded.Person,
+                        contentDescription = null,
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (isTa) "பயணி விவரம்" else "PASSENGER DETAILS",
+                        color = ElectricCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
 
                 OutlinedTextField(
@@ -348,125 +295,31 @@ fun BookCabStep3ConfirmContent(
                     shape = RoundedCornerShape(10.dp)
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = customerMobile,
-                        onValueChange = onCustomerMobileChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("wizard_mobile_input"),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        placeholder = {
-                            Text(
-                                if (isTa) "10 இலக்க மொபைல் எண்" else "10-Digit Mobile Number",
-                                fontSize = 12.sp,
-                                color = TextSilverBlue
-                            )
-                        },
-                        colors = wizardTextFieldColors(),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-                    Button(
-                        onClick = onGetOtp,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ElectricCyan,
-                            contentColor = MidnightNavy
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                        modifier = Modifier.testTag("get_otp_btn")
-                    ) {
-                        Text(
-                            text = if (otpSent) (if (isTa) "மீண்டும்" else "RESEND") else (if (isTa) "OTP பெறு" else "GET OTP"),
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-
-                if (otpSent) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isTa) "4 இலக்க OTP உள்ளிடவும்:" else "Enter 4-Digit OTP:",
-                            color = TextSilverBlue,
-                            fontSize = 11.sp
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaxGold.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, MaxGold)
-                        ) {
-                            Text(
-                                text = "OTP: $generatedOtp",
-                                color = MaxGold,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = enteredOtp,
-                        onValueChange = { raw -> onEnteredOtpChange(raw.filter { it.isDigit() }.take(4)) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("otp_code_input"),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            color = TextPureWhite,
-                            fontFamily = OrbitronFontFamily,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 8.sp,
-                            textAlign = TextAlign.Center
-                        ),
-                        placeholder = {
-                            Text(
-                                text = "• • • •",
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center,
-                                color = TextSilverBlue
-                            )
-                        },
-                        colors = wizardTextFieldColors(),
-                        shape = RoundedCornerShape(10.dp)
-                    )
-                }
-
-                if (!otpError.isNullOrBlank()) {
-                    Text(
-                        text = otpError,
-                        color = StatusRed,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Text(
-                    text = if (isTa) {
-                        "⚡ உறுதிசெய்தவுடன் உரிமையாளர் & ஓட்டுநருக்கு உடனடி எச்சரிக்கை. 60 வினாடிகளில் ஏற்காவிட்டால் அடுத்த தயார் கார் தானாக ஒதுக்கப்படும்."
-                    } else {
-                        "⚡ Auto-Dispatch alerts Owner & Driver instantly. If unanswered in 60s or marked unavailable, MAX TRACK auto-reassigns the next active cab."
+                OutlinedTextField(
+                    value = customerMobile,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(10)
+                        onCustomerMobileChange(digits)
                     },
-                    color = TextSilverBlue,
-                    fontSize = 10.5.sp,
-                    lineHeight = 14.sp
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("wizard_mobile_input"),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    placeholder = {
+                        Text(
+                            if (isTa) "10 இலக்க மொபைல் எண்" else "10-Digit Mobile Number",
+                            fontSize = 12.sp,
+                            color = TextSilverBlue
+                        )
+                    },
+                    colors = wizardTextFieldColors(),
+                    shape = RoundedCornerShape(10.dp)
                 )
             }
         }
 
-        // 99% Automated Advance Payment & Company QR Card
+        // Streamlined 100% Online Payment & Company QR Card
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -485,11 +338,7 @@ fun BookCabStep3ConfirmContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isTa) {
-                            "பயண முன்பணம் & நிறுவன QR (${advanceBreakdown.advancePercent}%)"
-                        } else {
-                            "ADVANCE PAYMENT & COMPANY QR (${advanceBreakdown.advancePercent}%)"
-                        },
+                        text = if (isTa) "ஆன்லைன் கட்டணம்" else "ONLINE PAYMENT",
                         color = MaxGold,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -497,12 +346,12 @@ fun BookCabStep3ConfirmContent(
                     )
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (advancePaidToggle) StatusGreenBg else MaxGold.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, if (advancePaidToggle) StatusGreen else MaxGold)
+                        color = StatusGreenBg,
+                        border = BorderStroke(1.dp, StatusGreen)
                     ) {
                         Text(
-                            text = if (advancePaidToggle) "ADVANCE PAID ✔" else "PAYMENT PENDING",
-                            color = if (advancePaidToggle) StatusGreen else MaxGold,
+                            text = if (isTa) "100% நேரடி UPI" else "100% DIRECT UPI",
+                            color = StatusGreen,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier
@@ -512,146 +361,42 @@ fun BookCabStep3ConfirmContent(
                     }
                 }
 
-                Row(
+                // Single Total Payable Amount Display
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    color = MaxGold.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MaxGoldBorder)
                 ) {
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        color = MidnightNavy.copy(alpha = 0.78f),
-                        shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.14f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.padding(7.dp)) {
-                            Text(
-                                text = if (isTa) "மொத்தம்" else "Total Fare",
-                                color = TextSilverBlue,
-                                fontSize = 9.sp
-                            )
-                            Text(
-                                text = "₹${advanceBreakdown.totalFareInr}",
-                                color = TextPureWhite,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        color = MaxGold.copy(alpha = 0.13f),
-                        shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(0.9.dp, MaxGold.copy(alpha = 0.6f))
-                    ) {
-                        Column(modifier = Modifier.padding(7.dp)) {
-                            Text(
-                                text = if (isTa) "முன்பணம் (${advanceBreakdown.advancePercent}%)" else "Advance (${advanceBreakdown.advancePercent}%)",
-                                color = MaxGold,
-                                fontSize = 9.sp
-                            )
-                            Text(
-                                text = "₹${advanceBreakdown.advanceAmountInr}",
-                                color = MaxGold,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.testTag("step3_advance_amount")
-                            )
-                        }
-                    }
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        color = ElectricCyan.copy(alpha = 0.09f),
-                        shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(0.8.dp, ElectricCyan.copy(alpha = 0.4f))
-                    ) {
-                        Column(modifier = Modifier.padding(7.dp)) {
-                            Text(
-                                text = if (isTa) "முடிவில் மீதி" else "Balance",
-                                color = ElectricCyan,
-                                fontSize = 9.sp
-                            )
-                            Text(
-                                text = "₹${advanceBreakdown.balanceAfterRideInr}",
-                                color = ElectricCyan,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.testTag("step3_balance_amount")
-                            )
-                        }
+                        Text(
+                            text = if (isTa) "செலுத்த வேண்டிய மொத்தத் தொகை:" else "Total Amount to Pay:",
+                            color = TextOffWhite,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "₹$finalFareInr",
+                            color = MaxGold,
+                            fontFamily = OrbitronFontFamily,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
                 }
 
+                // Company Merchant QR Code + Copyable UPI + Instant UPI App Button
                 MerchantQrCardAndroid(
                     config = paymentConfig,
-                    amountInr = advanceBreakdown.advanceAmountInr,
+                    amountInr = finalFareInr.toInt(),
                     isTa = isTa
                 )
-
-                OutlinedTextField(
-                    value = utrRefInput,
-                    onValueChange = onUtrRefChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("utr_ref_input"),
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = if (isTa) {
-                                "UPI UTR / பரிவர்த்தனை எண் (விருப்பம்)"
-                            } else {
-                                "UPI UTR / Transaction Ref (Optional)"
-                            },
-                            fontSize = 11.5.sp,
-                            color = TextSilverBlue
-                        )
-                    },
-                    colors = wizardTextFieldColors(),
-                    shape = RoundedCornerShape(10.dp)
-                )
-
-                OutlinedButton(
-                    onClick = onToggleAdvancePaid,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .testTag("mark_advance_paid_toggle"),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (advancePaidToggle) StatusGreen else MaxGold)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = if (advancePaidToggle) StatusGreen else MaxGold,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (advancePaidToggle) {
-                            if (isTa) "முன்பணம் செலுத்திவிட்டேன் ✔" else "Advance Paid ✔ (Confirmed)"
-                        } else {
-                            if (isTa) {
-                                "முன்பணம் செலுத்திவிட்டேன் (₹${advanceBreakdown.advanceAmountInr})"
-                            } else {
-                                "Mark Advance Paid (₹${advanceBreakdown.advanceAmountInr})"
-                            }
-                        },
-                        color = if (advancePaidToggle) StatusGreen else MaxGold,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.5.sp
-                    )
-                }
-
-                if (paymentConfig.requireAdvanceBeforeRide && !advancePaidToggle) {
-                    Text(
-                        text = if (isTa) {
-                            "⚠ பயணம் தொடங்கும் முன் முன்பணத்தை QR மூலம் செலுத்தவும் (இப்போது முன்பதிவு தொடரலாம்)."
-                        } else {
-                            "⚠ Advance due before ride start via QR (you can still confirm booking now)."
-                        },
-                        color = MaxGold.copy(alpha = 0.9f),
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp
-                    )
-                }
             }
         }
         } // end scrollable Column
@@ -674,9 +419,10 @@ fun BookCabStep3ConfirmContent(
                 Text(if (isTa) "பின்" else "Back", color = TextPureWhite, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
 
+            val isMobileValid = customerMobile.filter { it.isDigit() }.length >= 10
             Button(
                 onClick = onConfirmBooking,
-                enabled = isOtpVerified && !isSubmitting,
+                enabled = isMobileValid && !isSubmitting,
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
@@ -695,10 +441,10 @@ fun BookCabStep3ConfirmContent(
                     text = if (isSubmitting) {
                         if (isTa) "பதிவு செய்கிறது..." else "CONFIRMING..."
                     } else {
-                        if (isTa) "முன்பதிவை உறுதி செய்" else "CONFIRM BOOKING"
+                        if (isTa) "கட்டணம் செலுத்தி முன்பதிவை உறுதி செய்" else "PAY & CONFIRM BOOKING"
                     },
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.5.sp
+                    fontSize = 12.sp
                 )
             }
         }

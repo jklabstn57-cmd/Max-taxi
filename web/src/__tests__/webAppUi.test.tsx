@@ -28,16 +28,7 @@ async function completeWizardBooking(
   await user.clear(mobileInput);
   await user.type(mobileInput, options.mobile ?? '9842188999');
 
-  // Confirm button stays disabled until OTP is verified
-  expect(screen.getByTestId('confirm-booking-btn')).toBeDisabled();
-
-  await user.click(screen.getByTestId('get-otp-btn'));
-  const hintText = screen.getByTestId('trial-otp-hint').textContent ?? '';
-  const otpDigits = hintText.replace(/\D/g, '').slice(-4);
-  expect(otpDigits).toHaveLength(4);
-
-  await user.type(screen.getByTestId('otp-code-input'), otpDigits);
-  expect(screen.getByTestId('otp-verified-badge')).toBeInTheDocument();
+  // Confirm button enabled as soon as 10-digit mobile number is entered
   expect(screen.getByTestId('confirm-booking-btn')).not.toBeDisabled();
 
   await user.click(screen.getByTestId('confirm-booking-btn'));
@@ -349,25 +340,45 @@ describe('MAX TRACK Web App End-to-End UI Tests', () => {
       mobile: '9842100112'
     });
 
-    // 3. Tap header Profile icon (👤) -> opens editable Customer Profile with auto-created details & Past Bookings
+    // 3. Tap header Profile icon (👤) -> opens full-screen Profile page (no floating modal/X close, top-left Back arrow + 3 segments)
     await user.click(screen.getByTestId('header-profile-button'));
-    expect(screen.getByTestId('user-profiles-dialog')).toBeInTheDocument();
+    const profilePage = screen.getByTestId('user-profiles-dialog');
+    expect(profilePage).toBeInTheDocument();
+    expect(profilePage.getAttribute('role')).not.toBe('dialog');
+    expect(screen.queryByRole('button', { name: 'Close profiles' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('profile-back-button')).toBeInTheDocument();
+    expect(screen.getByTestId('profile-role-tab-customer')).toHaveTextContent('வாடிக்கையாளர்');
+    expect(screen.getByTestId('profile-role-tab-driver')).toHaveTextContent('ஓட்டுநர்');
+    expect(screen.getByTestId('profile-role-tab-fleet')).toHaveTextContent('ஃப்ளீட்');
+    expect(screen.queryByTestId('profile-role-tab-manager')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('profile-role-tab-owner')).not.toBeInTheDocument();
+
+    expect(screen.getByTestId('customer-member-pass-card')).toBeInTheDocument();
     expect((screen.getByTestId('profile-name-input') as HTMLInputElement).value).toBe('Aravindh Raj');
     expect((screen.getByTestId('profile-phone-input') as HTMLInputElement).value).toBe('9842100112');
     expect(screen.getByTestId('profile-past-bookings')).toHaveTextContent('Madurai Airport (IXM)');
 
-    // 4. Edit Email, Saved Pickup Address, and Emergency Contact without any login gate
-    await user.type(screen.getByTestId('profile-email-input'), 'aravindh@jkrd.in');
-    await user.clear(screen.getByTestId('profile-address-input'));
-    await user.type(screen.getByTestId('profile-address-input'), 'RM Colony, Dindigul');
+    // 4. Edit Emergency Contact without any login/OTP gate on Customer Profile
     await user.type(screen.getByTestId('profile-emergency-input'), '9443322110');
     await user.click(screen.getByTestId('profile-save-button'));
 
     await waitFor(() => {
       const saved = fake.profiles.find((p) => p.role === 'CUSTOMER' && p.phone === '9842100112');
-      expect(saved?.email).toBe('aravindh@jkrd.in');
-      expect(saved?.addressOrBranch).toBe('RM Colony, Dindigul');
       expect(saved?.badgeOrLicense).toBe('9443322110');
     });
+
+    // 5. Switch to Driver profile: verify Smart ID Card, Live GPS toggle, and 5 clean fields
+    await user.click(screen.getByTestId('profile-role-tab-driver'));
+    expect(screen.getByTestId('driver-smart-id-card')).toBeInTheDocument();
+    expect(screen.getByTestId('driver-live-gps-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('profile-license-input')).toBeInTheDocument();
+    expect(screen.getByTestId('profile-address-input')).toBeInTheDocument();
+    expect(screen.getByTestId('profile-odometer-input')).toBeInTheDocument();
+
+    // 6. Switch to Fleet segment and verify Back arrow returns to Home cleanly
+    await user.click(screen.getByTestId('profile-role-tab-fleet'));
+    expect(profilePage).toHaveTextContent('ஃப்ளீட் உரிமையாளர் & மேலாளர்');
+    await user.click(screen.getByTestId('profile-back-button'));
+    expect(screen.getByTestId('global-header')).toBeInTheDocument();
   });
 });

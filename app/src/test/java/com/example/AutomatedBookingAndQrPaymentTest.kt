@@ -187,48 +187,27 @@ class AutomatedBookingAndQrPaymentTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("wizard_step_3").assertIsDisplayed()
 
-        // Step 3 -> Verify Advance QR card & mark paid with UTR
+        // Step 3 -> Verify Streamlined 100% Online Payment & QR card
         composeRule.onNodeWithTag("step3_advance_qr_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_qr_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("step3_advance_status_badge").assertTextContains("PAYMENT PENDING", substring = true)
+        composeRule.onNodeWithTag("step3_advance_status_badge").assertTextContains("100%", substring = true)
 
-        composeRule.onNodeWithTag("utr_ref_input").performScrollTo().performTextInput("412890123456")
-        composeRule.onNodeWithTag("mark_advance_paid_toggle").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("step3_advance_status_badge").assertTextContains("ADVANCE PAID ✔", substring = true)
-
-        // Complete OTP verification
+        // Type 10-digit mobile (Zero OTP barrier)
         composeRule.onNodeWithTag("wizard_mobile_input").performScrollTo().performTextInput("9876543210")
-        composeRule.onNodeWithTag("get_otp_btn").performClick()
-        composeRule.waitForIdle()
-
-        val otpTextNode = composeRule.onAllNodesWithText("OTP:", substring = true)
-            .fetchSemanticsNodes()
-            .firstOrNull()
-        val rawOtp = otpTextNode?.config?.getOrNull(SemanticsProperties.Text)
-            ?.joinToString("") { it.text }
-            .orEmpty()
-        val digits = rawOtp.filter { it.isDigit() }.takeLast(4)
-
-        composeRule.onNodeWithTag("otp_code_input").performScrollTo().performTextInput(digits)
-        composeRule.waitForIdle()
-
-        // Allow the OTP sent Snackbar to auto-dismiss so it does not overlap the pinned confirm button
-        composeRule.mainClock.advanceTimeBy(4_500L)
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("confirm_booking_btn").assertIsEnabled().performClick()
         composeRule.waitForIdle()
 
         assertTrue(
-            "Expected booking with UTR:412890123456 in ${fake.bookingsFlow.value.map { it.bookingRef + ':' + it.notes }}",
-            fake.bookingsFlow.value.any { it.notes.contains("UTR:412890123456") }
+            "Expected booking with PAID advance in ${fake.bookingsFlow.value.map { it.bookingRef + ':' + it.notes }}",
+            fake.bookingsFlow.value.any { it.notes.contains("[PAY:PAID|ADV:") }
         )
 
         composeRule.onNodeWithTag("booking_confirmed_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("confirmed_payment_badge").assertTextContains("ADVANCE PAID ✔", substring = true)
 
-        val savedBooking = fake.bookingsFlow.value.first { it.notes.contains("UTR:412890123456") }
+        val savedBooking = fake.bookingsFlow.value.first { it.notes.contains("[PAY:PAID|ADV:") }
         assertTrue(savedBooking.notes.contains("[PAY:PAID|ADV:"))
         assertTrue(savedBooking.notes.length <= 295)
     }

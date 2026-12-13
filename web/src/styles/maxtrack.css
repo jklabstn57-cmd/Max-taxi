@@ -2025,12 +2025,13 @@ textarea {
   align-items: center;
   justify-content: center;
   width: 40px;
-  height: 76px;
+  align-self: stretch;
+  min-height: 84px;
   min-width: 40px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 193, 7, 0.5);
+  border: 1px solid rgba(217, 138, 54, 0.55);
   background: rgba(10, 36, 114, 0.68);
-  color: #ffc107;
+  color: #d98a36;
   cursor: pointer;
   flex-shrink: 0;
   transition: transform 0.14s ease, border-color 0.16s ease;
@@ -2079,6 +2080,243 @@ textarea {
 .mt-route-autocomplete-item:hover {
   background: rgba(255, 193, 7, 0.14);
 }
+
+/* Dedicated Full-Screen Profile Page (Zero modal frame, zero clipping) */
+.mt-profile-page {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  color: var(--mt-white);
+}
+
+.mt-profile-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(3, 11, 38, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--mt-border-gold);
+}
+
+.mt-profile-topbar-inner {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mt-profile-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: var(--mt-gold);
+  line-height: 1.2;
+}
+
+.mt-profile-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mt-cyan);
+}
+
+.mt-profile-body {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mt-profile-seg-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mt-profile-seg-btn {
+  min-height: 46px;
+  padding: 8px 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* Stylish Smart Digital ID & Member Pass Cards */
+.mt-id-card-frame {
+  position: relative;
+  border-radius: 16px;
+  padding: 14px 16px;
+  background: linear-gradient(145deg, #030b26 0%, #07163d 100%);
+  border: 1.5px solid var(--mt-gold);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 0 20px rgba(255, 193, 7, 0.08);
+  overflow: hidden;
+}
+
+.mt-id-watermark {
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
+  font-size: 80px;
+  font-weight: 900;
+  font-family: 'Orbitron', sans-serif;
+  color: rgba(255, 193, 7, 0.06);
+  line-height: 1;
+  pointer-events: none;
+  user-select: none;
+}
+
+.mt-id-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 193, 7, 0.25);
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.mt-id-card-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  position: relative;
+  z-index: 1;
+}
+
+.mt-id-avatar-box {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
+  border: 2px solid var(--mt-gold);
+  background: rgba(3, 11, 38, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.mt-id-avatar-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(3, 11, 38, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.85;
+  transition: opacity 0.2s;
+}
+
+.mt-id-avatar-overlay:hover {
+  opacity: 1;
+}
+
+.mt-gps-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mt-gps-toggle-on {
+  background: rgba(0, 230, 118, 0.16);
+  border: 1px solid #00e676;
+  color: #00e676;
+}
+
+.mt-gps-toggle-off {
+  background: rgba(255, 82, 82, 0.12);
+  border: 1px solid rgba(255, 82, 82, 0.5);
+  color: #ff5252;
+}
+
+/* ==================================================================== */
+/* TAB 1 ("MY TRIP") 4 HARMONIOUS CARDS & COMET BORDER BEAM ANIMATION   */
+/* ==================================================================== */
+
+/* Card 1: 3-Step Bar in Deep Slate Navy (#0D1B38) with Static Subtle Border */
+.mt-tab1-card1-progress {
+  background: #0d1b38;
+  border: 1px solid rgba(255, 193, 7, 0.28);
+  border-radius: 14px;
+  padding: 10px 12px;
+  box-shadow: 0 4px 18px rgba(3, 11, 38, 0.5);
+  flex-shrink: 0;
+}
+
+.mt-tab1-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.mt-tab1-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: var(--mt-gold);
+}
+
+.mt-tab1-card-title-cyan {
+  color: #38bdf8;
+}
+
+.mt-tab1-card-title-brown {
+  color: #d98a36;
+}
+
+/* Uniform Solid Metallic Brown Border Cards for Tab 1 (Quick Access, Trip Route, Trip Details) */
+.mt-tab1-card-brown {
+  border: 1.5px solid #B4732D;
+  border-radius: 14px;
+  background: rgba(16, 35, 71, 0.85);
+  box-shadow: none;
+  padding: 11px 12px;
+  flex-shrink: 0;
+}
+
+.mt-tab1-card-brown-route {
+  border: 1.5px solid #B4732D;
+  border-radius: 14px;
+  background: #0f2142;
+  box-shadow: none;
+  padding: 12px 13px;
+  flex-shrink: 0;
+  display: grid;
+  gap: 9px;
+}
+
+.mt-tab1-card-brown-details {
+  border: 1.5px solid #B4732D;
+  border-radius: 14px;
+  background: #0b1933;
+  box-shadow: none;
+  padding: 13px 13px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 
 
 

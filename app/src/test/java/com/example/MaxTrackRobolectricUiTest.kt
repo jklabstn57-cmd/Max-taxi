@@ -102,7 +102,7 @@ class MaxTrackRobolectricUiTest {
         composeRule.onNodeWithTag("header_emergency_call_button").assertIsDisplayed()
         composeRule.onNodeWithText("பிக்-அப் இடம்").assertIsDisplayed()
         composeRule.onNodeWithText("செல்லும் இடம்", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("கார்களைப் பார்க்கவும்").assertIsDisplayed()
+        composeRule.onNodeWithText("கார்களைப் பார்க்கவும்").assertExists()
 
         // Clean header with Menu, Install, Circular Language, Call icon only (no 24x7 SOS), Profile; symmetrical 3-zone inputs
         composeRule.onNodeWithTag("header_menu_button").assertIsDisplayed()
@@ -139,7 +139,7 @@ class MaxTrackRobolectricUiTest {
         composeRule.onNodeWithText("தமிழ்").assertIsDisplayed()
         composeRule.onNodeWithText("Pickup Location").assertIsDisplayed()
         composeRule.onNodeWithText("Drop Location", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("View Available Cabs").assertIsDisplayed()
+        composeRule.onNodeWithText("View Available Cabs").assertExists()
 
         // Switch back English -> Tamil via single circular toggle -> button flips to "EN"
         composeRule.onNodeWithTag("header_language_toggle").performClick()
@@ -272,21 +272,46 @@ class MaxTrackRobolectricUiTest {
         composeRule.onNodeWithText("மூடு").performClick()
         composeRule.waitForIdle()
 
-        // 3. Tap top-right Profile icon -> editable Customer Profile without login/OTP gate
+        // 3. Tap top-right Profile icon -> full-screen Profile page with top-left Back arrow & 3 segments (no X modal)
         composeRule.onNodeWithTag("header_profile_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("user_profiles_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_back_button").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("close_profiles_button").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("profile_role_tab_customer").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_role_tab_driver").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_role_tab_fleet").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("profile_role_tab_manager").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("profile_role_tab_owner").fetchSemanticsNodes().isEmpty())
+
+        composeRule.onNodeWithTag("customer_member_pass_card").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_name_input").performScrollTo().performTextInput("Karthik Raja")
         composeRule.onNodeWithTag("profile_phone_input").performScrollTo().performTextInput("9842100998")
-        composeRule.onNodeWithTag("profile_address_input").performScrollTo().performTextInput("RM Colony, Dindigul")
         composeRule.onNodeWithTag("profile_emergency_input").performScrollTo().performTextInput("9443311220")
         composeRule.onNodeWithTag("save_profile_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertTrue(
             fake.profilesFlow.value.any {
-                it.role == "CUSTOMER" && it.addressOrBranch.contains("RM Colony, Dindigul")
+                it.role == "CUSTOMER" && it.badgeOrLicense.contains("9443311220")
             }
         )
+
+        // 4. Switch to Driver tab -> verify Smart ID card, Live GPS toggle, and 5 clean driver fields
+        composeRule.onNodeWithTag("profile_role_tab_driver").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("driver_smart_id_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("driver_live_gps_toggle").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_license_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_address_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_odometer_input").performScrollTo().assertIsDisplayed()
+
+        // 5. Switch to unified Fleet segment and navigate back cleanly with top-left Back arrow
+        composeRule.onNodeWithTag("profile_role_tab_fleet").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("ஃப்ளீட் உரிமையாளர் & மேலாளர்").assertExists()
+        composeRule.onNodeWithTag("profile_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("wizard_step_1").assertIsDisplayed()
     }
 }

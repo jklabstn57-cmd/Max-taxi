@@ -517,6 +517,64 @@ export const App: React.FC<MaxTrackAppProps> = ({
     );
   }
 
+  if (showProfiles) {
+    return (
+      <div className="mt-app-bg">
+        <ProfilesModal
+          profiles={mergedProfiles}
+          initialRole={activeRole}
+          strings={strings}
+          bookings={bookings}
+          activeCustomerPhone={activeCustomerPhone}
+          defaultCustomerPickup={activeCustomerProfile?.addressOrBranch ?? ''}
+          onSelectRole={setActiveRole}
+          onSave={async (payload) => {
+            if (!repository) throw new Error('Firestore backend is not configured.');
+            if (payload.role === 'CUSTOMER') {
+              const clean = normalizePhone10(payload.phone);
+              const docId = payload.docId || customerProfileDocId(clean || payload.phone);
+              saveActiveCustomerPhone(clean || payload.phone);
+              if (clean) setActiveCustomerPhone(clean);
+              setLocalCustomerProfiles(
+                upsertLocalCustomerProfile({
+                  id: docId,
+                  workspaceId: 'dindigul_phase1_trial',
+                  role: 'CUSTOMER',
+                  fullName: payload.fullName,
+                  phone: clean || payload.phone,
+                  email: payload.email,
+                  addressOrBranch: payload.addressOrBranch,
+                  badgeOrLicense: payload.badgeOrLicense,
+                  assignedVehicleReg: '',
+                  photoUri: payload.photoUri,
+                  notes: payload.notes
+                })
+              );
+              await repository.saveUserProfile({ ...payload, docId });
+            } else {
+              await repository.saveUserProfile(payload);
+            }
+            showToast(`${payload.role} profile saved.`);
+          }}
+          onOpenInvoice={(booking) => {
+            setShowProfiles(false);
+            setDrawerBookingInvoice(booking);
+          }}
+          onRebook={(booking) => {
+            setShowProfiles(false);
+            setRebookPreset({
+              pickup: booking.pickupLocation,
+              drop: booking.dropLocation,
+              passengers: booking.passengerCount
+            });
+            setActiveTab('book');
+          }}
+          onClose={() => setShowProfiles(false)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="mt-app-bg">
       <div className="mt-shell">
@@ -905,60 +963,6 @@ export const App: React.FC<MaxTrackAppProps> = ({
           onToggleDuty={(veh) => handleToggleDriverDuty(veh)}
           onClose={() => setShowDriverDuty(false)}
         />
-
-        {showProfiles && (
-          <ProfilesModal
-            profiles={mergedProfiles}
-            initialRole={activeRole}
-            strings={strings}
-            bookings={bookings}
-            activeCustomerPhone={activeCustomerPhone}
-            defaultCustomerPickup={activeCustomerProfile?.addressOrBranch ?? ''}
-            onSelectRole={setActiveRole}
-            onSave={async (payload) => {
-              if (!repository) throw new Error('Firestore backend is not configured.');
-              if (payload.role === 'CUSTOMER') {
-                const clean = normalizePhone10(payload.phone);
-                const docId = payload.docId || customerProfileDocId(clean || payload.phone);
-                saveActiveCustomerPhone(clean || payload.phone);
-                if (clean) setActiveCustomerPhone(clean);
-                setLocalCustomerProfiles(
-                  upsertLocalCustomerProfile({
-                    id: docId,
-                    workspaceId: 'dindigul_phase1_trial',
-                    role: 'CUSTOMER',
-                    fullName: payload.fullName,
-                    phone: clean || payload.phone,
-                    email: payload.email,
-                    addressOrBranch: payload.addressOrBranch,
-                    badgeOrLicense: payload.badgeOrLicense,
-                    assignedVehicleReg: '',
-                    photoUri: payload.photoUri,
-                    notes: payload.notes
-                  })
-                );
-                await repository.saveUserProfile({ ...payload, docId });
-              } else {
-                await repository.saveUserProfile(payload);
-              }
-              showToast(`${payload.role} profile saved.`);
-            }}
-            onOpenInvoice={(booking) => {
-              setShowProfiles(false);
-              setDrawerBookingInvoice(booking);
-            }}
-            onRebook={(booking) => {
-              setShowProfiles(false);
-              setRebookPreset({
-                pickup: booking.pickupLocation,
-                drop: booking.dropLocation,
-                passengers: booking.passengerCount
-              });
-              setActiveTab('book');
-            }}
-            onClose={() => setShowProfiles(false)}
-          />
-        )}
 
         {showTariffs && (
           <TariffManagerModal
